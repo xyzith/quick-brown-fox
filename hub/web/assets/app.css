@@ -349,6 +349,8 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .ticket-card > h3 { margin: 0 -14px 2px; padding: 0 14px 8px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .ticket-card label.priority, .ticket-card :is(div.depends, div.booking) { margin: 0; }
 .ticket .story { white-space: pre-wrap; margin: 0; }
+/* Plain text a session or the owner wrote: keep its line breaks (FOX-290). */
+.blocker > div, :is(.decision, .followup, .manual-step) > .sub { white-space: pre-wrap; }
 .ticket .chat-head { padding: 0 0 8px; }
 .ticket ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .criteria fox-tag { margin-left: 8px; font-size: 12px; padding: 1px 6px; }
