@@ -1,0 +1,21 @@
+# Icons the front end uses (FOX-85): one Lucide name per line, `lucide:<name>`.
+# After changing this list, regenerate the sprite (hub/web/assets/icons.svg):
+#   npx tsx hub/scripts/icons.ts
+# and use the icon with `icon("<name>")` from hub/web/src/dom.ts.
+lucide:calendar-check
+lucide:chart-column
+lucide:check
+lucide:chevron-down
+lucide:chevron-left
+lucide:chevron-up
+lucide:chevrons-up
+lucide:equal
+lucide:folder-git-2
+lucide:grip-vertical
+lucide:image-plus
+lucide:lightbulb
+lucide:message-square
+lucide:refresh-cw
+lucide:server
+lucide:ticket
+lucide:x

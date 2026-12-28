@@ -1,0 +1,24 @@
+{
+  "name": "@fox/runner",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts serve",
+    "pair": "tsx src/main.ts pair",
+    "test": "tsx --test --test-reporter=dot --test-timeout=300000 test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fox/shared": "*",
+    "playwright": "1.65.1",
+    "tsx": "^4.23.15",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "jose": "^6.2.18"
+  },
+  "bin": {
+    "fox-runner": "./bin/fox-runner"
+  }
+}

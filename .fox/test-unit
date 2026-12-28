@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Unit tests (TAP), run by the runner for `fox-runner ticket test unit`.
+# Runs the files itself with an explicit TAP reporter: the workspaces' npm
+# test scripts use the compact dot reporter (FOX-111), which the runner
+# cannot parse.
+set -euo pipefail
+node .claude/scripts/check/doc-check/check.mjs
+# tsx does not check types and the unit tests do not run biome (its import
+# cycle rule included), so a violation of either ends the run here (FOX-207).
+# Not --silent: tsc names files from the workspace, npm says which one.
+npm run typecheck
+npx biome check
+# Like the `npm test -w shared -w hub` it replaces: hub runs even when
+# shared fails, and a failure in either stops before the runner's tests.
+status=0
+for ws in shared hub; do
+	(cd "$ws" && npx tsx --test --test-reporter=tap test/*.test.ts) || status=1
+done
+((status == 0)) || exit "$status"
+cd runner
+npx tsx --test --test-timeout=300000 --test-reporter=tap $(ls test/*.test.ts | grep -v '/e2e[^/]*\.test\.ts$')

@@ -1,0 +1,25 @@
+{
+  "name": "fox",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "shared",
+    "hub",
+    "runner"
+  ],
+  "scripts": {
+    "test": "node .claude/scripts/check/doc-check/check.mjs && npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "check": "biome check",
+    "build": "npm run build:web -w hub"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

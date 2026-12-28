@@ -1,0 +1,18 @@
+---
+paths:
+  - "hub/src/main.ts"
+  - "hub/src/server.ts"
+  - "hub/src/migrate.ts"
+  - "hub/src/migrations.ts"
+  - "runner/src/migrate.ts"
+  - "runner/src/migrations.ts"
+  - "deploy/deploy.sh"
+---
+
+# One-time migrations (FOX-76)
+
+Anything that must run once in production on data or config outside the repo and can be written as code goes here, not into a manual step (FOX-75's `ticket manual`) and not into code that re-runs on every start (like FOX-59's `#migrateRepos` in `hub/src/tickets.ts`, which stays as it is): moving or renaming settings, reshaping stored data, cleaning up bad rows or stale files. Only what needs sudo, Cloudflare or a person stays a manual step. There is no down / rollback.
+
+- Hub: `HUB_MIGRATIONS` in `hub/src/migrations.ts`, `{id, run(db)}` (`HubMigration`, `hub/src/migrate.ts`); `run` gets hub.db's `node:sqlite` connection and must be synchronous. At start (`startHub` in `hub/src/main.ts`; `server.ts` only calls it) the stores make their tables, then `migrateHub` finds the ids without a row in table `migrations` (`id`, `at` ISO time); with any pending it first runs `deploy/backup-db.mjs --before <first pending id>` (`hub-YYYY-MM-DD-before-<id>.db` in the backup dir, outside the daily rotation so nothing replaces it that day; see `.claude/rules/backup.md`; it fails: nothing runs), then each in list order in its own transaction together with its row. One that throws is rolled back, the rest do not run, the log has `migration <id> failed: <error>` and the process exits 78 (`MIGRATION_FAILED_EXIT`) before it listens: `deploy/fox.service` has `RestartPreventExitStatus=78`, so the unit stays failed instead of restarting every 5 s and so does the deploy's check (`deploy/deploy.sh` waits for the hub to listen or the unit to stop being active, then `systemctl is-active`).
+- Runner: `RUNNER_MIGRATIONS` in `runner/src/migrations.ts`, `{id, run(ctx)}` (`RunnerMigration`, `runner/src/migrate.ts`); `ctx` = `paths` (config and state dirs), `home`, `log` (FOX-106: no role; a migration that is for some machines only looks at what is on the machine). Every runner runs them itself at the start of `Runner.start()`, before it reads its state dir and its keys and paired devices; `serve` has already read `env` and the repo list by then, so a migration that changes those takes effect on the next start; done ones are recorded in `<stateDir>/migrations.json` (`[{id, at}]`, 0600). One that throws: not recorded, the rest do not run, the log has `migration <id> failed: <error>`; the runner still comes up, but auto-start is paused for this start (not written to `settings.json`; 恢復自動開工 ends it) and its status `env.migration` = the id, shown on its line in the 工單 tab as 「migration <id> 失敗」. The next start tries it again. Tests pass their own list (Runner option `migrations`).
+- Ids are `NNNN-name`, one function each, appended in order. A migration that has shipped is never changed or removed (it already ran somewhere; a fix is a new migration). Write each so it is safe on a fresh install (empty tables, no old files) and on a machine it is not for. The one exception is number 0002 of both lists, removed by FOX-281 before the repo went public (runner tables by role; the project's rename): every install had run it. Do not reuse the number; a hub.db or state dir from before it cannot be opened any more, and an id recorded as done but no longer listed is ignored. `0004-repos-json` (FOX-128, hub) imports `~/.config/fox/repos.json` into table `repos` as unsigned repos (URL from the clone's `fox-sync` remote, when there is one) once, only while the table is empty; no file = nothing to do.

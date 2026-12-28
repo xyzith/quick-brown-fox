@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# E2E tests (TAP), run by the runner for `fox-runner ticket test e2e
+# --file F` and, in full, for the daily full test.
+# Finds its files itself, so a new ticket adds a file and never edits this:
+# runner/test/e2e*.test.ts and hub/test/*.e2e.ts (`--list` prints them).
+# Name a test after the ticket criterion it proves: "… [FOX-42 AC1]".
+# run-e2e.mjs runs them one by one. A file that fails runs once more: passing
+# then counts as passed and is marked `# flaky: <path> …`. It prints
+# `# file done <path>` as each file ends, so a run killed at its time limit can
+# say which files are left.
+# File arguments (relative to the repo root, FOX-72: `ticket test e2e
+# --file F`) run only those files, each of which must be on that list.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# C (byte) order for the glob only; the tests run in the caller's locale.
+files=()
+while IFS= read -r -d '' f; do files+=("$f"); done < <(
+	LC_ALL=C bash -c 'shopt -s nullglob
+		for f in runner/test/e2e*.test.ts hub/test/*.e2e.ts; do printf "%s\0" "$f"; done'
+)
+if ((${#files[@]} == 0)); then
+	echo "test-e2e: no e2e files found (runner/test/e2e*.test.ts, hub/test/*.e2e.ts)" >&2
+	exit 1
+fi
+if [[ ${1:-} == --list ]]; then
+	printf '%s\n' "${files[@]}"
+	exit 0
+fi
+if (($#)); then
+	for f in "$@"; do
+		f=${f#./}
+		found=
+		for g in "${files[@]}"; do [[ $g == "$f" ]] && found=1 && break; done
+		if [[ -z $found ]]; then
+			echo "not on the e2e list (--list prints it): $f" >&2
+			exit 2
+		fi
+	done
+	files=("${@#./}")
+fi
+cd runner
+node --import tsx ../.fox/run-e2e.mjs "${files[@]/#/../}"

@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+	decodedSize,
+	IMAGE_MAX_BYTES,
+	imageProblem,
+	imageTypeProblem,
+	isBase64,
+	sniffImage,
+} from "../src/images.ts";
+import { parseCommandBody } from "../src/protocol.ts";
+
+const SID = "0b5c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
+const b64 = (bytes: number[], pad = 0) =>
+	Buffer.concat([Buffer.from(bytes), Buffer.alloc(pad)]).toString("base64");
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG = [0xff, 0xd8, 0xff, 0xe0];
+const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+
+describe("images (FOX-15)", () => {
+	test("sniffImage knows the four listed types by their first bytes", () => {
+		const head = (b: number[]) => new Uint8Array([...b, ...Array(12).fill(0)]);
+		assert.equal(sniffImage(head(PNG)), "image/png");
+		assert.equal(sniffImage(head(JPEG)), "image/jpeg");
+		assert.equal(sniffImage(head(ascii("GIF89a"))), "image/gif");
+		assert.equal(sniffImage(head(ascii("GIF87a"))), "image/gif");
+		assert.equal(
+			sniffImage(head([...ascii("RIFF"), 1, 2, 3, 4, ...ascii("WEBP")])),
+			"image/webp",
+		);
+		assert.equal(sniffImage(head(ascii("RIFF....WAVE"))), undefined);
+		assert.equal(sniffImage(head(ascii("<svg "))), undefined);
+	});
+
+	test("base64: padded standard only; decoded size counts the padding", () => {
+		assert.ok(isBase64("iVBORw=="));
+		assert.equal(isBase64("iVBORw"), false, "unpadded");
+		assert.equal(isBase64("iV_ORw=="), false, "base64url");
+		assert.equal(decodedSize(Buffer.alloc(5).toString("base64")), 5);
+		assert.equal(decodedSize(Buffer.alloc(6).toString("base64")), 6);
+	});
+
+	test("imageProblem: type, header, size and count, each with its reason", () => {
+		const png = { mediaType: "image/png", data: b64(PNG, 100) };
+		assert.equal(imageProblem([png]), undefined);
+		assert.equal(imageProblem([]), undefined);
+		assert.match(
+			imageProblem([{ ...png, mediaType: "image/svg+xml" }]) ?? "",
+			/Unsupported image type: image\/svg\+xml/,
+		);
+		assert.match(
+			imageProblem([{ mediaType: "image/png", data: b64(JPEG, 10) }]) ?? "",
+			/File header does not match the type: says image\/png, but the header is image\/jpeg/,
+		);
+		assert.match(
+			imageProblem([{ mediaType: "image/png", data: b64([1, 2, 3], 10) }]) ??
+				"",
+			/the header is no known image format/,
+		);
+		assert.match(
+			imageProblem([{ mediaType: "image/png", data: "%%%%" }]) ?? "",
+			/is not base64/,
+		);
+		assert.match(imageProblem(Array(5).fill(png)) ?? "", /At most 4 images/);
+		// The cap is for all of one message's images together.
+		const half = {
+			mediaType: "image/png",
+			data: b64(PNG, IMAGE_MAX_BYTES / 2),
+		};
+		assert.equal(imageProblem([half]), undefined);
+		assert.match(
+			imageProblem([half, half]) ?? "",
+			/Images too large: .*may total 512 KB/,
+		);
+	});
+
+	test("imageTypeProblem: type and header of one image, never its size (FOX-159)", () => {
+		const big = { mediaType: "image/png", data: b64(PNG, IMAGE_MAX_BYTES) };
+		assert.equal(imageTypeProblem(big), undefined);
+		assert.match(imageProblem([big]) ?? "", /Images too large/);
+		assert.match(
+			imageTypeProblem({ mediaType: "image/svg+xml", data: b64(PNG) }) ?? "",
+			/Unsupported image type/,
+		);
+		assert.match(
+			imageTypeProblem({ mediaType: "image/png", data: b64(JPEG, 8) }) ?? "",
+			/File header does not match the type/,
+		);
+	});
+
+	test("session.send takes images, then text may be empty; never neither", () => {
+		const images = [{ mediaType: "image/png", data: b64(PNG) }];
+		assert.deepEqual(
+			parseCommandBody("session.send", { sessionId: SID, text: "", images }),
+			{
+				ok: true,
+				body: { sessionId: SID, text: "", images },
+			},
+		);
+		assert.deepEqual(
+			parseCommandBody("session.send", { sessionId: SID, text: "t" }),
+			{
+				ok: true,
+				body: { sessionId: SID, text: "t" },
+			},
+		);
+		for (const bad of [
+			{ sessionId: SID, text: "" },
+			{ sessionId: SID, text: "", images: [] },
+			{ sessionId: SID, text: "t", images: "x" },
+			{ sessionId: SID, text: "t", images: [{ mediaType: "image/png" }] },
+			{ sessionId: SID, text: "t", images: Array(5).fill(images[0]) },
+		])
+			assert.equal(
+				parseCommandBody("session.send", bad).ok,
+				false,
+				JSON.stringify(bad),
+			);
+	});
+});

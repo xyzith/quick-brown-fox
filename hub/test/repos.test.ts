@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { after, describe, test } from "node:test";
+import {
+	generateSigningKey,
+	signAuthorization,
+	signRepoConfig,
+} from "@fox/shared";
+import { generateKeyPair, SignJWT } from "jose";
+import { createApp } from "../src/app.ts";
+import { HUB_MIGRATIONS } from "../src/migrations.ts";
+import { RepoError, RepoStore } from "../src/repos.ts";
+import { TicketStore } from "../src/tickets.ts";
+
+const S = {
+	name: "other-repo",
+	url: "git@example.invalid:o/other-repo.git",
+	path: "work/other-repo",
+	deploy: "",
+};
+const tmp = mkdtempSync(join(tmpdir(), "fox-repos-test-"));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+describe("RepoStore (FOX-128)", () => {
+	test("add and put keep the signed config; name and path stay; bad settings are refused", async () => {
+		const key = await generateSigningKey();
+		const store = new RepoStore(":memory:");
+		const r = store.add(await signRepoConfig(key, S));
+		assert.equal(r.name, "other-repo");
+		assert.equal(r.config?.body.url, S.url);
+		assert.deepEqual(
+			store.list().map((x) => x.name),
+			["other-repo"],
+		);
+		assert.throws(
+			() => store.add(r.config),
+			(e) => e instanceof RepoError && /already exists/.test(e.message),
+		);
+		const samePath = await signRepoConfig(key, { ...S, name: "b" });
+		assert.throws(() => store.add(samePath), /already uses path/);
+		const put = store.put(
+			"other-repo",
+			await signRepoConfig(key, { ...S, deploy: "echo hi" }),
+		);
+		assert.equal(put.deploy, "echo hi");
+		await assert.rejects(
+			async () =>
+				store.put(
+					"other-repo",
+					await signRepoConfig(key, { ...S, path: "work/elsewhere" }),
+				),
+			/path cannot be changed/,
+		);
+		await assert.rejects(
+			async () =>
+				store.put("other-repo", await signRepoConfig(key, { ...S, name: "c" })),
+			/cannot be renamed/,
+		);
+		await assert.rejects(
+			async () => store.put("nope", await signRepoConfig(key, S)),
+			/No repo named nope/,
+		);
+		await assert.rejects(
+			async () =>
+				store.add(await signRepoConfig(key, { ...S, path: "/srv/x" })),
+			/Bad repo settings: path/,
+		);
+		assert.throws(() => store.add({ name: "x" }), /not a signed repo config/);
+		store.close();
+	});
+});
+
+describe("deleting a repo (FOX-134)", () => {
+	const TEAM = "https://example-team.cloudflareaccess.com";
+	const OWNER = "owner@example.com";
+
+	async function hub() {
+		const { publicKey, privateKey } = await generateKeyPair("RS256");
+		const repos = new RepoStore(":memory:");
+		const key = await generateSigningKey();
+		repos.add(await signRepoConfig(key, S));
+		repos.add(
+			await signRepoConfig(key, { ...S, name: "kept", path: "work/kept" }),
+		);
+		const tickets = new TicketStore(":memory:", undefined, repos);
+		const made = createApp({
+			config: {
+				issuer: TEAM,
+				aud: { hub: "aud-hub", admin: "aud-admin" },
+				owners: [OWNER],
+			},
+			accessKey: publicKey,
+			tickets,
+			repos,
+		});
+		const now = Math.floor(Date.now() / 1000);
+		const jwt = await new SignJWT({ email: OWNER })
+			.setProtectedHeader({ alg: "RS256" })
+			.setIssuer(TEAM)
+			.setAudience("aud-admin")
+			.setIssuedAt(now)
+			.setExpirationTime(now + 600)
+			.sign(privateKey);
+		return {
+			repos,
+			tickets,
+			names: () => repos.list().map((r) => r.name),
+			draft: (repo: string) =>
+				tickets.create(
+					{ title: "T", repo, story: "s", acceptance: ["a"] },
+					"user",
+				).id,
+			del: (name: string, headers: Record<string, string> = {}) =>
+				made.app.request(`/admin/api/repos/${name}`, {
+					method: "DELETE",
+					headers: {
+						"Cf-Access-Jwt-Assertion": jwt,
+						"X-Fox": "1",
+						...headers,
+					},
+				}),
+			close: () => {
+				made.close();
+				tickets.close();
+				repos.close();
+			},
+		};
+	}
+
+	test("takes the repo off the list and cancels its drafts only", async () => {
+		const h = await hub();
+		const mine = h.draft(S.name);
+		const other = h.draft("kept");
+		h.repos.propose(S.name, { script: "echo hi", note: "n" });
+		const res = await h.del(S.name);
+		assert.equal(res.status, 200);
+		assert.deepEqual(h.names(), ["kept"]);
+		assert.equal(h.repos.proposal(S.name), undefined, "its proposal goes too");
+		assert.equal(h.tickets.get(mine)?.status, "cancelled");
+		assert.equal(h.tickets.get(other)?.status, "draft");
+		assert.equal((await h.del(S.name)).status, 400, "already gone");
+		h.close();
+	});
+
+	test("refused with an open ticket past draft, naming it; nothing changes", async () => {
+		const h = await hub();
+		const draft = h.draft(S.name);
+		const open = h.draft(S.name);
+		const t = h.tickets.get(open);
+		assert.ok(t);
+		h.tickets.setStatusByUser(
+			open,
+			"ready",
+			undefined,
+			await signAuthorization(await generateSigningKey(), t),
+		);
+		const res = await h.del(S.name);
+		assert.equal(res.status, 400);
+		const { error } = await res.json();
+		assert.match(error, new RegExp(`FOX-${open} T \\(ready\\)`));
+		assert.doesNotMatch(error, new RegExp(`FOX-${draft}\\b`));
+		assert.deepEqual(h.names(), ["kept", S.name]);
+		assert.equal(h.tickets.get(draft)?.status, "draft");
+		h.close();
+	});
+
+	test("needs the X-Fox header", async () => {
+		const h = await hub();
+		assert.equal((await h.del(S.name, { "X-Fox": "" })).status, 403);
+		assert.deepEqual(h.names(), ["kept", S.name]);
+		h.close();
+	});
+});
+
+describe("hub migration 0004-repos-json (FOX-128)", () => {
+	const m = HUB_MIGRATIONS.find((x) => x.id === "0004-repos-json");
+	const withEnv = (env: Record<string, string>, f: () => void) => {
+		const old = Object.fromEntries(
+			Object.keys(env).map((k) => [k, process.env[k]]),
+		);
+		Object.assign(process.env, env);
+		try {
+			f();
+		} finally {
+			for (const [k, v] of Object.entries(old))
+				if (v === undefined) delete process.env[k];
+				else process.env[k] = v;
+		}
+	};
+	const rows = (db: DatabaseSync) =>
+		db
+			.prepare(
+				"SELECT name, path, url, deploy, config FROM repos ORDER BY name",
+			)
+			.all()
+			.map((r) => ({ ...r }));
+
+	test("imports the list file as unsigned repos, with the clone's fox-sync URL; a hub.db with repos is left alone", () => {
+		assert.ok(m);
+		const home = join(tmp, "home");
+		const clone = join(home, "work/other-repo");
+		mkdirSync(clone, { recursive: true });
+		execFileSync("git", ["-C", clone, "init", "-q"]);
+		execFileSync("git", [
+			"-C",
+			clone,
+			"remote",
+			"add",
+			"fox-sync",
+			"/srv/up.git",
+		]);
+		const file = join(tmp, "repos.json");
+		writeFileSync(
+			file,
+			JSON.stringify([
+				{ name: "other-repo", path: "work/other-repo" },
+				{ name: "gone", path: "work/gone" },
+			]),
+		);
+		const db = new DatabaseSync(":memory:");
+		withEnv({ HOME: home, FOX_REPOS: file }, () => m.run(db));
+		assert.deepEqual(rows(db), [
+			{ name: "gone", path: "work/gone", url: "", deploy: "", config: null },
+			{
+				name: "other-repo",
+				path: "work/other-repo",
+				url: "/srv/up.git",
+				deploy: "",
+				config: null,
+			},
+		]);
+		writeFileSync(file, JSON.stringify([{ name: "new", path: "work/new" }]));
+		withEnv({ HOME: home, FOX_REPOS: file }, () => m.run(db));
+		assert.equal(rows(db).length, 2, "repos already there: nothing imported");
+	});
+
+	test("a fresh install with no list file: an empty repos table", () => {
+		assert.ok(m);
+		const db = new DatabaseSync(":memory:");
+		withEnv(
+			{ HOME: join(tmp, "empty"), FOX_REPOS: join(tmp, "missing.json") },
+			() => m.run(db),
+		);
+		assert.deepEqual(rows(db), []);
+	});
+});
+
+describe("Deploy script proposals (FOX-131)", () => {
+	const p = { script: "echo new", note: "Deploys to example" };
+
+	test("one per repo, the newest; never part of the rows runners get", async () => {
+		const key = await generateSigningKey();
+		const store = new RepoStore(":memory:");
+		store.add(await signRepoConfig(key, S));
+		const before = store.list();
+		store.propose("other-repo", { script: "echo old", note: "old" });
+		store.propose("other-repo", p);
+		assert.deepEqual(store.proposal("other-repo"), p);
+		assert.deepEqual(store.list(), before);
+		assert.throws(() => store.propose("nope", p), /No repo named nope/);
+		assert.throws(
+			() => store.propose("other-repo", { ...p, note: "" }),
+			(e) => e instanceof RepoError && /note is empty/.test(e.message),
+		);
+		assert.deepEqual(store.proposal("other-repo"), p);
+		store.discard("other-repo");
+		assert.equal(store.proposal("other-repo"), undefined);
+		store.close();
+	});
+
+	test("saving a deploy script settles it; a Save of the URL alone keeps it", async () => {
+		const key = await generateSigningKey();
+		const store = new RepoStore(":memory:");
+		const save = async (change: object) =>
+			store.put(
+				"other-repo",
+				await signRepoConfig(key, { ...S, deploy: "echo a", ...change }),
+			);
+		store.add(await signRepoConfig(key, { ...S, deploy: "echo a" }));
+		store.propose("other-repo", p);
+		await save({ url: "git@example.invalid:o/moved.git" });
+		assert.deepEqual(store.proposal("other-repo"), p);
+		await save({ deploy: "echo edited by hand" });
+		assert.equal(store.proposal("other-repo"), undefined);
+		// The same script proposed again: saving it as it is settles it too.
+		store.propose("other-repo", { ...p, script: "echo a" });
+		await save({});
+		assert.equal(store.proposal("other-repo"), undefined);
+		store.close();
+	});
+});

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# fox-runner serve|pair|worker|ticket|…. Runs from source via tsx; needs node 22 on PATH.
+dir="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+exec "$dir/../node_modules/.bin/tsx" "$dir/src/main.ts" "$@"

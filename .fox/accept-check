@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Checks an Accept's squash before it is pushed (FOX-214), in a temporary
+# worktree of it that worktree-setup prepared: what a clean merge of two
+# good branches can still break. No unit tests (the owner's choice).
+set -euo pipefail
+npm run typecheck
+npx biome check

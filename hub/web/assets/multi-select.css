@@ -1,0 +1,23 @@
+/*
+ * <fox-multi-select> (FOX-52, shadow DOM since FOX-57): tags (<fox-tag>, FOX-60,
+ * styled by tag.css in their own shadow roots) in a box, a list
+ * of options under it. Loaded by a <link> inside the element's shadow root,
+ * so app.css does not reach in and these rules do not leak out. Colors are
+ * only :root's theme variables (they cross the shadow boundary); font and
+ * size come from the host. The page sets only the host's own layout.
+ */
+:host { position: relative; display: block; min-width: 0; color: var(--text); }
+/* app.css's global rules stop at the shadow root: the ones this needs. */
+* { box-sizing: border-box; scrollbar-width: none; }
+[hidden] { display: none !important; }
+
+.ms-box { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 2.3em; padding: 3px 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--bg); cursor: pointer; }
+.ms-box:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* <fox-form> marks a failing host aria-invalid (FOX-61): the red frame is the box's. */
+:host([aria-invalid="true"]) .ms-box { border-color: var(--bad); }
+.ms-more, .ms-empty, .ms-arrow { color: var(--muted); }
+.ms-arrow { margin-left: auto; display: inline-flex; }
+/* The arrow's chevron (FOX-85, icon() in dom.ts), in the arrow's colour. */
+.ms-arrow svg.icon { width: 1.1em; height: 1.1em; }
+/* The option list is a <fox-listbox> (FOX-92), styled by listbox.css (also loaded in this shadow root); here only where it sits. */
+.ms-list { position: absolute; left: 0; right: 0; top: calc(100% + 2px); max-height: min(50vh, 320px); z-index: 6; }

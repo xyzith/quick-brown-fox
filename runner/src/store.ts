@@ -1,0 +1,261 @@
+import {
+	chmod,
+	mkdir,
+	readFile,
+	rename,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
+import { join } from "node:path";
+import {
+	DEFAULT_RETENTION_DAYS,
+	exportPrivateJwk,
+	generateSigningKey,
+	importPrivateJwk,
+	importPublicKey,
+	isRetentionDays,
+	keyId,
+	type SigningKey,
+} from "@fox/shared";
+import { oneAtATime } from "./accept.ts";
+
+export interface PairedDevice {
+	kid: string;
+	pub: string;
+	name: string;
+	pairedAt: string;
+}
+
+export async function writePrivate(path: string, data: string) {
+	const tmp = `${path}.${process.pid}.tmp`;
+	try {
+		await writeFile(tmp, data, { mode: 0o600 });
+		await rename(tmp, path);
+	} catch (e) {
+		await unlink(tmp).catch(() => {});
+		throw e;
+	}
+}
+
+export async function readJson<T>(path: string): Promise<T | undefined> {
+	try {
+		return JSON.parse(await readFile(path, "utf8")) as T;
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw e;
+	}
+}
+
+export async function ensurePrivateDir(dir: string) {
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	await chmod(dir, 0o700);
+}
+
+/** The runner's own key: created once, kept in configDir/runner-key.json (0600). */
+export async function loadOrCreateRunnerKey(
+	configDir: string,
+): Promise<SigningKey> {
+	await ensurePrivateDir(configDir);
+	const path = join(configDir, "runner-key.json");
+	const saved = await readJson<JsonWebKey>(path);
+	if (saved) return importPrivateJwk(saved);
+	const fresh = await generateSigningKey({ extractable: true });
+	await writePrivate(
+		path,
+		JSON.stringify(await exportPrivateJwk(fresh.privateKey)),
+	);
+	return importPrivateJwk(await exportPrivateJwk(fresh.privateKey));
+}
+
+/** Paired device public keys, in configDir/devices.json. Only these may send commands. */
+export class DeviceStore {
+	readonly #path: string;
+	#devices: PairedDevice[] = [];
+	readonly #keys = new Map<string, CryptoKey>();
+
+	private constructor(configDir: string) {
+		this.#path = join(configDir, "devices.json");
+	}
+
+	static async open(configDir: string): Promise<DeviceStore> {
+		await ensurePrivateDir(configDir);
+		const s = new DeviceStore(configDir);
+		const list = (await readJson<PairedDevice[]>(s.#path)) ?? [];
+		for (const d of list) {
+			// Never trust a kid the file claims; derive it.
+			if ((await keyId(d.pub)) !== d.kid)
+				throw new Error(`devices.json: kid mismatch for ${d.name}`);
+			s.#keys.set(d.kid, await importPublicKey(d.pub));
+		}
+		s.#devices = list;
+		return s;
+	}
+
+	get list(): readonly PairedDevice[] {
+		return this.#devices;
+	}
+
+	key(kid: string): CryptoKey | undefined {
+		return this.#keys.get(kid);
+	}
+
+	async add(pub: string, name: string): Promise<PairedDevice> {
+		const kid = await keyId(pub);
+		const d: PairedDevice = {
+			kid,
+			pub,
+			name,
+			pairedAt: new Date().toISOString(),
+		};
+		const next = [...this.#devices.filter((x) => x.kid !== kid), d];
+		await writePrivate(this.#path, `${JSON.stringify(next, null, 2)}\n`);
+		this.#devices = next;
+		this.#keys.set(kid, await importPublicKey(pub));
+		return d;
+	}
+}
+
+type UsedMap = Record<string, { ticket: number; at: string; why: string }>;
+
+/**
+ * Start authorization ids already spent, in stateDir/used-auths.json (0600).
+ * An id is marked (and on disk) before claude spawns, so a crash mid-start
+ * cannot make one grant start twice.
+ */
+export class UsedAuths {
+	readonly #path: string;
+	#used: UsedMap = {};
+
+	private constructor(stateDir: string) {
+		this.#path = join(stateDir, "used-auths.json");
+	}
+
+	static async open(stateDir: string): Promise<UsedAuths> {
+		await ensurePrivateDir(stateDir);
+		const u = new UsedAuths(stateDir);
+		u.#used = (await readJson<UsedMap>(u.#path)) ?? {};
+		return u;
+	}
+
+	has(id: string): boolean {
+		return Object.hasOwn(this.#used, id);
+	}
+
+	/** Marks `id` used; false if it already was. */
+	async use(id: string, ticket: number, why: string): Promise<boolean> {
+		if (this.has(id)) return false;
+		this.#used[id] = { ticket, at: new Date().toISOString(), why };
+		await writePrivate(this.#path, `${JSON.stringify(this.#used, null, 1)}\n`);
+		return true;
+	}
+}
+
+/**
+ * A set of session ids in a stateDir file (0600) that must outlive a
+ * restart: planners closed while the hub did not hear of it
+ * (closed-planners.json, sent again on connect) and planners to interrupt and
+ * close (close-when-idle.json).
+ */
+export class IdSetFile {
+	readonly #path: string;
+	#ids = new Set<string>();
+	#saved: Promise<void> = Promise.resolve();
+
+	private constructor(path: string) {
+		this.#path = path;
+	}
+
+	static async open(stateDir: string, file: string): Promise<IdSetFile> {
+		await ensurePrivateDir(stateDir);
+		const c = new IdSetFile(join(stateDir, file));
+		const saved = await readJson<unknown>(c.#path);
+		if (Array.isArray(saved))
+			c.#ids = new Set(saved.filter((x) => typeof x === "string"));
+		return c;
+	}
+
+	get ids(): string[] {
+		return [...this.#ids];
+	}
+
+	add(id: string): Promise<void> {
+		if (this.#ids.has(id)) return Promise.resolve();
+		this.#ids.add(id);
+		return this.#save();
+	}
+
+	delete(id: string): Promise<void> {
+		if (!this.#ids.delete(id)) return Promise.resolve();
+		return this.#save();
+	}
+
+	/**
+	 * Writes one at a time, each with the set as it is then; a failed
+	 * write is reported to its caller and does not stop later ones.
+	 */
+	#save(): Promise<void> {
+		const data = JSON.stringify([...this.#ids]);
+		const next = this.#saved
+			.catch(() => {})
+			.then(() => writePrivate(this.#path, data));
+		this.#saved = next;
+		return next;
+	}
+}
+
+export interface Settings {
+	/** The hub's scheduler may start approved tickets. Default on. */
+	autoStart: boolean;
+	/** Days an archived session is kept (FOX-108); 0 = never cleaned. */
+	retentionDays: number;
+	/**
+	 * Preparing for the machine's shutdown (FOX-262) since the boot `bootId`:
+	 * a start in another boot ends it. `sessions` = the ticket sessions asked
+	 * to stop.
+	 */
+	shutdown?: { bootId: string; sessions: string[] };
+	/** Sessions that preparation stopped, still to be told to go on. */
+	goOn?: string[];
+}
+
+const strings = (v: unknown) =>
+	Array.isArray(v) && v.every((s) => typeof s === "string") ? v : undefined;
+
+/** Runner settings the owner changes with signed commands: stateDir/settings.json (0600). */
+export class SettingsStore {
+	readonly #path: string;
+	#s: Settings = { autoStart: true, retentionDays: DEFAULT_RETENTION_DAYS };
+
+	private constructor(stateDir: string) {
+		this.#path = join(stateDir, "settings.json");
+	}
+
+	static async open(stateDir: string): Promise<SettingsStore> {
+		await ensurePrivateDir(stateDir);
+		const st = new SettingsStore(stateDir);
+		const saved = await readJson<Partial<Settings>>(st.#path);
+		if (typeof saved?.autoStart === "boolean")
+			st.#s.autoStart = saved.autoStart;
+		if (isRetentionDays(saved?.retentionDays))
+			st.#s.retentionDays = saved.retentionDays;
+		const sessions = strings(saved?.shutdown?.sessions);
+		if (typeof saved?.shutdown?.bootId === "string" && sessions)
+			st.#s.shutdown = { bootId: saved.shutdown.bootId, sessions };
+		const goOn = strings(saved?.goOn);
+		if (goOn) st.#s.goOn = goOn;
+		return st;
+	}
+
+	get value(): Readonly<Settings> {
+		return this.#s;
+	}
+
+	/** In force at once; written in call order, so no overlapping set is lost. */
+	async set(patch: Partial<Settings>) {
+		const next = { ...this.#s, ...patch };
+		this.#s = next;
+		await oneAtATime(this.#path, () =>
+			writePrivate(this.#path, `${JSON.stringify(next, null, 2)}\n`),
+		);
+	}
+}

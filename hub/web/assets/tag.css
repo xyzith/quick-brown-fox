@@ -1,0 +1,32 @@
+/*
+ * <fox-tag> (FOX-60): a small label. Loaded by a <link> inside the tag's
+ * shadow root; colors are only :root's variables, font and size come from
+ * the host. The page sets only the host's own layout (margin, font-size).
+ */
+/* Outlined (statuses): text and border in the tone's colour (--tone). */
+:host { display: inline-block; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; line-height: 1.4; white-space: nowrap; }
+:host(:empty) { display: none; }
+:host([faint]) { border-color: var(--line); }
+:host([tone="muted"]) { --tone: var(--muted); }
+:host([tone="run"]) { --tone: var(--run); }
+:host([tone="ask"]) { --tone: var(--ask); }
+:host([tone="fresh"]) { --tone: var(--fresh); }
+:host([tone="good"]) { --tone: var(--good); }
+:host([tone="bad"]) { --tone: var(--bad); }
+:host([tone="kw"]) { --tone: var(--syn-kw); }
+:host([tone="hue"]) { --tone: oklch(from var(--tag-hue) l c var(--hue)); }
+:host([tone]) { color: var(--tone); }
+/* Solid (a signal: 會衝突): the tone's colour as background. */
+:host([solid]) { padding: 0 6px; border-color: transparent; background: var(--tone, var(--muted)); color: var(--on-signal); font-weight: 600; }
+/* Tint (a category, e.g. a ticket's repo): the tone's colour, faint, as background. */
+:host([tint]) { border-color: transparent; background: oklch(from var(--tone, var(--muted)) l c h / 0.18); }
+/* Filled (a chosen value): --hover background, no border. */
+:host([filled]) { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border: none; border-radius: 6px; background: var(--hover); line-height: inherit; }
+:host([filled][removable]) { padding-right: 2px; }
+/* app.css's global rules stop at the shadow root: the ones this needs. */
+button { font: inherit; cursor: pointer; }
+.x { display: inline-flex; align-items: center; align-self: stretch; padding: 0 4px; border: none; background: none; color: var(--muted); line-height: 1.4; border-radius: 4px; }
+/* The remove button's x icon (FOX-85, icon() in dom.ts): drawn in the button's colour. */
+.x svg.icon { display: block; width: 1em; height: 1em; }
+.x:hover { color: var(--text); background: var(--hover); }
+.x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

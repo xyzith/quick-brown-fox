@@ -1,0 +1,159 @@
+# Quick Brown Fox
+
+Quick Brown Fox is a self-hosted ticket system for coding agents. You write a ticket with acceptance criteria; a runner on one of your own machines works on it in a git worktree with the `claude` CLI: end-to-end tests first, then the code, then a review. You read the result on a web page, on a desktop or a phone, and press Accept, which squashes the work onto the repo's base branch, pushes it and runs that repo's deploy script. The same page chats with the sessions, shows each account's quota, and runs a daily full test.
+
+It is a personal project for one owner (several people can be let in, but there are no roles: everyone who gets in is an owner). There is no support promise.
+
+## How it fits together
+
+```
+browser ──HTTPS──> Cloudflare (Access + Tunnel) ──> hub (127.0.0.1:3010)
+                                                      ^
+runner (any machine) ──WebSocket, through Cloudflare──┘
+   └─ claude sessions, git worktrees, tests, deploy scripts
+```
+
+| Part | Runs on | What it does |
+|---|---|---|
+| `hub/` | one always-on machine | Serves the page, stores tickets in SQLite, relays between browsers and runners. It never executes commands itself. |
+| `runner/` | one or more machines | Dials the hub and runs the sessions. Carries out only commands signed by a browser paired with it. |
+| `shared/` | both | Protocol types and signing code. |
+
+A runner may share the hub's machine. Runners open no port: they connect out to the hub.
+
+## Requirements
+
+- Linux with systemd, on the hub's machine and on every runner's.
+- Node 22 with npm on each of them. The defaults expect nvm's 22.23.4; another Node 22 is a setting (below).
+- git, and a git remote all these machines can reach, such as a GitHub repo holding your own copy of this one. Runners push finished work to the remotes of the repos they work on, so their key needs write access there.
+- The `claude` CLI on each runner's machine, with a Claude account. (The `grok` CLI is optional, for Grok agents.)
+- A domain on Cloudflare, with a Cloudflare Tunnel to the hub's machine. Cloudflare Access is required: the hub accepts only requests carrying a valid Access token, and there is no other login.
+- For the page, the latest Chrome. Other browsers are not supported.
+
+## Install the hub
+
+### 1. Cloudflare
+
+In Zero Trust, create three Access applications (self-hosted) **before** you add the tunnel's route, so the host name is never open to the public:
+
+| Application | Policy |
+|---|---|
+| `fox.example.com` | Allow, your email |
+| `fox.example.com/admin` | Allow, your email; session duration 24 hours |
+| `fox.example.com/runner` | Service Auth, one service token shared by all your runners |
+
+Make the global session longer than 24 hours (one month, for example), so that the page can renew its login by itself, and set the `/admin` application's cookie SameSite attribute to None for the same reason. Then route `fox.example.com` in the tunnel to `http://localhost:3010`. Keep the service token's Client ID and Client Secret for the runners.
+
+### 2. Checkout and settings
+
+On the hub's machine, as the user the hub will run as. The remote must be named `fox-sync`:
+
+```bash
+git clone -o fox-sync <git url of your copy> ~/workspace/fox
+cd ~/workspace/fox
+npm ci
+mkdir -p ~/.config
+cp hub/.env.example ~/.config/fox.env
+chmod 600 ~/.config/fox.env
+```
+
+Fill in `~/.config/fox.env`:
+
+| Variable | Value |
+|---|---|
+| `ACCESS_TEAM_DOMAIN` | `https://<your team>.cloudflareaccess.com` |
+| `ACCESS_AUD_HUB`, `ACCESS_AUD_ADMIN`, `ACCESS_AUD_RUNNER` | the Application Audience (AUD) tag of each of the three applications |
+| `OWNER_EMAILS` | who may use it, comma-separated |
+| `HOST`, `PORT` | leave them at `127.0.0.1` and `3010`; the hub refuses to start on an address that is not loopback |
+
+### 3. Deploy
+
+`deploy/deploy.sh` installs the system unit `fox.service` and a daily database snapshot, builds the page and starts the hub. It uses `sudo` without a terminal, so that user needs passwordless sudo for `install` and `systemctl`.
+
+```bash
+sudo loginctl enable-linger $USER   # once: keeps the snapshot timer running
+DEPLOY_HOST=local deploy/deploy.sh
+```
+
+Later versions go out the same way: push `main` to `fox-sync`, then run the script from a clean checkout of that commit. It can also run on another machine and reach the hub's over ssh. Its settings come from the environment, or from `~/.config/fox/deploy.env` when `DEPLOY_HOST` is not set:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `DEPLOY_HOST` | ssh host of the hub's machine, or `local` on that machine itself | required |
+| `DEPLOY_DIR` | the hub's checkout there, absolute or relative to the home directory | `workspace/fox` |
+| `DEPLOY_NODE_BIN` | the directory with Node 22's `node` and `npm` there | nvm's 22.23.4 if installed, else the `node` on `PATH` |
+
+`journalctl -u fox` has the hub's log. The database is `~/.local/state/fox/hub.db`; its snapshots are in `backup/` next to it.
+
+## Install a runner
+
+On each machine that should run sessions, as the user they should run as:
+
+1. Get a checkout. On the hub's machine use the hub's; elsewhere:
+
+   ```bash
+   git clone -o fox-sync <git url of your copy> ~/workspace/fox
+   cd ~/workspace/fox && npm ci
+   ```
+
+2. Create `~/.config/fox-runner/env` with mode 600:
+
+   ```bash
+   HUB_URL=wss://fox.example.com/runner/ws
+   CF_ACCESS_CLIENT_ID=<the service token's Client ID>
+   CF_ACCESS_CLIENT_SECRET=<its Client Secret>
+   ```
+
+3. Install the user unit and start it:
+
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   ln -s ~/workspace/fox/runner/deploy/fox-runner.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now fox-runner
+   sudo loginctl enable-linger $USER
+   ```
+
+   If the checkout, Node or `claude` is somewhere else, add a drop-in instead of editing the unit; the header of `runner/deploy/fox-runner.service` shows it, and how to run a second runner on one machine.
+
+4. Open `https://fox.example.com/admin`, Runner tab. The runner waits under "Add runner": compare the pairing code with the one in `journalctl --user -u fox-runner`, name it and approve it.
+5. Pair the browser with it from its card. The browser makes a signing key that never leaves it; the runner obeys only paired browsers.
+6. On the same card add an agent and log it in to your Claude account.
+
+After that a runner updates itself: when the hub is on a newer commit, it follows once it is idle.
+
+## Add a repo
+
+In the Repos tab press Add repo and give a name, the Git URL and a path; runners clone it when they first need it. The repo needs the scripts `.fox/test-unit` and `.fox/test-e2e`: see [`runner/prompts/ticket/onboarding.md`](runner/prompts/ticket/onboarding.md).
+
+## Security model and its limits
+
+What protects it:
+
+- The hub listens on loopback only and checks the Access token of every request itself (signature, issuer, audience, expiry), then the email against `OWNER_EMAILS`.
+- The service token only lets a runner knock. Which runner it is comes from its own key, which you approve by hand.
+- Commands to a runner are signed by a paired browser and checked by the runner. The hub only passes them on: it cannot make up or change one.
+
+What it does not protect against:
+
+- **Sessions run with the full permissions of the runner's user account.** Permission prompts are bypassed and there is no sandbox: a session can read, change and delete whatever that account can, its ssh keys and logins included, and can use the network. Use a dedicated account or machine if that is too much.
+- Sessions are told not to `git push`, and the plain command is denied. That is a speed bump, not a wall.
+- A session reads the repo, web pages and tool output, and text in them can try to steer it. Only add repos you trust, and read the changes before you press Accept.
+- The hub also serves the page whose code does the signing. Someone who takes over the hub or its Cloudflare account can serve a changed page, and that page could sign commands the next time you open it.
+- The hub sees what it relays: tickets are stored there and session content passes through it, readable by anyone who controls its machine. Cloudflare terminates TLS, so the traffic is readable to Cloudflare too.
+- A paired browser holds the power to run commands. Whoever controls that browser profile, and your Access login, controls your runners. To cut a browser off, delete its entry from `~/.config/fox-runner/devices.json` on each runner and restart it.
+
+## Development
+
+```bash
+npm ci
+npm test
+npm run typecheck
+npx biome check
+```
+
+The end-to-end tests are run by `.fox/test-e2e` (`--list` names them, file arguments pick some); the browser ones need Chromium, installed with `cd runner && npx playwright install chromium`. The rules for working on the code are in [`AGENTS.md`](AGENTS.md) and `.claude/`, partly in Chinese.
+
+## License
+
+[MIT](LICENSE)

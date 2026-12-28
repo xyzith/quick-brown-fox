@@ -1,0 +1,116 @@
+/**
+ * <fox-thumbs>: a row of image thumbnails (FOX-15), for a user message,
+ * a tool result or the chat box's attachments. Images are data: URIs of a
+ * listed media type (view.ts / imageProblem checked them), so they make no
+ * request. A click shows the image big in a <dialog>; Esc or a click closes
+ * it. With `removable`, each thumbnail has a remove button (an x icon) that fires `fox-thumb-remove`
+ * with its index. With `numbered`, each shows its number, from 1: "Image"
+ * for pictures the owner picks from by it (FOX-176), "Comparison" for ones only
+ * to compare with, which say so on the thumbnail (FOX-218).
+ */
+
+import type { ImageAttachment } from "../../../shared/src/index.ts";
+import { el, icon, reconcile } from "./dom.ts";
+import type { ChatImage } from "./view.ts";
+
+const src = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
+
+export class FoxThumbs extends HTMLElement {
+	#images: ChatImage[] = [];
+	#removable = false;
+	#numbered?: "Image" | "Comparison";
+	/** Built nodes by image, so a change keeps the others (and their focus). */
+	#nodes = new WeakMap<ChatImage, HTMLElement>();
+
+	set images(v: ChatImage[]) {
+		this.#images = v;
+		this.#render();
+	}
+	set removable(v: boolean) {
+		this.#removable = v;
+		this.#nodes = new WeakMap();
+		this.#render();
+	}
+
+	set numbered(v: "Image" | "Comparison") {
+		this.#numbered = v;
+		this.#nodes = new WeakMap();
+		this.#render();
+	}
+
+	#render() {
+		this.hidden = !this.#images.length;
+		reconcile(
+			this,
+			this.#images.map((img) => {
+				let n = this.#nodes.get(img);
+				if (!n) {
+					n = this.#build(img);
+					this.#nodes.set(img, n);
+				}
+				return n;
+			}),
+		);
+	}
+
+	#build(img: ChatImage): HTMLElement {
+		if ("omitted" in img) return el("span.thumb-omitted", {}, "Image left out");
+		const thumb = el("img.thumb", { src: src(img), alt: "Image" });
+		thumb.onclick = () => this.#show(thumb.src);
+		if (this.#numbered) {
+			const n = this.#images.indexOf(img) + 1;
+			thumb.alt = `${this.#numbered} ${n}`;
+			return el(
+				"span.thumb-box",
+				{},
+				thumb,
+				el(
+					"span.thumb-number",
+					{},
+					this.#numbered === "Image" ? String(n) : thumb.alt,
+				),
+			);
+		}
+		if (!this.#removable) return thumb;
+		const remove = el(
+			"button.remove.icon",
+			{
+				type: "button",
+				title: "Remove this image",
+				"aria-label": "Remove this image",
+			},
+			icon("x"),
+		);
+		remove.onclick = () =>
+			this.dispatchEvent(
+				new CustomEvent<number>("fox-thumb-remove", {
+					detail: this.#images.indexOf(img),
+					bubbles: true,
+				}),
+			);
+		return el("span.thumb-box", {}, thumb, remove);
+	}
+
+	#show(url: string) {
+		const dialog = el(
+			"dialog.lightbox",
+			{},
+			el("img", { src: url, alt: "Image" }),
+		);
+		dialog.onclick = () => dialog.close();
+		dialog.onclose = () => dialog.remove();
+		document.body.append(dialog);
+		dialog.showModal();
+	}
+}
+
+customElements.define("fox-thumbs", FoxThumbs);
+
+declare global {
+	interface HTMLElementTagNameMap {
+		"fox-thumbs": FoxThumbs;
+	}
+	interface HTMLElementEventMap {
+		"fox-thumb-remove": CustomEvent<number>;
+	}
+}

@@ -1,0 +1,23 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+	"files": {
+		"includes": [
+			"*/src/**/*.ts",
+			"*/test/**/*.ts",
+			"hub/web/src/**/*.ts",
+			"hub/scripts/**/*.ts"
+		]
+	},
+	"linter": {
+		"rules": {
+			"suspicious": {
+				"noImportCycles": "error"
+			}
+		}
+	},
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	}
+}

@@ -1,0 +1,479 @@
+import {
+	badRepoSettings,
+	type DeployProposal,
+	deployScriptPrompt,
+	handlesRepo,
+	type RepoSettings,
+	runnersInOrder,
+	type SigningKey,
+	signRepoConfig,
+} from "../../../shared/src/index.ts";
+import { type Api, api } from "./api.ts";
+import { backButton } from "./back-button.ts";
+import "./confirm.ts";
+import type { BrowserConn } from "./conn.ts";
+import "./diff-view.ts";
+import { answer, busyUntil, el, reconcile, setText } from "./dom.ts";
+import { formText } from "./form.ts";
+import { createRepo, newRepoFields, newRepoSettings } from "./repos.ts";
+import { navigate } from "./router.ts";
+import { fillRunnerSelect } from "./runner-select.ts";
+import { emit } from "./ticket-util.ts";
+import { ToastFeed } from "./toast-feed.ts";
+import { textDiff } from "./tool-diff.ts";
+
+/** A repo as GET /admin/api/repos lists it (FOX-128). */
+interface ListedRepo {
+	name: string;
+	path: string;
+	url: string;
+	deploy: string;
+	signed: boolean;
+	/** An agent's deploy script waiting for the owner (FOX-131). */
+	proposal?: DeployProposal;
+}
+
+/** A labelled line of a repo card: the label above, `value` wrapping (FOX-130). */
+const repoLine = (label: string, value: Node) =>
+	el("div.repo-line", {}, el("span.sub", {}, label), value);
+
+/**
+ * <fox-repos>: the Repos tab (FOX-128). `#/repos` lists the hub's repos
+ * (name, Git URL, path, 「Unsigned」 for an imported one nobody saved yet)
+ * with 「Add repo」; `#/repos/<name>` is one repo's settings: Git URL and
+ * Deploy script editable, the path shown only. Both are cards like the
+ * Runner tab's (FOX-130): a list card has the name with its tags (Unsigned,
+ * Deploys / No deploy), then path and Git URL; the settings page has a
+ * basic-info card, a Deploy script card and a Delete card (FOX-134: a
+ * two-step confirm, unsigned; the hub refuses it while the repo has open
+ * tickets past draft, else cancels its drafts). The Deploy script card's
+ * 「Write with agent」 (FOX-131) opens a chat that writes the script (then
+ * fires `fox-open-session`); what it proposes shows there as its note and a
+ * diff against the current script, for 「Use proposal」 (fills the box; Save
+ * signs it as always) or 「Discard」. Add and Save sign the
+ * settings with this browser's device key (the runners check that
+ * signature); the hub stores them and tells every page and runner. The
+ * page sets `key` and `conn`, calls `show(name?)` for the route and `load()` on a
+ * `{t:"repos"}` hint.
+ */
+export class FoxRepos extends HTMLElement {
+	key?: SigningKey;
+	conn?: BrowserConn;
+	readonly #api: Api = api("/admin/api/repos");
+	#built = false;
+	#repos: ListedRepo[] = [];
+	/** The list came at least once: a repo not on it does not exist. */
+	#loaded = false;
+	#open?: string;
+	/** The repo whose settings the boxes hold (filled once per repo, so a reload never eats typing). */
+	#filled?: string;
+	#loads = 0;
+	readonly #toasts = new ToastFeed(this);
+	readonly #cards = new Map<string, HTMLAnchorElement>();
+	readonly #list = el("div.runner-cards.repo-list");
+	readonly #addForm = el("fox-form");
+	readonly #createForm = el("fox-form");
+	readonly #formSlot = el("div");
+	readonly #pane = el("div");
+	readonly #listPane = el("div.repo-pane");
+	readonly #detail = el("div.repo-pane");
+	readonly #title = el("h3");
+	readonly #path = el("span.repo-path");
+	readonly #delete = el("fox-confirm", {
+		label: "Delete",
+		confirm: "Confirm delete",
+		cancel: "Cancel",
+		variant: "danger",
+	});
+	readonly #deleteCard = el("section.runner-card.repo-delete");
+	readonly #url = el("input", { name: "url", required: true });
+	readonly #deploy = el("textarea.repo-deploy", { name: "deploy", rows: "12" });
+
+	readonly #write = el(
+		"button",
+		{ type: "button", "aria-expanded": "false" },
+		"Write with agent",
+	);
+	readonly #writer = el("div.repo-writer", { hidden: true });
+	readonly #runner = el("select");
+	readonly #proposal = el("div.repo-proposal", { hidden: true });
+	readonly #note = el("p.repo-note");
+	readonly #diff = el("fox-diff");
+	/** What the proposal block shows now: redrawn only when it changes. */
+	#proposed = "";
+
+	connectedCallback() {
+		if (this.#built) return;
+		this.#built = true;
+		this.classList.add("pane", "new", "repos");
+		this.#buildList();
+		this.#buildDetail();
+		this.replaceChildren(this.#pane, this.#toasts.toast);
+		this.#render();
+	}
+
+	#buildList() {
+		this.#addForm.append(
+			el(
+				"section.runner-card.repo-add",
+				{},
+				...newRepoFields(),
+				el("button.primary", { type: "submit" }, "Add"),
+			),
+		);
+		this.#addForm.submit = (d) =>
+			this.#save("POST", "", newRepoSettings(d)).then((ok) => {
+				if (ok) this.#closeForm(this.#addForm);
+			});
+		// FOX-182: a runner makes the repo (one README.md commit on main,
+		// pushed to the owner's empty Git URL), then it is listed.
+		this.#createForm.append(
+			el(
+				"section.runner-card.repo-add",
+				{},
+				el(
+					"p.sub",
+					{},
+					"Make an empty repository at your Git host first (no README, license or .gitignore). A runner commits a README.md on main and pushes it there.",
+				),
+				...newRepoFields(),
+				el("button.primary", { type: "submit" }, "Create"),
+			),
+		);
+		this.#createForm.submit = (d) => this.#create(newRepoSettings(d));
+		// Only the open form is in the DOM (both have Name, Git URL, Path).
+		const toggle = (label: string, form: HTMLElement) =>
+			Object.assign(el("button", {}, label), {
+				onclick: () =>
+					this.#formSlot.replaceChildren(
+						...(this.#formSlot.firstChild === form ? [] : [form]),
+					),
+			});
+		this.#listPane.append(
+			el("h2", {}, "Repos"),
+			el(
+				"p.sub",
+				{},
+				"Each runner clones a repo the first time a ticket or chat needs it (git clone with the remote fox-sync). Accept runs the repo's deploy script after the merge and push. Settings are signed by this browser; a runner works only with settings signed by a browser paired with it.",
+			),
+			el(
+				"div.repo-buttons",
+				{},
+				toggle("Add repo", this.#addForm),
+				toggle("Create empty repo", this.#createForm),
+			),
+			this.#formSlot,
+			this.#list,
+		);
+	}
+
+	#buildDetail() {
+		const back = backButton(() => navigate("#/repos"));
+		// Two cards: the basic info, and the Deploy script (FOX-130).
+		const form = el(
+			"fox-form",
+			{},
+			el(
+				"section.runner-card.repo-basic",
+				{},
+				this.#title,
+				repoLine("Path", this.#path),
+				el("fox-field", { label: "Git URL", required: true }, this.#url),
+			),
+			el(
+				"section.runner-card.repo-deploy-card",
+				{},
+				...this.#buildWriter(),
+				this.#buildProposal(),
+				el("fox-field", { label: "Deploy script" }, this.#deploy),
+				el(
+					"p.sub",
+					{},
+					"Run with bash in the runner's clone after Accept merges and pushes (env FOX_TICKET). Empty: nothing is deployed.",
+				),
+			),
+			el("button.primary", { type: "submit" }, "Save"),
+		);
+		form.submit = (d) => {
+			const r = this.#shown();
+			if (!r) return;
+			return this.#save("PUT", `/${encodeURIComponent(r.name)}`, {
+				name: r.name,
+				path: r.path,
+				url: formText(d, "url"),
+				deploy: String(d.get("deploy") ?? ""),
+			}).then(() => {});
+		};
+		this.#delete.addEventListener("fox-confirm", (e) =>
+			answer(e, this.#remove()),
+		);
+		this.#deleteCard.append(
+			el(
+				"p.sub",
+				{},
+				"Deleting takes the repo off the list and cancels its drafts. Finished tickets and the runners' clones stay. Refused while it has other open tickets.",
+			),
+			this.#delete,
+		);
+		this.#detail.append(back, form, this.#deleteCard);
+	}
+
+	/** Delete the open repo (FOX-134), then back to the list. */
+	async #remove() {
+		const name = this.#open;
+		if (name === undefined) return;
+		try {
+			await this.#api("DELETE", `/${encodeURIComponent(name)}`);
+			this.#toasts.error("");
+			if (this.#open === name) navigate("#/repos");
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+		}
+	}
+
+	/** 「Write with agent」: pick a runner, then start the chat there. */
+	#buildWriter() {
+		this.#write.onclick = () =>
+			this.#toggleWriter(Boolean(this.#writer.hidden));
+		const start = el("button.primary", { type: "button" }, "Start");
+		start.onclick = () => void busyUntil(start, this.#startWriter());
+		this.#writer.append(
+			el("fox-field", { label: "Runner" }, this.#runner),
+			start,
+		);
+		return [this.#write, this.#writer];
+	}
+
+	#toggleWriter(open: boolean) {
+		this.#writer.hidden = !open;
+		this.#write.ariaExpanded = String(open);
+		if (open) this.#fillRunners();
+	}
+
+	/**
+	 * The runners that take new chats (FOX-121) and handle the shown repo
+	 * (FOX-149), in the owner's order.
+	 */
+	#fillRunners() {
+		if (!this.conn) return;
+		const repo = this.#shown()?.name;
+		fillRunnerSelect(
+			this.#runner,
+			runnersInOrder(this.conn.runners, this.conn.order).filter(
+				(r) => r.caps.chat && (repo === undefined || handlesRepo(r, repo)),
+			),
+		);
+	}
+
+	async #startWriter() {
+		const r = this.#shown();
+		const runner = this.#runner.value;
+		try {
+			if (!r || !this.conn) throw new Error("Not loaded yet");
+			if (!runner) throw new Error("No runner takes new chats");
+			const { sessionId } = await this.conn.request<
+				{ sessionId: string },
+				"session.create"
+			>(
+				"session.create",
+				{
+					cwd: r.path,
+					prompt: deployScriptPrompt(r.name, r.deploy),
+					deployScript: true,
+					runner,
+				},
+				runner,
+			);
+			this.#toasts.error("");
+			this.#toggleWriter(false);
+			emit(this, "fox-open-session", sessionId);
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+		}
+	}
+
+	/** An agent's proposal: its note, the diff, and what to do with it. */
+	#buildProposal() {
+		const use = el("button", { type: "button" }, "Use proposal");
+		use.onclick = () => {
+			const p = this.#shown()?.proposal;
+			if (!p) return;
+			this.#deploy.value = p.script;
+			this.#deploy.focus();
+		};
+		const discard = el("button.danger", { type: "button" }, "Discard");
+		discard.onclick = () => void busyUntil(discard, this.#discard());
+		this.#proposal.append(
+			el("strong", {}, "Proposed by an agent"),
+			this.#note,
+			this.#diff,
+			el(
+				"p.sub",
+				{},
+				"Nothing runs it yet: Use proposal puts it in the box below, Save makes it the deploy script.",
+			),
+			el("div.repo-proposal-actions", {}, use, discard),
+		);
+		return this.#proposal;
+	}
+
+	async #discard() {
+		try {
+			await this.#api(
+				"DELETE",
+				`/${encodeURIComponent(this.#open ?? "")}/proposal`,
+			);
+			this.#toasts.error("");
+			await this.load();
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+		}
+	}
+
+	#drawProposal(r: ListedRepo | undefined) {
+		const p = r?.proposal;
+		const now = r && p ? JSON.stringify([r.name, r.deploy, p]) : "";
+		if (now === this.#proposed) return;
+		this.#proposed = now;
+		this.#proposal.hidden = !p;
+		setText(this.#note, p?.note.trim() ?? "");
+		if (r && p) this.#diff.diff = textDiff("deploy.sh", r.deploy, p.script);
+	}
+
+	/** The repo whose settings are open, once loaded. */
+	#shown() {
+		return this.#repos.find((r) => r.name === this.#open);
+	}
+
+	/** Sign `s` and send it; true once the hub stored it. */
+	async #save(method: "POST" | "PUT", path: string, s: RepoSettings) {
+		const bad = badRepoSettings(s);
+		try {
+			if (bad) throw new Error(bad);
+			if (!this.key) throw new Error("No device key");
+			const config = await signRepoConfig(this.key, s);
+			await this.#api(method, path, { config });
+			this.#toasts.error("");
+			await this.load();
+			return true;
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+			return false;
+		}
+	}
+
+	#closeForm(f: HTMLElement & { form: HTMLFormElement }) {
+		f.remove();
+		f.form.reset();
+	}
+
+	/** Create empty repo (FOX-182): made by a runner, then listed. */
+	async #create(s: RepoSettings) {
+		try {
+			if (!this.conn) throw new Error("Not connected");
+			await createRepo(this.conn, s, this.#repos);
+			this.#toasts.error("");
+			this.#closeForm(this.#createForm);
+			await this.load();
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+		}
+	}
+
+	/** The route: the list, or repo `name`'s settings. */
+	show(name?: string) {
+		if (name !== this.#open) {
+			// A Delete asked about one repo must not be confirmed on another.
+			this.#delete.reset();
+			this.#toggleWriter(false);
+		}
+		this.#open = name;
+		this.#render();
+		void this.load();
+	}
+
+	async load() {
+		const n = ++this.#loads;
+		try {
+			const r = await this.#api<{ repos: ListedRepo[] }>("GET");
+			if (n !== this.#loads) return;
+			this.#repos = r.repos;
+			this.#loaded = true;
+			this.#toasts.failure("");
+		} catch (e) {
+			if (n === this.#loads) this.#toasts.failure((e as Error).message);
+		}
+		this.#render();
+	}
+
+	#render() {
+		if (!this.#built) return;
+		const open = this.#shown();
+		// Only the shown pane is in the DOM (its labels then name one box).
+		const pane = this.#open === undefined ? this.#listPane : this.#detail;
+		if (this.#pane.firstChild !== pane) this.#pane.replaceChildren(pane);
+		reconcile(
+			this.#list,
+			this.#repos.map((r) => this.#card(r)),
+		);
+		// Deleted: one added again by that name fills the boxes anew.
+		if (!this.#repos.some((r) => r.name === this.#filled))
+			this.#filled = undefined;
+		if (this.#open === undefined) return;
+		this.#deleteCard.hidden = !open;
+		setText(this.#title, this.#open);
+		setText(
+			this.#path,
+			open
+				? `${open.path} (under each runner's home; cannot be changed)`
+				: this.#loaded
+					? "No such repo"
+					: "Loading…",
+		);
+		if (open && this.#filled !== open.name) {
+			this.#filled = open.name;
+			this.#url.value = open.url;
+			this.#deploy.value = open.deploy;
+		}
+		this.#drawProposal(open);
+		if (!this.#writer.hidden) this.#fillRunners();
+	}
+
+	/**
+	 * One list card, keyed by name (FOX-130: like a Runner card): the name
+	 * and its tags, then the path and the Git URL on lines of their own; a
+	 * link to the repo's settings.
+	 */
+	#card(r: ListedRepo) {
+		let a = this.#cards.get(r.name);
+		if (!a) {
+			a = el("a.runner-card.repo-card", {
+				href: `#/repos/${encodeURIComponent(r.name)}`,
+				"data-repo": r.name,
+			});
+			this.#cards.set(r.name, a);
+		}
+		a.replaceChildren(
+			el(
+				"div.repo-head",
+				{},
+				el("strong", {}, r.name),
+				...(r.signed ? [] : [el("fox-tag", { tone: "bad" }, "Unsigned")]),
+				r.deploy.trim()
+					? el("fox-tag", { tone: "good" }, "Deploys")
+					: el("fox-tag", { tone: "muted" }, "No deploy"),
+			),
+			repoLine("Path", el("span", {}, r.path)),
+			repoLine("Git URL", el("span", {}, r.url)),
+		);
+		return a;
+	}
+}
+
+customElements.define("fox-repos", FoxRepos);
+
+declare global {
+	interface HTMLElementTagNameMap {
+		"fox-repos": FoxRepos;
+	}
+}

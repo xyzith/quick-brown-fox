@@ -1,0 +1,12 @@
+# Daily hub.db snapshot on the hub host (FOX-42); see fox-backup.service.
+[Unit]
+Description=Daily Quick Brown Fox hub.db snapshot
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+# A day missed while the host was off runs at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

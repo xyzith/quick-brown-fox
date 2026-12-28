@@ -1,0 +1,22 @@
+# systemd user unit on the hub host: snapshot hub.db (FOX-42).
+# Started daily by fox-backup.timer; deploy/deploy.sh fills in the placeholders,
+# installs both in ~/.config/systemd/user/ and enables the timer. Run once by
+# hand:
+#   systemctl --user start fox-backup && ls ~/.local/state/fox/backup
+[Unit]
+Description=Quick Brown Fox hub.db snapshot
+
+[Service]
+Type=oneshot
+# hub/, as fox.service: a relative FOX_DB names the same file.
+WorkingDirectory=@REPO@/hub
+# FOX_DB, if the hub's env sets one.
+EnvironmentFile=-%h/.config/fox.env
+# The host may have no RTC: a catch-up run at boot (Persistent=true) waits for
+# NTP, so the file is named after the real day; not synced in 10 min → this run
+# fails (journal) and writes nothing, tomorrow's tries again.
+ExecStartPre=/usr/bin/timeout 600 /bin/sh -c 'until [ "$(timedatectl show -P NTPSynchronized)" = yes ]; do sleep 10; done'
+TimeoutStartSec=15min
+# hub.db-wal / -shm it may create while the hub is stopped stay private.
+UMask=0077
+ExecStart=@NODE_BIN@/node ../deploy/backup-db.mjs

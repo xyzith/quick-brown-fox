@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Runs in each new Quick Brown Fox worktree before claude starts (runner/src/worktree.ts).
+# Env: FOX_MAIN_REPO, FOX_WORKTREE, FOX_BRANCH, FOX_BASE.
+set -euo pipefail
+npm ci --prefer-offline --no-audit --no-fund

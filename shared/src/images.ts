@@ -1,0 +1,114 @@
+/**
+ * Images in the chat (FOX-15): the one list of media types and limits.
+ * The page checks before it sends, the runner again before it writes the
+ * message to claude (it never trusts the page's check).
+ *
+ * The cap is set by the frame, not by claude: a signed session.send must fit
+ * MAX_FRAME (1,000,000 chars; a bigger frame is dropped and the send never
+ * gets an ack), and claude's echo of the message must fit one chat event.
+ * 512 KiB decoded is ~700,000 base64 chars, leaving room for the text.
+ */
+
+export const IMAGE_TYPES = [
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+] as const;
+export type ImageType = (typeof IMAGE_TYPES)[number];
+
+/** All images of one message together, decoded. */
+export const IMAGE_MAX_BYTES = 512 * 1024;
+export const IMAGE_MAX_COUNT = 4;
+/** Pictures on one blocker to pick from (FOX-176); IMAGE_MAX_BYTES holds for them together too. */
+export const BLOCKER_IMAGE_MAX_COUNT = 24;
+
+/**
+ * Claude scales a bigger image down to this long edge anyway (FOX-159), so
+ * shrinking to it loses nothing claude would see.
+ */
+export const SHRINK_MAX_EDGE = 1568;
+export const SHRINK_WEBP_QUALITY = 0.85;
+
+/** One image of a session.send: standard base64, no `data:` prefix. */
+export interface ImageAttachment {
+	mediaType: string;
+	data: string;
+}
+
+export function isImageType(v: unknown): v is ImageType {
+	return (IMAGE_TYPES as readonly unknown[]).includes(v);
+}
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+/** Standard, padded base64 (what FileReader and the CLI write). */
+export function isBase64(s: string): boolean {
+	return s.length % 4 === 0 && BASE64.test(s);
+}
+
+/** Decoded length of padded base64. */
+export function decodedSize(b64: string): number {
+	const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+	return (b64.length / 4) * 3 - pad;
+}
+
+/** The media type the bytes start like, if one of IMAGE_TYPES. */
+export function sniffImage(head: Uint8Array): ImageType | undefined {
+	const at = (i: number, ...bytes: number[]) =>
+		bytes.every((b, k) => head[i + k] === b);
+	const ascii = (i: number, s: string) =>
+		at(i, ...[...s].map((c) => c.charCodeAt(0)));
+	if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+	if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+	if (ascii(0, "GIF87a") || ascii(0, "GIF89a")) return "image/gif";
+	if (ascii(0, "RIFF") && ascii(8, "WEBP")) return "image/webp";
+	return undefined;
+}
+
+function headOf(b64: string): Uint8Array {
+	const bin = atob(b64.slice(0, 16));
+	return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+type ImagesOf = "message" | "ticket" | "blocker";
+
+const kb = (n: number) => `${Math.ceil(n / 1024)} KB`;
+
+/** Too many, or too big together (decoded bytes)? Cheap: the page asks before reading files. */
+export function imageCountProblem(
+	count: number,
+	bytes: number,
+	/** What the cap is for: a chat message, or a ticket's images (FOX-97), or a blocker's (FOX-176). */
+	per: ImagesOf = "message",
+): string | undefined {
+	const max = per === "blocker" ? BLOCKER_IMAGE_MAX_COUNT : IMAGE_MAX_COUNT;
+	if (count > max) return `At most ${max} images per ${per}`;
+	if (bytes > IMAGE_MAX_BYTES)
+		return `Images too large: ${kb(bytes)}; one ${per}'s images may total ${kb(IMAGE_MAX_BYTES)}`;
+	return undefined;
+}
+
+/** Why this one image is not an image we take (type, base64, header), whatever its size. */
+export function imageTypeProblem(img: ImageAttachment): string | undefined {
+	if (!isImageType(img.mediaType))
+		return `Unsupported image type: ${img.mediaType || "unknown"} (only PNG, JPEG, GIF, WebP)`;
+	if (!img.data || !isBase64(img.data)) return "Image data is not base64";
+	const sniffed = sniffImage(headOf(img.data));
+	if (sniffed !== img.mediaType)
+		return `File header does not match the type: says ${img.mediaType}, but the header ${sniffed ? `is ${sniffed}` : "is no known image format"}`;
+	return undefined;
+}
+
+/** Why these images cannot be sent (in the owner's words), or undefined. */
+export function imageProblem(
+	images: ImageAttachment[],
+	per: ImagesOf = "message",
+): string | undefined {
+	let total = 0;
+	for (const img of images) {
+		const problem = imageTypeProblem(img);
+		if (problem) return problem;
+		total += decodedSize(img.data);
+	}
+	return imageCountProblem(images.length, total, per);
+}

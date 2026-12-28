@@ -1,0 +1,14 @@
+/*
+ * <fox-listbox> (FOX-92): a dropdown's option list, light DOM. Loaded with
+ * stylesheet() by the page (app.ts) and by every shadow root that holds one
+ * (multi-select.ts), so the slash menu and <fox-multi-select> share one look.
+ * The host only places it (position, max-height, z-index). Colors are
+ * :root's theme variables.
+ */
+fox-listbox { display: block; box-sizing: border-box; margin: 0; padding: 4px 0; overflow-y: auto; scrollbar-width: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); }
+fox-listbox[hidden] { display: none; }
+fox-listbox .lb-opt { display: flex; gap: 8px; align-items: center; padding: 4px 10px; cursor: pointer; }
+fox-listbox .lb-opt:hover, fox-listbox .lb-opt.active { background: var(--hover); }
+fox-listbox .lb-check { display: inline-flex; flex: none; width: 1em; color: var(--accent); visibility: hidden; }
+fox-listbox .lb-check svg.icon { width: 1em; height: 1em; margin: 0; }
+fox-listbox .lb-opt[aria-selected="true"] .lb-check { visibility: visible; }
