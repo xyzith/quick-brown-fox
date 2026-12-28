@@ -83,7 +83,7 @@ Before adding anything that names a person, a machine or a place, read the rule 
   - `analyze/`：讀本機資料、印出統計的分析工具，不上傳任何東西（`transcript-usage/`：claude transcript 的 tool_result 字元數與每輪 usage，FOX-114）。
   - `cloud/`：Claude 雲端 session 執行的 script 與它的 prompt（`daily-test/`：每日測試，FOX-278）。
 - `runner/prompts/<角色>/…md`（FOX-116）：runner 給 session 的角色 prompt 範本，runner 填入工單的值後交給 session（工單 session：`runner/src/ticket-prompt.ts`，寫成 `--plugin-dir` 的 plugin，各階段一個 skill，外加接入規範 `runner/prompts/ticket/onboarding.md`）。不是給在這個 repo 工作的 session 讀的；工單也會在其他 repo 跑，所以不放 `.claude/`。範本和 prompt 只寫對任何 repo 都成立的規則，裡面的 Quick Brown Fox 指工單系統；只屬於本 repo 的規則寫在這裡或 `.claude/`（FOX-133）。
-- 根目錄 `README.md`（英文，FOX-281）：給人看的，介紹、從零安裝、安全模型；安裝步驟、部署設定或 env 有變時一起更新。授權是根目錄 `LICENSE`（MIT）。
+- 根目錄 `README.md`（英文，FOX-281）與 `README.zh-TW.md`（它的完整繁體中文翻譯，章節與順序相同，FOX-287）：給人看的，介紹、從零安裝、安全模型；安裝步驟、部署設定或 env 有變時兩份一起更新。改其中一份時，同一次改動要更新另一份；沒有自動檢查會抓到漏改。指令、路徑、環境變數、程式碼區塊和介面上的按鈕名稱兩份一字不差，不翻。授權是根目錄 `LICENSE`（MIT）。
 - repo 裡不放其他給 AI 讀的 `.md`（不另開 `docs/`、計畫檔、`CLAUDE.md` 副本等）。機器、主機、路徑相關的寫在 repo 外的 `~/AGENTS.md`（見開頭的個資規則）。
 - 文件裡的「see X」指的是某個 rule 裡以 X 開頭的條目或某一節（原本都在 AGENTS.md 裡）；用 `grep -rn 'X' .claude/rules` 找。
 - 改完文件跑 `node .claude/scripts/check/doc-check/check.mjs`（`npm test` 第一步也跑它）：位置、rule 的 `paths:`、skill 的 `name`／`description`、ref 有人指、文件提到的 `.claude/` 路徑存在。搬家時加 `--moved-from <commit>`，列出那個 commit 的 AGENTS.md 與 `.claude/` 文件裡（FOX-113 起不只 AGENTS.md）、現在 AGENTS.md 與 `.claude/` 文件都找不到的句子。不為文件字句寫測試。

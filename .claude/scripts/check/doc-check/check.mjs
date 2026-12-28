@@ -8,7 +8,7 @@
 // Checks the repo's .md files (tracked, plus untracked ones git does not
 // ignore for the content checks; a scratch note is not flagged for where it
 // is until it is tracked):
-//  - only AGENTS.md and README.md (root), .claude/rules/**, .claude/skills/<name>/** and
+//  - only AGENTS.md, README.md and README.zh-TW.md (root), .claude/rules/**, .claude/skills/<name>/** and
 //    .claude/refs/** may hold a tracked one;
 //  - every rule has a non-empty `paths:` in its frontmatter, and each of
 //    its entries without a `*` is a file in the repo (FOX-127; globs are not
@@ -51,8 +51,8 @@ export function repoFiles(repo) {
 /** Where a .md may live, or undefined when nowhere. */
 function docKind(file) {
 	if (file === "AGENTS.md") return "agents";
-	// FOX-281: for people, not an AI doc; its content is not checked.
-	if (file === "README.md") return "readme";
+	// FOX-281, FOX-287: for people, not AI docs; their content is not checked.
+	if (file === "README.md" || file === "README.zh-TW.md") return "readme";
 	// Folder names as Claude Code reads them (lower case); any case for .md.
 	if (/^\.claude\/rules\/.+\.[mM][dD]$/.test(file)) return "rule";
 	if (/^\.claude\/skills\/[^/]+\/.+\.[mM][dD]$/.test(file)) return "skill";
@@ -165,7 +165,7 @@ export function checkDocs(repo, files = repoFiles(repo)) {
 		if (!docKind(f) && tracked.has(f))
 			say(
 				f,
-				"AI 文件不能放在這裡：.md 只能放在根目錄 AGENTS.md（與給人看的 README.md）、.claude/rules/、.claude/skills/<名稱>/、.claude/refs/、runner/prompts/（見 AGENTS.md「文件規範」）",
+				"AI 文件不能放在這裡：.md 只能放在根目錄 AGENTS.md（與給人看的 README.md、README.zh-TW.md）、.claude/rules/、.claude/skills/<名稱>/、.claude/refs/、runner/prompts/（見 AGENTS.md「文件規範」）",
 			);
 
 	for (const f of ofKind("rule")) {

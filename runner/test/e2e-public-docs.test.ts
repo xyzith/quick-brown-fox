@@ -93,5 +93,10 @@ test("README covers the requirements, installing the hub and a runner, and the d
 		/^\s*HUB_URL=wss:\/\/[\w.-]+\/runner\/ws$/m,
 		"the example HUB_URL is the socket a runner dials",
 	);
-	assert.doesNotMatch(text, /[\u3040-\u30ff\u4e00-\u9fff]/, "it is English");
+	const link = '<a href="README.zh-TW.md">繁體中文</a>';
+	assert.doesNotMatch(
+		text.replace(link, ""),
+		/[\u3040-\u30ff\u4e00-\u9fff]/,
+		"it is English but for the link to the Chinese version",
+	);
 });

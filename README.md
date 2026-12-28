@@ -1,3 +1,5 @@
+<p align="center">English | <a href="README.zh-TW.md">繁體中文</a></p>
+
 <p align="center">
   <img src="hub/web/assets/app-any-512.png" width="160" alt="Quick Brown Fox logo: a character with brown hair, fox ears and one amber eye showing">
 </p>

@@ -1,0 +1,177 @@
+<p align="center"><a href="README.md">English</a> | 繁體中文</p>
+
+<p align="center">
+  <img src="hub/web/assets/app-any-512.png" width="160" alt="Quick Brown Fox 的 logo：棕髮、有狐狸耳朵的角色，露出一隻琥珀色的眼睛">
+</p>
+
+<h1 align="center">Quick Brown Fox</h1>
+
+<p align="center">自架的 coding agent 工單系統。</p>
+
+<p align="center">
+  <img src=".github/ticket-detail.png" alt="Quick Brown Fox 的工單頁面。工單「Shopping list」正在 review：三條驗收條件都標示為 Passing，單元測試和端對端測試都沒有失敗，Accept (merge + deploy) 按鈕等著 owner 按下。">
+</p>
+
+<p align="center"><em>一張完成的工單：每條驗收條件都顯示測試結果，owner 按下 Accept 就會合併並部署。</em></p>
+
+你寫一張有驗收條件的工單，你自己機器上的 runner 就會在 git worktree 裡用 `claude` CLI 處理它：先寫端對端測試，再寫程式，最後 review。你用電腦或手機在網頁上看結果，然後按下 Accept：成果會 squash 到 repo 的 base branch、push 出去，再執行該 repo 的部署腳本。同一個網頁也能和 session 對話、查看每個帳號的額度，並且每天跑一次完整測試。
+
+這是給單一 owner 使用的個人專案（可以讓好幾個人進來，但沒有角色之分：進得來的人都是 owner）。不保證提供支援。
+
+## 整體架構
+
+```
+browser ──HTTPS──> Cloudflare (Access + Tunnel) ──> hub (127.0.0.1:3010)
+                                                      ^
+runner (any machine) ──WebSocket, through Cloudflare──┘
+   └─ claude sessions, git worktrees, tests, deploy scripts
+```
+
+| 元件 | 執行位置 | 用途 |
+|---|---|---|
+| `hub/` | 一台永遠開著的機器 | 提供網頁、把工單存在 SQLite，並在瀏覽器和 runner 之間轉送訊息。它自己從不執行指令。 |
+| `runner/` | 一台或多台機器 | 主動連到 hub，並執行 session。只執行由已配對瀏覽器簽章的指令。 |
+| `shared/` | 兩邊都有 | 通訊協定的型別和簽章程式碼。 |
+
+runner 可以和 hub 放在同一台機器。runner 不開任何 port，而是主動往外連到 hub。
+
+## 需求
+
+- hub 的機器和每台 runner 的機器都要是有 systemd 的 Linux。
+- 每台機器都要有 Node 22 和 npm。預設使用 nvm 的 22.23.4；要用其他 Node 22 可以另外設定（見下文）。
+- git，以及一個這些機器都連得到的 git remote，例如放著你自己那份本專案的 GitHub repo。runner 會把完成的工作 push 到它所處理的 repo 的 remote，所以它的金鑰需要那些 remote 的寫入權限。
+- 每台 runner 的機器上都要有 `claude` CLI 和一個 Claude 帳號。（`grok` CLI 可裝可不裝，給 Grok agent 用。）
+- 一個放在 Cloudflare 上的網域，以及一條通到 hub 機器的 Cloudflare Tunnel。Cloudflare Access 是必要的：hub 只接受帶有有效 Access token 的請求，沒有其他登入方式。
+- 瀏覽網頁要用最新版 Chrome，不支援其他瀏覽器。
+
+## 安裝 hub
+
+### 1. Cloudflare
+
+在 Zero Trust 建立三個 Access application（self-hosted）。**先建好它們**，再加入 tunnel 的 route，這樣這個主機名稱就不會有對外公開的空窗：
+
+| Application | Policy |
+|---|---|
+| `fox.example.com` | Allow，你的 email |
+| `fox.example.com/admin` | Allow，你的 email；session duration 設為 24 小時 |
+| `fox.example.com/runner` | Service Auth，所有 runner 共用一組 service token |
+
+把 global session 設得比 24 小時長（例如一個月），網頁才能自己更新登入狀態；基於同樣的理由，把 `/admin` 這個 application 的 cookie SameSite 屬性設為 None。接著在 tunnel 裡把 `fox.example.com` 的 route 指到 `http://localhost:3010`。留著 service token 的 Client ID 和 Client Secret，設定 runner 時會用到。
+
+### 2. 取得程式碼與設定
+
+在 hub 的機器上，用之後要執行 hub 的使用者操作。remote 的名稱必須是 `fox-sync`：
+
+```bash
+git clone -o fox-sync <git url of your copy> ~/workspace/fox
+cd ~/workspace/fox
+npm ci
+mkdir -p ~/.config
+cp hub/.env.example ~/.config/fox.env
+chmod 600 ~/.config/fox.env
+```
+
+`<git url of your copy>` 換成你自己那份 repo 的 Git URL。接著填寫 `~/.config/fox.env`：
+
+| 變數 | 值 |
+|---|---|
+| `ACCESS_TEAM_DOMAIN` | `https://<your team>.cloudflareaccess.com`，`<your team>` 換成你的 team 名稱 |
+| `ACCESS_AUD_HUB`、`ACCESS_AUD_ADMIN`、`ACCESS_AUD_RUNNER` | 依序是上面三個 application 各自的 Application Audience (AUD) tag |
+| `OWNER_EMAILS` | 誰可以使用，用逗號分隔 |
+| `HOST`、`PORT` | 維持 `127.0.0.1` 和 `3010`；位址不是 loopback 時，hub 會拒絕啟動 |
+
+### 3. 部署
+
+`deploy/deploy.sh` 會安裝系統 unit `fox.service` 和每日資料庫快照、建置網頁，並啟動 hub。它會在沒有終端機的情況下使用 `sudo`，所以該使用者必須能免密碼用 sudo 執行 `install` 和 `systemctl`。
+
+```bash
+sudo loginctl enable-linger $USER   # once: keeps the snapshot timer running
+DEPLOY_HOST=local deploy/deploy.sh
+```
+
+`enable-linger` 只需要執行一次，用來讓快照的 timer 持續運作。
+
+之後的版本也用同樣的方式部署：把 `main` push 到 `fox-sync`，再從該 commit 的乾淨 checkout 執行這支腳本。它也可以在另一台機器上執行，透過 ssh 連到 hub 的機器。設定來自環境變數；沒有設定 `DEPLOY_HOST` 時，則來自 `~/.config/fox/deploy.env`：
+
+| 變數 | 意義 | 預設值 |
+|---|---|---|
+| `DEPLOY_HOST` | hub 機器的 ssh host；如果就在那台機器上執行，填 `local` | 必填 |
+| `DEPLOY_DIR` | hub 在那台機器上的 checkout，可以是絕對路徑，或相對於家目錄的路徑 | `workspace/fox` |
+| `DEPLOY_NODE_BIN` | 那台機器上放 Node 22 的 `node` 和 `npm` 的目錄 | 有裝 nvm 的 22.23.4 就用它，否則用 `PATH` 上的 `node` |
+
+hub 的 log 用 `journalctl -u fox` 看。資料庫是 `~/.local/state/fox/hub.db`，快照放在它旁邊的 `backup/`。
+
+## 安裝 runner
+
+在每台要執行 session 的機器上，用之後要執行 session 的使用者操作：
+
+1. 取得一份 checkout。在 hub 的機器上直接用 hub 的那份；在其他機器上：
+
+   ```bash
+   git clone -o fox-sync <git url of your copy> ~/workspace/fox
+   cd ~/workspace/fox && npm ci
+   ```
+
+2. 建立 `~/.config/fox-runner/env`，權限設為 600：
+
+   ```bash
+   HUB_URL=wss://fox.example.com/runner/ws
+   CF_ACCESS_CLIENT_ID=<the service token's Client ID>
+   CF_ACCESS_CLIENT_SECRET=<its Client Secret>
+   ```
+
+   後兩行填入前面留下的 service token 的 Client ID 和 Client Secret。
+
+3. 安裝使用者 unit 並啟動：
+
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   ln -s ~/workspace/fox/runner/deploy/fox-runner.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now fox-runner
+   sudo loginctl enable-linger $USER
+   ```
+
+   如果 checkout、Node 或 `claude` 放在別的位置，請加一個 drop-in，不要直接改 unit；寫法在 `runner/deploy/fox-runner.service` 的檔頭，那裡也說明怎麼在同一台機器上跑第二個 runner。
+
+4. 打開 `https://fox.example.com/admin` 的 Runner 分頁。runner 會在「Add runner」底下等候：把畫面上的配對碼和 `journalctl --user -u fox-runner` 裡的配對碼比對，確認一致後替它命名並核准。
+5. 從 runner 的卡片把瀏覽器和它配對。瀏覽器會產生一把永遠不會離開它的簽章金鑰；runner 只聽從已配對的瀏覽器。
+6. 在同一張卡片上新增一個 agent，並讓它登入你的 Claude 帳號。
+
+之後 runner 會自己更新：hub 換到較新的 commit 時，runner 一閒下來就會跟著更新。
+
+## 加入 repo
+
+在 Repos 分頁按 Add repo，填入名稱、Git URL 和路徑；runner 第一次需要它時會自己 clone。該 repo 必須有 `.fox/test-unit` 和 `.fox/test-e2e` 這兩支腳本：見 [`runner/prompts/ticket/onboarding.md`](runner/prompts/ticket/onboarding.md)。
+
+## 安全模型與它的限制
+
+有哪些保護：
+
+- hub 只在 loopback 上監聽，並且自己檢查每個請求的 Access token（簽章、issuer、audience、期限），再用 `OWNER_EMAILS` 核對 email。
+- service token 只能讓 runner 連得到 hub，不代表已獲核准。它是哪一個 runner，由它自己的金鑰決定，而那把金鑰要由你親手核准。
+- 給 runner 的指令由已配對的瀏覽器簽章，並由 runner 驗證。hub 只負責轉送，無法捏造或竄改指令。
+
+有哪些無法防範：
+
+- **session 擁有 runner 使用者帳號的完整權限。** 權限確認提示會被略過，也沒有 sandbox：該帳號能讀取、修改和刪除的東西，session 都可以，包括帳號的 ssh 金鑰和各種登入憑證，而且 session 可以使用網路。如果你無法接受，請使用專用的帳號或機器。
+- 系統會要求 session 不要 `git push`，直接下這個指令也會被拒絕。但這只是減速丘，不是一道牆。
+- session 會讀取 repo、網頁和工具的輸出，其中的文字可能試圖左右它的行為。只加入你信任的 repo，並在按下 Accept 之前看過改動。
+- 負責簽章的網頁程式碼也是由 hub 提供的。如果有人控制了 hub 或它的 Cloudflare 帳號，就能送出被竄改的網頁，而你下次打開時，那個網頁就可能簽署指令。
+- hub 看得到它轉送的內容：工單存在 hub 上，session 的內容也會經過它，控制那台機器的人都讀得到。TLS 在 Cloudflare 終止，所以 Cloudflare 也讀得到這些流量。
+- 已配對的瀏覽器握有執行指令的權力。誰控制了那個瀏覽器的 profile 和你的 Access 登入，就控制了你的 runner。要取消某個瀏覽器的權限，請到每台 runner 的 `~/.config/fox-runner/devices.json` 刪除它的項目，並重新啟動 runner。
+
+## 開發
+
+```bash
+npm ci
+npm test
+npm run typecheck
+npx biome check
+```
+
+端對端測試由 `.fox/test-e2e` 執行（`--list` 列出測試檔，用檔案當參數可以只跑其中幾個）；瀏覽器測試需要 Chromium，用 `cd runner && npx playwright install chromium` 安裝。修改程式碼的規則在 [`AGENTS.md`](AGENTS.md) 和 `.claude/`，有一部分是中文。
+
+## 授權
+
+[MIT](LICENSE)
