@@ -871,7 +871,7 @@ export function createApp({
 	);
 	admin.route("/api/repos", repoApi(repos, repoList, relay, tickets));
 	admin.route("/api/runners", runnerApi(relay));
-	admin.route("/api/daily", dailyApi(daily, dailyTimer, runners));
+	admin.route("/api/daily", dailyApi(daily, dailyTimer, runners, repoList));
 	admin.route("/api/weekly", weeklyApi(weeklyTimer, runners));
 	admin.route("/api/concepts", conceptApi(concepts, relay, tickets));
 	admin.get("/api/usage", (c) => c.json({ planners: plannerUsage.list() }));
@@ -1171,12 +1171,17 @@ function runnerApi(relay: Relay) {
 
 /**
  * The daily full test (FOX-70), owner-only under /admin: `GET` → the
- * settings (null until saved once) and the records, newest first; `PUT
+ * settings (null until saved once) and the listed repos' records, newest first; `PUT
  * {runner, time}` saves the settings (400 with the reason otherwise) and
  * re-arms the timer. `POST /:id/plan {session}` records the planner started
- * for a failed record (FOX-245; 400 with the reason when it cannot be).
+ * for a failed or flaky record (FOX-245; 400 with the reason when it cannot be).
  */
-function dailyApi(store: DailyStore, timer: DailyTimer, runners: RunnerStore) {
+function dailyApi(
+	store: DailyStore,
+	timer: DailyTimer,
+	runners: RunnerStore,
+	repos: () => readonly Repo[],
+) {
 	const api = new Hono();
 	api.use("*", writeHeader);
 	api.onError((e, c) =>
@@ -1184,11 +1189,12 @@ function dailyApi(store: DailyStore, timer: DailyTimer, runners: RunnerStore) {
 			? c.json({ error: e.message }, 400)
 			: c.json({ error: "internal error" }, 500),
 	);
+	const listed = (repo: string) => repos().some((r) => r.name === repo);
 	// The runners to pick from and to name records by (FOX-106).
 	api.get("/", (c) =>
 		c.json({
 			settings: store.settings() ?? null,
-			records: store.list(),
+			records: store.list().filter((r) => listed(r.repo)),
 			runners: runners.all().map((r) => ({
 				id: r.id,
 				name: r.name,

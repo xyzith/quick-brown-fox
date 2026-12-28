@@ -3,7 +3,8 @@
  * another and prints one TAP stream. A file that fails runs once more
  * (FOX-191): only its second run is printed and counted, and one that passes
  * then is named in a `# flaky: …` line at the end. `# file done <path>`
- * (relative to the repo root) follows each file once its result stands.
+ * (relative to the repo root) follows each file once its result stands, then
+ * `# file time <path> <seconds>`, both runs of a rerun file together (FOX-284).
  * Run it with tsx's loader (`node --import tsx`): the test processes get the
  * same node options.
  */
@@ -63,6 +64,7 @@ print("TAP version 13\n");
 for (const arg of process.argv.slice(2)) {
 	const file = resolve(arg);
 	const path = relative(ROOT, file);
+	const began = performance.now();
 	let result = await attempt(file);
 	if (!result.summary.success) {
 		const first = result;
@@ -70,6 +72,7 @@ for (const arg of process.argv.slice(2)) {
 		if (result.summary.success)
 			flaky.push(`${path} passed when run again; first: ${failures(first.events)}`);
 	}
+	const seconds = (performance.now() - began) / 1000;
 	for (const e of result.events) {
 		const { type, data } = e;
 		const top = data?.nesting === 0;
@@ -82,7 +85,7 @@ for (const arg of process.argv.slice(2)) {
 		for await (const chunk of tap([e]))
 			if (!chunk.startsWith("TAP version ")) print(chunk);
 	}
-	print(`# file done ${path}\n`);
+	print(`# file done ${path}\n# file time ${path} ${seconds.toFixed(1)}\n`);
 	for (const [k, count] of Object.entries(COUNTS))
 		totals[k] += result.summary.counts[count];
 	if (!result.summary.success) process.exitCode = 1;

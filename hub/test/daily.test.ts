@@ -44,6 +44,19 @@ describe("DailyStore (FOX-70)", () => {
 		assert.equal(s.last("other-repo", "nova"), undefined);
 	});
 
+	test("each repo keeps its own newest DAILY_KEEP (FOX-284)", () => {
+		const s = new DailyStore(":memory:");
+		const count = (repo: string) =>
+			s.list().filter((r) => r.repo === repo).length;
+		for (let i = 0; i < DAILY_KEEP; i++) s.add(rec(i), "nova");
+		s.add({ ...rec(99), repo: "other-repo" }, "nova");
+		assert.equal(count("fox"), DAILY_KEEP);
+		s.add(rec(100), "nova");
+		assert.equal(count("fox"), DAILY_KEEP);
+		assert.equal(count("other-repo"), 1);
+		assert.ok(!s.list().some((r) => r.at === rec(0).at), "its oldest went");
+	});
+
 	test("last: a run whose suites never got going, or another runner's, does not count", () => {
 		const s = new DailyStore(":memory:");
 		s.add(rec(1), "nova");

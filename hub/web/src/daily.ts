@@ -1,14 +1,17 @@
 import {
+	DAILY_FLAKY_DAYS,
 	type DailyCloudRun,
 	type DailyPart,
 	type DailyRecord,
 	type DailyReport,
 	type DailySettings,
 	type DeviceConn,
+	dailyFlakyCounts,
 	dailyPlannable,
 	dailyPrompt,
 	dailyReport,
 	dateTimeText,
+	durationText,
 	type Repo,
 	type RunnerId,
 	type SigningKey,
@@ -99,6 +102,52 @@ const failuresOf = (
 	...reasonsOf(report.reasons),
 ];
 
+/** "1 flaky": e2e files that passed only when run again (FOX-284). */
+const flakyMark = ({ e2e }: DailyRecord) =>
+	e2e.flaky && el("span.daily-flaky", {}, `${e2e.flaky.length} flaky`);
+
+/** A titled list in an opened status row. */
+const factList = (title: string, items: string[]) =>
+	items.length > 0 &&
+	el(
+		"div.daily-facts",
+		{},
+		el("span.sub", {}, title),
+		el("ul", {}, ...items.map((text) => el("li", {}, text))),
+	);
+
+/** How many of a run's slowest e2e files are listed. */
+const SLOWEST = 10;
+
+/**
+ * What the repo's e2e script said about its files (FOX-284): the newest
+ * record's flaky ones and times, and how often each was flaky lately in
+ * `records`, the repo's. A part the script printed nothing for is left out.
+ */
+function e2eFacts({ e2e }: DailyRecord, records: DailyRecord[]) {
+	const times = e2e.times ?? [];
+	const total = times.reduce((sum, t) => sum + t.seconds, 0);
+	return [
+		factList(
+			"Flaky (passed when run again):",
+			(e2e.flaky ?? []).map((f) => `${f.file}: ${f.first}`),
+		),
+		factList(
+			`Times flaky in the last ${DAILY_FLAKY_DAYS} days:`,
+			dailyFlakyCounts(records, Date.now()).map((f) => `${f.file}: ${f.count}`),
+		),
+		times.length > 0 &&
+			el("p.daily-total", {}, `E2E total time: ${durationText(total * 1000)}`),
+		factList(
+			"Slowest e2e files:",
+			times
+				.toSorted((a, b) => b.seconds - a.seconds)
+				.slice(0, SLOWEST)
+				.map((t) => `${t.file} ${t.seconds.toFixed(1)} s`),
+		),
+	];
+}
+
 /**
  * <fox-daily>: the 每日測試 tab (FOX-70). The settings (which runner, what
  * time, the hub's local time) in a <fox-form>. Then (FOX-171) one status row
@@ -106,9 +155,10 @@ const failuresOf = (
  * Failed / Did not run (`dailyReport`); a row opens to the failures
  * grouped by ticket (linked, with its title from /admin/api/tickets, and
  * the failed criteria), the untagged failures with their suite, or why it
- * did not run, then Make draft (FOX-245): a planner on that repo with the
- * failure in its first message; the row links to its chat, then to the
- * ticket it drafted. `FoxApp` sets `conn` and `repos` and opens the chat on
+ * did not run, then its e2e script's flaky files and times (`e2eFacts`,
+ * FOX-284; the closed row says how many were flaky), then Make draft
+ * (FOX-245): a planner on that repo with the failure in its first message;
+ * the row links to its chat, then to the ticket it drafted. `FoxApp` sets `conn` and `repos` and opens the chat on
  * `fox-open-session`. Below them the daily full test's records from
  * /admin/api/daily, newest first: date and time, repo, runner,
  * commit (8), unit and e2e passed / failed, how many were skipped, the
@@ -271,11 +321,10 @@ export class FoxDaily extends HTMLElement {
 
 	/** The status rows: each repo's newest record (the list is newest first), by name. */
 	#repoReport(list: DailyRecord[], titles: Map<number, string>) {
-		const newest = new Map<string, DailyRecord>();
-		for (const r of list) if (!newest.has(r.repo)) newest.set(r.repo, r);
+		const byRepo = Map.groupBy(list, (r) => r.repo);
 		const rows = new Map<string, HTMLDetailsElement>();
-		for (const repo of [...newest.keys()].sort()) {
-			const row = this.#repoRow(newest.get(repo) as DailyRecord, titles);
+		for (const repo of [...byRepo.keys()].sort()) {
+			const row = this.#repoRow(byRepo.get(repo) as DailyRecord[], titles);
 			row.open = this.#repoRows.get(repo)?.open ?? false;
 			rows.set(repo, row);
 		}
@@ -283,7 +332,12 @@ export class FoxDaily extends HTMLElement {
 		this.#repos.replaceChildren(...rows.values());
 	}
 
-	#repoRow(r: DailyRecord, titles: Map<number, string>): HTMLDetailsElement {
+	/** `records`: the repo's, newest first. */
+	#repoRow(
+		records: DailyRecord[],
+		titles: Map<number, string>,
+	): HTMLDetailsElement {
+		const [r] = records;
 		const report = dailyReport(r);
 		const body =
 			report.state === "passed"
@@ -303,9 +357,12 @@ export class FoxDaily extends HTMLElement {
 				" ",
 				el("span.daily-repo-state", {}, STATE_TEXT[report.state]),
 				" ",
+				flakyMark(r),
+				" ",
 				r.cloud && cloudMark(r.cloud),
 			),
 			...body,
+			...e2eFacts(r, records),
 			dailyPlannable(r) && el("div.daily-plan", {}, this.#planOf(r)),
 		);
 	}
@@ -398,6 +455,8 @@ export class FoxDaily extends HTMLElement {
 				counts("unit", r.unit),
 				" ",
 				counts("e2e", r.e2e),
+				r.e2e.flaky && " ",
+				flakyMark(r),
 				skipped > 0 && " ",
 				skipped > 0 && el("span.daily-skip", {}, `${skipped} skipped`),
 			),

@@ -13,6 +13,19 @@ export interface DailySettings {
 	time: string;
 }
 
+/** An e2e file that passed only when run again (`# flaky: <path> …`, FOX-284). */
+export interface DailyFlaky {
+	file: string;
+	/** What failed the first time, as the script says it. */
+	first: string;
+}
+
+/** How long an e2e file took, its rerun included (`# file time <path> <seconds>`, FOX-284). */
+export interface DailyFileTime {
+	file: string;
+	seconds: number;
+}
+
 /** One suite's result in a daily record. */
 export interface DailyPart {
 	pass: number;
@@ -26,6 +39,10 @@ export interface DailyPart {
 	tail: string;
 	/** Killed at the runner's time limit (its counts are partial). */
 	timedOut?: true;
+	/** Absent: the script named none. */
+	flaky?: DailyFlaky[];
+	/** In the order they ran. Absent: the script printed none. */
+	times?: DailyFileTime[];
 }
 
 /** The run was the Claude cloud's (FOX-278), started or tried by the runner. */
@@ -44,7 +61,7 @@ export interface DailyResult {
 	cloud?: DailyCloudRun;
 }
 
-/** The planner the owner started for a failed record with Make draft (FOX-245). */
+/** The planner the owner started for a record with Make draft (FOX-245). */
 export interface DailyPlan {
 	session: string;
 	/** It was closed without a draft: Make draft again. */
@@ -67,12 +84,14 @@ export interface DailyRecord extends DailyResult {
 	plan?: DailyPlan;
 }
 
-/** Records the hub keeps; older ones are deleted. */
+/** Records the hub keeps of each repo; older ones are deleted. */
 export const DAILY_KEEP = 30;
 /** Output kept per suite. */
 export const DAILY_TAIL = 4000;
 const MAX_FAILED = 50;
 const MAX_NAME = 300;
+const MAX_FIRST = 1000;
+const MAX_TIMES = 2000;
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -96,6 +115,31 @@ export function parseDailySettings(v: unknown): DailySettings | string {
 const count = (v: unknown) =>
 	Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0;
 
+/** `v`'s objects that have a file name, at most `max`. */
+const filesOf = (v: unknown, max: number) =>
+	(Array.isArray(v) ? v : [])
+		.filter((x) => typeof x?.file === "string" && x.file)
+		.slice(0, max)
+		.map((x) => ({ ...x, file: x.file.slice(0, MAX_NAME) }));
+
+/** The flaky files and file times of a part, checked and capped; one that is empty is left out. */
+function fileFacts(o: {
+	flaky?: unknown;
+	times?: unknown;
+}): Pick<DailyPart, "flaky" | "times"> {
+	const flaky = filesOf(o.flaky, MAX_FAILED).map(({ file, first }) => ({
+		file,
+		first: typeof first === "string" ? first.slice(0, MAX_FIRST) : "",
+	}));
+	const times = filesOf(o.times, MAX_TIMES)
+		.filter(({ seconds }) => Number.isFinite(seconds) && seconds >= 0)
+		.map(({ file, seconds }) => ({ file, seconds }));
+	return {
+		...(flaky.length > 0 && { flaky }),
+		...(times.length > 0 && { times }),
+	};
+}
+
 function partOf(v: unknown): DailyPart | undefined {
 	if (typeof v !== "object" || v === null) return;
 	const o = v as Record<string, unknown>;
@@ -113,6 +157,7 @@ function partOf(v: unknown): DailyPart | undefined {
 			: [],
 		tail: typeof o.tail === "string" ? o.tail.slice(-DAILY_TAIL) : "",
 		...(o.timedOut === true && { timedOut: true as const }),
+		...fileFacts(o),
 	};
 }
 
@@ -206,6 +251,23 @@ export function tapDetails(out: string): { skip: number; failed: string[] } {
 	return { skip, failed };
 }
 
+/**
+ * The `# flaky: <path> …` and `# file time <path> <seconds>` lines of an e2e
+ * script's output (FOX-284); what it did not print is absent.
+ */
+export const tapFiles = (out: string) =>
+	fileFacts({
+		flaky: [...out.matchAll(/^# flaky: (\S+) *(.*)$/gm)].map(
+			([, file, rest]) => ({
+				file,
+				first: rest.replace(/^passed when run again; first: /, ""),
+			}),
+		),
+		times: [...out.matchAll(/^# file time (\S+) (\d+(?:\.\d+)?)$/gm)].map(
+			([, file, seconds]) => ({ file, seconds: Number(seconds) }),
+		),
+	});
+
 /** At most this much of the tail goes to failures, so the output's end still shows. */
 const FAILURE_SHARE = 0.6;
 /** At most this much of one failure's TAP block, so several fit. */
@@ -287,9 +349,28 @@ export const DAILY_SUITES = ["unit", "e2e"] as const;
 export const didNotRun = (p: DailyPart) =>
 	p.timedOut === true || (!p.ok && p.pass + p.fail + p.skip === 0);
 
-/** Whether Make draft is for this record (FOX-245): a failure, or a run that could not start. */
+/** Whether Make draft is for this record (FOX-245): a failure, a run that could not start, or a flaky e2e file (FOX-284). */
 export const dailyPlannable = (r: DailyRecord) =>
-	!r.skipped && dailyReport(r).state !== "passed";
+	!r.skipped && (dailyReport(r).state !== "passed" || !!r.e2e.flaky);
+
+/** How far back `dailyFlakyCounts` looks. */
+export const DAILY_FLAKY_DAYS = 14;
+
+/** In how many of `records` of the last DAILY_FLAKY_DAYS before `now` (ms) each e2e file was flaky, most first. */
+export function dailyFlakyCounts(
+	records: readonly DailyRecord[],
+	now: number,
+): { file: string; count: number }[] {
+	const since = now - DAILY_FLAKY_DAYS * 86_400_000;
+	const counts = new Map<string, number>();
+	for (const r of records)
+		if (Date.parse(r.at) >= since)
+			for (const { file } of r.e2e.flaky ?? [])
+				counts.set(file, (counts.get(file) ?? 0) + 1);
+	return [...counts]
+		.map(([file, count]) => ({ file, count }))
+		.sort((a, b) => b.count - a.count || (a.file < b.file ? -1 : 1));
+}
 
 const acNumber = (ac: string) => Number(ac.slice(2));
 

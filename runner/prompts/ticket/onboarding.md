@@ -66,9 +66,11 @@ node --test --test-reporter=tap "$@"
 
 Have the script find the files itself, so that a new test file needs no change to it.
 
-Optional: run a file that failed once more and print only its last result, with a `# flaky: <path> …` line when it passed the second time, so that an unsteady test does not stop a ticket.
+Optional: run a file that failed once more and print only its last result, with a `# flaky: <path> …` line when it passed the second time, so that an unsteady test does not stop a ticket. Write what failed the first time after the path: the daily full test's record shows it and counts how often each file was flaky.
 
 Optional: print `# file done <path>` (the path as `--list` prints it) on a line of its own each time a test file has ended, passed or failed. When a run is killed at its time limit, the ticket then lists the files that had not finished.
+
+Optional: print `# file time <path> <seconds>` (such as `# file time test/e2e/login.test.js 4.2`, a rerun included, a path without spaces) on a line of its own for each test file. The Daily tests tab then shows the e2e total time and the slowest files.
 
 Test names carry the ticket and the acceptance criterion they prove, in square brackets: `the toggle is kept after a reload [FOX-42 AC1]`; a test that proves several has several tags, `[FOX-42 AC1] [FOX-42 AC2]`. A run marks a criterion of the running ticket as passing when every test tagged with it passed. Tags of other tickets, a bare `[AC1]` and skipped or todo tests count for no criterion.
 

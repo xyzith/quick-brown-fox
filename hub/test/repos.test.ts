@@ -12,6 +12,7 @@ import {
 } from "@fox/shared";
 import { generateKeyPair, SignJWT } from "jose";
 import { createApp } from "../src/app.ts";
+import { DailyStore } from "../src/daily.ts";
 import { HUB_MIGRATIONS } from "../src/migrations.ts";
 import { RepoError, RepoStore } from "../src/repos.ts";
 import { TicketStore } from "../src/tickets.ts";
@@ -87,6 +88,7 @@ describe("deleting a repo (FOX-134)", () => {
 			await signRepoConfig(key, { ...S, name: "kept", path: "work/kept" }),
 		);
 		const tickets = new TicketStore(":memory:", undefined, repos);
+		const daily = new DailyStore(":memory:");
 		const made = createApp({
 			config: {
 				issuer: TEAM,
@@ -96,6 +98,7 @@ describe("deleting a repo (FOX-134)", () => {
 			accessKey: publicKey,
 			tickets,
 			repos,
+			daily,
 		});
 		const now = Math.floor(Date.now() / 1000);
 		const jwt = await new SignJWT({ email: OWNER })
@@ -108,6 +111,14 @@ describe("deleting a repo (FOX-134)", () => {
 		return {
 			repos,
 			tickets,
+			daily,
+			dailyRepos: async (): Promise<string[]> => {
+				const res = await made.app.request("/admin/api/daily", {
+					headers: { "Cf-Access-Jwt-Assertion": jwt },
+				});
+				const { records } = await res.json();
+				return records.map((r: { repo: string }) => r.repo);
+			},
 			names: () => repos.list().map((r) => r.name),
 			draft: (repo: string) =>
 				tickets.create(
@@ -165,6 +176,26 @@ describe("deleting a repo (FOX-134)", () => {
 		assert.doesNotMatch(error, new RegExp(`FOX-${draft}\\b`));
 		assert.deepEqual(h.names(), ["kept", S.name]);
 		assert.equal(h.tickets.get(draft)?.status, "draft");
+		h.close();
+	});
+
+	test("its daily test records are no longer served (FOX-284)", async () => {
+		const h = await hub();
+		const suite = { pass: 1, fail: 0, skip: 0, ok: true, failed: [], tail: "" };
+		for (const repo of [S.name, "kept"])
+			h.daily.add(
+				{
+					repo,
+					commit: "a".repeat(40),
+					at: "2026-01-01T00:00:00.000Z",
+					unit: suite,
+					e2e: suite,
+				},
+				"nova",
+			);
+		assert.deepEqual(await h.dailyRepos(), ["kept", S.name]);
+		await h.del(S.name);
+		assert.deepEqual(await h.dailyRepos(), ["kept"]);
 		h.close();
 	});
 

@@ -30,7 +30,7 @@ const ranSuite = (p: DailyPart) =>
 /**
  * The daily full test's settings and records (FOX-70), in the hub's SQLite
  * file (its own connection, like RunnerStore). Only the newest DAILY_KEEP
- * records are kept.
+ * records of each repo are kept.
  */
 export class DailyStore {
 	readonly #db: DatabaseSync;
@@ -96,7 +96,7 @@ export class DailyStore {
 		return s;
 	}
 
-	/** Stores a record (`at`: ISO, hub clock) and drops all but the newest DAILY_KEEP. */
+	/** Stores a record (`at`: ISO, hub clock) and drops all but its repo's newest DAILY_KEEP. */
 	add(
 		r: DailyResult & { at: string; skipped?: string },
 		runner: RunnerId,
@@ -115,9 +115,9 @@ export class DailyStore {
 			);
 		this.#db
 			.prepare(
-				"DELETE FROM daily_runs WHERE id NOT IN (SELECT id FROM daily_runs ORDER BY id DESC LIMIT ?)",
+				"DELETE FROM daily_runs WHERE repo = ? AND id NOT IN (SELECT id FROM daily_runs WHERE repo = ? ORDER BY id DESC LIMIT ?)",
 			)
-			.run(DAILY_KEEP);
+			.run(repo, repo, DAILY_KEEP);
 		this.#db.exec(
 			"DELETE FROM daily_plans WHERE run NOT IN (SELECT id FROM daily_runs)",
 		);

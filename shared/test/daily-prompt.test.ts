@@ -67,3 +67,21 @@ test("Make draft is for failures and runs that did not start, not for a skip (FO
 	assert.equal(dailyPlannable(green), false);
 	assert.equal(dailyPlannable({ ...green, skipped: "not here" }), false);
 });
+
+test("a flaky record can be planned: its files in the fence, the experiments asked for (FOX-284)", () => {
+	const flaky = [{ file: "test/a.e2e.ts", first: "saves: timed out" }];
+	const green = { ...rec, unit: { ...part, pass: 1 } };
+	const red = { ...rec, e2e: { ...rec.e2e, flaky } };
+	const passed = { ...green, e2e: { ...rec.e2e, flaky } };
+	assert.equal(dailyPlannable(passed), true);
+	assert.match(dailyPrompt(passed, "Lab"), /^The daily .* main passed, but /);
+	assert.match(dailyPrompt(red, "Lab"), /main failed\./);
+	for (const r of [passed, red]) {
+		const text = dailyPrompt(r, "Lab", "m1");
+		const at = text.indexOf("test/a.e2e.ts; first failure: saves: timed out");
+		assert.ok(at > 0 && at < text.indexOf("\n==== daily test m1 end ===="));
+		assert.match(text, /three separate experiments/);
+		assert.match(text, /I allow you to .* change files inside that clone/);
+	}
+	assert.doesNotMatch(dailyPrompt(rec, "Lab"), /experiments/);
+});

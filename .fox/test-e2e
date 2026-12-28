@@ -7,7 +7,8 @@
 # run-e2e.mjs runs them one by one. A file that fails runs once more: passing
 # then counts as passed and is marked `# flaky: <path> …`. It prints
 # `# file done <path>` as each file ends, so a run killed at its time limit can
-# say which files are left.
+# say which files are left, and `# file time <path> <seconds>` for the daily
+# record.
 # File arguments (relative to the repo root, FOX-72: `ticket test e2e
 # --file F`) run only those files, each of which must be on that list.
 set -euo pipefail

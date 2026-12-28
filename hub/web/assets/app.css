@@ -579,9 +579,11 @@ span.manual-pending { display: inline-block; margin-left: 6px; padding: 0 6px; b
 .daily-repo.failed .daily-repo-state { color: var(--bad); }
 .daily-repo.not-run .daily-repo-state { color: var(--muted); }
 .daily-ticket { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; }
-.daily-untagged { margin-top: 6px; }
-.daily-untagged ul { margin: 2px 0 0; padding-left: 20px; }
+.daily-untagged, .daily-facts { margin-top: 6px; }
+.daily-untagged ul, .daily-facts ul { margin: 2px 0 0; padding-left: 20px; }
 .daily-suite { color: var(--muted); }
+.daily-flaky { color: var(--ask); }
+.daily-total { margin: 6px 0 0; }
 .daily-plan { margin-top: 8px; }
 .weekly { display: grid; gap: 10px; }
 .weekly-repos { border: 1px solid var(--line); border-radius: 10px; margin: 8px 0; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; }

@@ -19,6 +19,7 @@ import {
 	repoRunner,
 	repoSetup,
 	repoTeardown,
+	repoUnsigned,
 	repoWorld,
 } from "./fixtures/repo-world.ts";
 import { button } from "./fixtures/tickets-ui.ts";
@@ -72,6 +73,9 @@ const record = (w: RepoWorld, repo: string, unit: DailyPart, e2e: DailyPart) =>
 async function dailyTab(seed: (w: RepoWorld) => void): Promise<Page> {
 	await launchBrowser();
 	const w = await repoWorld();
+	// Only listed repos' records are served (FOX-284).
+	for (const name of ["fox", "other-repo"])
+		repoUnsigned(w, { name, path: `work/${name}` });
 	seed(w);
 	await repoRunner(w);
 	const page = await repoPage(w);

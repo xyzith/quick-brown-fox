@@ -51,6 +51,8 @@ export const dailyPart = ({
 	ok,
 	failed,
 	tail,
+	flaky,
+	times,
 }: Omit<DailyPart, "timedOut">): DailyPart => ({
 	pass,
 	fail,
@@ -58,6 +60,8 @@ export const dailyPart = ({
 	ok,
 	failed,
 	tail,
+	flaky,
+	times,
 });
 
 /** A run whose suites could not start: both failed, with why. */

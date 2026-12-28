@@ -368,7 +368,7 @@ export const WEEKLY_TITLE = "Weekly check";
 export const WEEKLY_PROMPT = `This is the weekly check of this repo, started by the timer. Find the one clean-up most worth doing now, and record it as a ticket draft. In this order:
 
 1. Look at the existing tickets first: those running, blocked, in review, ready or still drafts, and the ones finished lately. Leave out whatever one of them already covers, and the area an unfinished one is changing.
-2. Then look through the code for duplicated abstractions, oversized files that do several jobs, and dead code (nothing uses it any more).
+2. Then look through the code for duplicated abstractions, oversized files that do several jobs, and dead code (nothing uses it any more). Look through the tests too: duplicate tests (several that prove the same thing) and one-off tests whose task is over (a finished migration or rename, a comparison with an old version).
 3. Pick the single most worthwhile of what you found and record one draft for it. When nothing is worth a ticket, record none.
 
 End with a short message: what you looked at, and the draft's id with why you picked it, or why nothing was worth a ticket.`;
@@ -382,8 +382,9 @@ The project is at ${repoDir} (added with --add-dir; your own cwd is a scratch di
 - The clone may be behind its remote. Run git fetch there first; when the remote's copy of the checked-out branch is ahead, read the code as it is there (git grep and git show with that ref). Never merge, pull or check anything out.
 - Verify a finding before you pick it: that the duplicates really do the same thing, that nothing uses the dead code (tests, scripts, configuration and names built at run time too). Size alone is no reason to split a file; several jobs in one file is.
 - Worth a ticket means the code gets clearly easier to change for it. Do not make up work: no draft is a good result too.
+- Tests to delete or merge: read each one and the test that would stay before you call it a duplicate; a similar name or set-up is not enough. List every test to delete in the story, one by one (file and test name), each with the test that still protects the same behaviour, or why it is no longer needed. Never nominate a test that guards data against loss or damage, permissions, quota or the ticket workflow, nor one guarding something the owner would not soon notice when it breaks.
 - At most one draft per check, for one change: Quick Brown Fox refuses a second one. Keep it small enough to be reviewed easily in one sitting; when the whole clean-up is bigger, draft only its most useful first part and say so in the story.
-- It is a refactor: outside behaviour stays the same and the existing tests stay green, and the criteria say so. Kind refactor and priority low are set for you whatever you pass. Weight: light, unless it touches something risky.
+- It is a refactor: outside behaviour stays the same and the existing tests stay green (but for those the draft lists for deletion), and the criteria say so. Kind refactor and priority low are set for you whatever you pass. Weight: light, unless it touches something risky.
 - Write in the story what is wrong now (files and names), what it should look like, why it is worth doing, and what is out of scope. Criteria are Given/When/Then, each checkable by reading the diff or running the existing tests.
 - Write the title, story, criteria and your final message in the language the owner's own global instructions name, else the one the repo's existing tickets are written in.
 - Do not ask questions: nobody answers. Decide yourself; put what the owner should still decide in a last section of the story headed Open questions (keep this heading as is; leave it out when there is nothing).

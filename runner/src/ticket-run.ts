@@ -4,6 +4,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import { promisify } from "node:util";
 import {
 	type AnswerPictures,
+	type DailyPart,
 	type DependencyInfo,
 	followupsOf,
 	type Handover,
@@ -20,6 +21,7 @@ import {
 	type TicketEvent,
 	type TicketRef,
 	tapDetails,
+	tapFiles,
 	tapTail,
 	ticketRef,
 } from "@fox/shared";
@@ -42,7 +44,8 @@ export const TICKET_TEST_TIMEOUT_MS = 28 * 60_000;
 export const DAILY_TEST_TIMEOUT_MS = 60 * 60_000;
 const KEEP_OUTPUT = 4000;
 
-export interface TestRunResult {
+/** `flaky` and `times` (FOX-284): only for a run without a ticket, the daily one; a ticket session has no use for them. */
+export interface TestRunResult extends Pick<DailyPart, "flaky" | "times"> {
 	pass: number;
 	fail: number;
 	/** Skipped tests (`# skipped N`, FOX-70). */
@@ -148,6 +151,7 @@ export const testResult = (
 ) => ({
 	...parseTestOutput(out, ticket, timedOut),
 	...tapDetails(out),
+	...(ticket === undefined && tapFiles(out)),
 	ok: code === 0,
 	timedOut,
 	tail: tapTail(out, KEEP_OUTPUT),

@@ -4,12 +4,14 @@ import {
 	DAILY_TAIL,
 	type DailyPart,
 	type DailyRecord,
+	dailyFlakyCounts,
 	dailyReport,
 	nextDailyAt,
 	noteTail,
 	parseDailyResult,
 	parseDailySettings,
 	tapDetails,
+	tapFiles,
 	tapTail,
 } from "../src/daily.ts";
 import { parseHubToRunnerFrame, parseRunnerFrame } from "../src/frames.ts";
@@ -310,5 +312,90 @@ describe("a daily record at a glance (FOX-171)", () => {
 			untagged: [],
 			reasons: ["exit 1"],
 		});
+	});
+
+	test("flaky counts: the last 14 days only, most first (FOX-284)", () => {
+		const now = Date.parse("2026-02-01T00:00:00.000Z");
+		const on = (at: string, ...files: string[]) =>
+			rec({
+				at,
+				e2e: part({ flaky: files.map((file) => ({ file, first: "x" })) }),
+			});
+		assert.deepEqual(
+			dailyFlakyCounts(
+				[
+					on("2026-01-31T00:00:00.000Z", "a.ts", "b.ts"),
+					rec({ at: "2026-01-30T00:00:00.000Z" }),
+					on("2026-01-18T00:00:00.000Z", "b.ts"),
+					on("2026-01-17T23:59:59.000Z", "a.ts", "a2.ts"),
+				],
+				now,
+			),
+			[
+				{ file: "b.ts", count: 2 },
+				{ file: "a.ts", count: 1 },
+			],
+		);
+	});
+});
+
+describe("flaky files and file times (FOX-284)", () => {
+	test("read from the script's lines at column 0; none printed, none there", () => {
+		assert.deepEqual(
+			tapFiles(
+				[
+					"# file done test/a.ts",
+					"# file time test/a.ts 4.2",
+					"    # file time test/nested.ts 9",
+					"# file time test/b.ts 12",
+					"# file time test/c.ts soon",
+					"# flaky: test/a.ts passed when run again; first: saves: timed out",
+					"# flaky: test/b.ts",
+					"# tests 2",
+				].join("\n"),
+			),
+			{
+				flaky: [
+					{ file: "test/a.ts", first: "saves: timed out" },
+					{ file: "test/b.ts", first: "" },
+				],
+				times: [
+					{ file: "test/a.ts", seconds: 4.2 },
+					{ file: "test/b.ts", seconds: 12 },
+				],
+			},
+		);
+		assert.deepEqual(tapFiles("ok 1 - a\n# tests 1"), {});
+	});
+
+	test("a result keeps them, checked and capped", () => {
+		const part = { pass: 1, fail: 0, skip: 0, ok: true, failed: [], tail: "" };
+		const e2eOf = (o: object) =>
+			parseDailyResult({
+				repo: "fox",
+				commit: "a".repeat(40),
+				unit: part,
+				e2e: { ...part, ...o },
+			})?.e2e;
+		assert.deepEqual(
+			e2eOf({
+				flaky: [
+					{ file: "a.ts", first: "x".repeat(5000) },
+					{ first: "y" },
+					null,
+				],
+				times: [
+					{ file: "a.ts", seconds: 1.5, more: 1 },
+					{ file: "b.ts", seconds: "2" },
+					{ file: "c.ts", seconds: -1 },
+				],
+			}),
+			{
+				...part,
+				flaky: [{ file: "a.ts", first: "x".repeat(1000) }],
+				times: [{ file: "a.ts", seconds: 1.5 }],
+			},
+		);
+		assert.deepEqual(e2eOf({ flaky: [], times: "no" }), part);
 	});
 });
