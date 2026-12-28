@@ -1,6 +1,18 @@
-# Quick Brown Fox
+<p align="center">
+  <img src="hub/web/assets/app-any-512.png" width="160" alt="Quick Brown Fox logo: a character with brown hair, fox ears and one amber eye showing">
+</p>
 
-Quick Brown Fox is a self-hosted ticket system for coding agents. You write a ticket with acceptance criteria; a runner on one of your own machines works on it in a git worktree with the `claude` CLI: end-to-end tests first, then the code, then a review. You read the result on a web page, on a desktop or a phone, and press Accept, which squashes the work onto the repo's base branch, pushes it and runs that repo's deploy script. The same page chats with the sessions, shows each account's quota, and runs a daily full test.
+<h1 align="center">Quick Brown Fox</h1>
+
+<p align="center">A self-hosted ticket system for coding agents.</p>
+
+<p align="center">
+  <img src=".github/ticket-detail.png" alt="A ticket's page in Quick Brown Fox. The ticket Shopping list is in review: its three acceptance criteria are each marked Passing, the unit and end-to-end tests have no failures, and the Accept (merge + deploy) button waits for the owner.">
+</p>
+
+<p align="center"><em>A finished ticket: each acceptance criterion shows its test result, and the owner presses Accept to merge and deploy the work.</em></p>
+
+You write a ticket with acceptance criteria; a runner on one of your own machines works on it in a git worktree with the `claude` CLI: end-to-end tests first, then the code, then a review. You read the result on a web page, on a desktop or a phone, and press Accept, which squashes the work onto the repo's base branch, pushes it and runs that repo's deploy script. The same page chats with the sessions, shows each account's quota, and runs a daily full test.
 
 It is a personal project for one owner (several people can be let in, but there are no roles: everyone who gets in is an owner). There is no support promise.
 
