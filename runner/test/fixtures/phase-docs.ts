@@ -15,7 +15,9 @@
  * ticket's do not hold up a hand-in), FOX-193's (the Chinese ticket terms in
  * English), FOX-198's (size against a 5-hour total for the planner, only
  * prerequisites checked before building) and FOX-206's (simplify once before
- * the review loop, which runs code-review only). planner.txt also has FOX-217's
+ * the review loop, which runs code-review only). The feature and bug texts also
+ * have FOX-285's (which new e2e tests stay is decided before handing in).
+ * planner.txt also has FOX-217's
  * reference images rule.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";

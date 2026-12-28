@@ -79,7 +79,7 @@ export function register(ctx: MainCtx) {
 		const assertFlow = (prompt: string) => {
 			assert.match(
 				prompt,
-				/RED .*→ GREEN .*→ simplify \(.*\) → review → \(fix → review, as needed\) → hand in/,
+				/RED .*→ GREEN .*→ simplify \(.*\) → review → \(fix → review, as needed\) → keep or delete \([^)]*\) → hand in/,
 			);
 			assert.match(
 				prompt,
@@ -272,7 +272,7 @@ export function register(ctx: MainCtx) {
 			);
 			assert.match(
 				prompt,
-				/The flow always ends with a review: never hand in a change no review saw \(the one exception: a clean merge of the moved base, see Done means\)/,
+				/The flow always ends with a review: never hand in a change no review saw \(the exceptions: the keep-or-delete step, which touches only tests, and a clean merge of the moved base, see Done means\)/,
 			);
 			assert.match(
 				prompt,

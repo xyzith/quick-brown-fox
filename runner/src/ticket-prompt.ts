@@ -69,7 +69,7 @@ const FILE_RUN_LAST =
 
 /** The build document's rule on the last e2e run, for every kind but docs; `checked`: the criteria are review-checked, not proven by e2e. */
 const e2eBeforeHandIn = (checked: boolean) =>
-	`- E2E before handing in: hand in only when, after your last code change, ${BIN_REF} ticket test e2e --file ran this ticket's own e2e files plus the related ones and all of it passed but for failures that are not yours (below)${checked ? "" : ", every criterion's e2e passing"}; if the last run is older than your last code change, run it again. A failure that is yours means a fix, which a review follows as usual. Never run ticket test e2e without --file: the full e2e of main is the daily full test's job (it runs the whole list every day), not this ticket's.`;
+	`- E2E before handing in: hand in only when, after your last code change, ${BIN_REF} ticket test e2e --file ran this ticket's own e2e files plus the related ones and all of it passed but for failures that are not yours (below)${checked ? "" : ", every criterion's e2e passing"}; if the last run is older than your last code change, run it again.${checked ? "" : " The keep-or-delete step after it (see Keep or delete in fox-ticket:hand-in) is not a code change."} A failure that is yours means a fix, which a review follows as usual. Never run ticket test e2e without --file: the full e2e of main is the daily full test's job (it runs the whole list every day), not this ticket's.`;
 
 /**
  * What a ticket does with a failing test that is not its own (FOX-191): the
@@ -97,15 +97,21 @@ export function fill(template: string, vars: Record<string, string>): string {
 
 /**
  * The lines of a shared template for this kind (FOX-176): one that starts with
- * `[art] ` is for art tickets only, one with `[code] ` for every other kind;
- * the mark itself goes.
+ * `[art] ` is for art tickets only, one with `[code] ` for every other kind,
+ * one with `[e2e] ` for the kinds whose criteria e2e tests prove (feature and
+ * bug: the keep-or-delete step, FOX-285); the mark itself goes.
  */
 export function linesFor(template: string, kind: TicketKind): string {
-	const other = kind === "art" ? "[code] " : "[art] ";
+	const marks: Record<string, boolean> = {
+		art: kind === "art",
+		code: kind !== "art",
+		e2e: !reviewChecked({ kind }),
+	};
+	const MARK = /^\[(art|code|e2e)\] /;
 	return template
 		.split("\n")
-		.filter((l) => !l.startsWith(other))
-		.map((l) => l.replace(/^\[(?:art|code)\] /, ""))
+		.filter((l) => marks[MARK.exec(l)?.[1] ?? ""] ?? true)
+		.map((l) => l.replace(MARK, ""))
 		.join("\n");
 }
 
@@ -174,7 +180,7 @@ function values(
 			: `${bin} ticket test unit and ${bin} ticket test e2e --file (your e2e files and the related ones) again`,
 		handIn: docs
 			? "check each criterion with ticket ac and hand in"
-			: `${checked ? "check each criterion with ticket ac and " : ""}hand in once the --file e2e run after your last code change passed (see E2E before handing in)`,
+			: `${checked ? "check each criterion with ticket ac and " : ""}hand in once the --file e2e run after your last code change passed (see E2E before handing in)${checked ? "" : " and the keep-or-delete step is done (see Keep or delete in fox-ticket:hand-in)"}`,
 		reviewExtra:
 			kind === "refactor"
 				? " For this refactor ticket the review subagent's prompt also asks it to check that outside behaviour did not change (what users, callers, the CLI, the API and stored data see); any behaviour change it finds is a major finding."
@@ -193,6 +199,18 @@ function values(
 		lastRun: docs ? "" : FILE_RUN_LAST,
 		e2eBeforeHandIn: e2eBeforeHandIn(checked),
 		notYours: notYours(b, docs),
+		// The keep-or-delete step (FOX-285): only where e2e tests prove the criteria.
+		keepDone: checked
+			? ""
+			: "the keep-or-delete step done, with unit tests passing after it (see Keep or delete); ",
+		keepDesc: checked ? "" : " which new e2e tests to keep or delete,",
+		keptTests: checked
+			? ""
+			: "; and the keep-or-delete step's result: each new e2e test you kept with its reason (1, 2 or 3, in words), and each one you deleted (with the unit test that now covers it, if any)",
+		noKeepAgain: checked ? "" : ", and no keep-or-delete step again",
+		fetchBack: checked
+			? ""
+			: " However it came back, but for a conflict fix: tests an earlier keep-or-delete step deleted are in this branch's history: before you change code, fetch back the ones you need (see Keep or delete), and go through that step again before handing in.",
 		checked: checked ? "every criterion review-checked with ticket ac; " : "",
 		simplify: docs ? "" : simplifyStep(range, kind === "bug"),
 		simplifySummary: docs

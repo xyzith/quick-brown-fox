@@ -318,6 +318,11 @@ const FRESH_LIMIT = `a fresh limit (the fix count starts at 0: review first, at 
 
 /** Who runs each review of that loop (FOX-69). */
 const BY_REVIEWER = "each review run by a review subagent";
+/** Where the e2e tests an earlier keep-or-delete step deleted are (FOX-285); "" for a kind without that step. */
+const deletedTests = (t: Ticket) =>
+	reviewChecked(t)
+		? ""
+		: " A new e2e test of this ticket that is not there may have been deleted by an earlier keep-or-delete step: before you change code, fetch back from the branch's history the ones you need, and decide on them again before handing in (see Keep or delete).";
 
 /**
  * What a come-back asks for (with its leading blank line): a conflict fix
@@ -335,14 +340,14 @@ function comeBackLines(
 	if (kindOf(t) !== "art" && stoppedInReview(events))
 		return [
 			"",
-			`You had stopped in review (the fix limit used up, or requirements that conflict) and the owner answered: ${ANSWER_FIRST}, then go on with the review loop with ${FRESH_LIMIT}, ${BY_REVIEWER} (see the ticket rules).`,
+			`You had stopped in review (the fix limit used up, or requirements that conflict) and the owner answered: ${ANSWER_FIRST}, then go on with the review loop with ${FRESH_LIMIT}, ${BY_REVIEWER} (see the ticket rules).${deletedTests(t)}`,
 		];
 	return events.some((e) => isStatus(e, "review"))
 		? [
 				"",
 				kindOf(t) === "art"
 					? `Before handing in again: ${comeBackSteps("art")}, then check the criteria again (see the ticket rules).`
-					: `Before handing in again, go through the whole flow once more: ${comeBackSteps(kindOf(t))} over the whole branch against its base with ${FRESH_LIMIT}, ${BY_REVIEWER}, and a new review summary (see the ticket rules).`,
+					: `Before handing in again, go through the whole flow once more: ${comeBackSteps(kindOf(t))} over the whole branch against its base with ${FRESH_LIMIT}, ${BY_REVIEWER}, and a new review summary (see the ticket rules).${deletedTests(t)}`,
 			]
 		: [];
 }
@@ -559,8 +564,8 @@ function takeoverLines(t: Ticket, h: Handover & { start?: string }): string[] {
 			: []),
 		"",
 		kindOf(t) === "feature"
-			? "Go through the whole flow for the ticket (RED where tests are missing, GREEN, simplify, the review loop, the --file e2e run before handing in) on this branch."
-			: `Go through the whole flow of this ${kindOf(t)} ticket (see the ticket rules) on this branch, from where its work stands.`,
+			? `Go through the whole flow for the ticket (RED where tests are missing, GREEN, simplify, the review loop, the --file e2e run before handing in, keep or delete) on this branch.${deletedTests(t)}`
+			: `Go through the whole flow of this ${kindOf(t)} ticket (see the ticket rules) on this branch, from where its work stands.${deletedTests(t)}`,
 	];
 }
 
@@ -577,8 +582,8 @@ function refusedLines(
 		`New session: Claude's safeguards stopped this ticket's earlier session on this runner (${r.session}), and a flagged session cannot be resumed, so its conversation is not here. This worktree's branch starts at that session's last commit, ${r.branch} @ ${r.start.slice(0, 12)} (it had no uncommitted changes; its base is still the repo's base branch).`,
 		"Check the ticket log (ticket show with this ticket's number), git log and the code to see where the work stands.",
 		kindOf(t) === "feature"
-			? "Go through the whole flow for the ticket (RED where tests are missing, GREEN, simplify, the review loop, the --file e2e run before handing in) on this branch, from where its work stands."
-			: `Go through the whole flow of this ${kindOf(t)} ticket (see the ticket rules) on this branch, from where its work stands.`,
+			? `Go through the whole flow for the ticket (RED where tests are missing, GREEN, simplify, the review loop, the --file e2e run before handing in, keep or delete) on this branch, from where its work stands.${deletedTests(t)}`
+			: `Go through the whole flow of this ${kindOf(t)} ticket (see the ticket rules) on this branch, from where its work stands.${deletedTests(t)}`,
 	];
 }
 

@@ -144,7 +144,7 @@ export function register(ctx: MainCtx) {
 			const flow = flowLine(prompt);
 			assert.match(
 				flow,
-				/RED \([^)]*\) → GREEN \([^)]*\) → simplify \([^)]*\) → review → \(fix → review[^)]*\) → hand in/,
+				/RED \([^)]*\) → GREEN \([^)]*\) → simplify \([^)]*\) → review → \(fix → review[^)]*\) → keep or delete \([^)]*\) → hand in/,
 				flow,
 			);
 			assert.doesNotMatch(flow, /full e2e|no --file/);
@@ -156,7 +156,7 @@ export function register(ctx: MainCtx) {
 			const flow = flowLine(prompt);
 			assert.match(
 				flow,
-				/RED \([^)]*\) → hypotheses \([^)]*\) → fix \([^)]*\) → simplify \([^)]*\) → review → \(fix → review[^)]*\) → hand in/,
+				/RED \([^)]*\) → hypotheses \([^)]*\) → fix \([^)]*\) → simplify \([^)]*\) → review → \(fix → review[^)]*\) → keep or delete \([^)]*\) → hand in/,
 				flow,
 			);
 			assert.doesNotMatch(flow, /full e2e|no --file/);
