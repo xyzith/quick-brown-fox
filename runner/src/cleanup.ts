@@ -13,6 +13,8 @@ export interface CleanupCandidate {
 	parent?: string;
 	/** When it was 封存ed (ISO). */
 	archivedAt?: string;
+	/** Marked by the owner (FOX-283). */
+	marked?: boolean;
 	/** out.jsonl's mtime, else its creation (ISO), as session.list says. */
 	lastActivity: string;
 }
@@ -20,8 +22,8 @@ export interface CleanupCandidate {
 /**
  * The groups to delete: a top-level session (no parent) archived with no
  * activity since, longer than `days` before `now`, with every worker whose
- * parent it is, workers first. A worker never qualifies on its own. 0
- * days = none.
+ * parent it is, workers first. A marked one stays, its workers too. A worker
+ * never qualifies on its own. 0 days = none.
  */
 export function expiredGroups(
 	sessions: readonly CleanupCandidate[],
@@ -38,6 +40,7 @@ export function expiredGroups(
 		.filter(
 			(s) =>
 				!s.parent &&
+				!s.marked &&
 				s.archivedAt !== undefined &&
 				s.archivedAt >= s.lastActivity &&
 				s.archivedAt < before,

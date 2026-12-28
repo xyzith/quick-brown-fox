@@ -157,3 +157,51 @@ test("with several tags chosen a group sits by its shown members: a shown busy w
 		["ended", 1, [["e"]]],
 	]);
 });
+
+test("marked groups come first, untouched by any filter, and nowhere else (FOX-283)", () => {
+	const list = [
+		s("live", { running: true, lastActivity: at(9) }),
+		s("e", { repo: "/x" }),
+		s("me", { marked: true, lastActivity: at(1) }),
+		s("ma", { marked: true, archived: true, lastActivity: at(5) }),
+	];
+	const marked = ["marked", 2, [["ma"], ["me"]]];
+	assert.deepEqual(shape(list), [
+		marked,
+		["active", 1, [["live"]]],
+		["ended", 1, [["e"]]],
+	]);
+	assert.deepEqual(shape(list, { repo: "/x", kind: "planner", state: [] }), [
+		marked,
+	]);
+	assert.deepEqual(shape(list, { ...NONE, state: ["archived"] }), [marked]);
+});
+
+test("a marked manager's workers go with it, but not one archived on its own, which only the Archived filter shows (FOX-283)", () => {
+	const workers = [
+		s("w1", { parent: "m", running: true, lastActivity: at(3) }),
+		s("w2", { parent: "m", lastActivity: at(2) }),
+		s("alone", { parent: "m", archived: true, archivedAlone: true }),
+	];
+	const m = s("m", { manager: true, marked: true });
+	assert.deepEqual(shape([m, ...workers]), [
+		["marked", 3, [["m", "w1", "w2"]]],
+	]);
+	assert.deepEqual(shape([m, ...workers], { ...NONE, state: ["archived"] }), [
+		["marked", 3, [["m", "w1", "w2"]]],
+		["archived", 1, [["alone"]]],
+	]);
+	// Archived whole: the workers archived with it stay with it.
+	assert.deepEqual(
+		shape([
+			{ ...m, archived: true },
+			s("with", { parent: "m", archived: true }),
+			workers[2],
+		]),
+		[["marked", 2, [["m", "with"]]]],
+	);
+	// And when only the manager came back.
+	assert.deepEqual(shape([m, s("with", { parent: "m", archived: true })]), [
+		["marked", 2, [["m", "with"]]],
+	]);
+});

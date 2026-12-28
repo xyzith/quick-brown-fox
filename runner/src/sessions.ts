@@ -190,6 +190,10 @@ interface Meta {
 	doneSize?: number;
 	/** When it was 封存ed (ISO); hidden while no activity came after. */
 	archivedAt?: string;
+	/** On a worker: archived together with its manager (FOX-283). */
+	archivedWithManager?: true;
+	/** Marked by the owner (signed session.mark, FOX-283). */
+	marked?: true;
 	/**
 	 * FOX-145: the owner allowed this plain session to record ticket drafts
 	 * (signed session.allowTickets); for good, resumes and restarts too.
@@ -774,10 +778,38 @@ export class SessionManager {
 		this.#log?.(`discard ${id}: worktree and branch removed`);
 	}
 
-	/** 封存 marks (see SessionArchive); the caller closed the session first. */
-	setArchived(id: string, at: string | undefined): Promise<void> {
+	/**
+	 * 封存 marks (see SessionArchive); the caller closed the session first.
+	 * `withManager`: a worker archived because its manager was.
+	 */
+	setArchived(
+		id: string,
+		at: string | undefined,
+		withManager = false,
+	): Promise<void> {
 		// undefined drops the key: meta.json is JSON.
-		return this.#patchMeta(id, { archivedAt: at });
+		return this.#patchMeta(id, {
+			archivedAt: at,
+			archivedWithManager: (at && withManager) || undefined,
+		});
+	}
+
+	/**
+	 * Whether an archived worker was archived on its own. Those archived with
+	 * their manager before FOX-283 have only its archivedAt to tell.
+	 */
+	async #archivedAlone(meta: Meta): Promise<boolean> {
+		if (!meta.parent || meta.archivedWithManager) return false;
+		return (await this.archivedAtOf(meta.parent)) !== meta.archivedAt;
+	}
+
+	/** Marks or unmarks a top-level session (see SessionMark). */
+	async setMarked(id: string, marked: boolean): Promise<void> {
+		const meta = await this.#meta(id);
+		if (!meta) throw new Error(`no such session: ${id}`);
+		if (meta.parent)
+			throw new Error("a worker cannot be marked; mark its manager");
+		await this.#patchMeta(id, { marked: marked || undefined });
 	}
 
 	async archivedAtOf(id: string): Promise<string | undefined> {
@@ -1252,10 +1284,13 @@ export class SessionManager {
 				id,
 				parent: meta.parent,
 				archivedAt: meta.archivedAt,
+				marked: meta.marked,
 				lastActivity: st?.mtime.toISOString() ?? meta.createdAt,
 			});
 		}
 		for (const group of expiredGroups(candidates, days, Date.now())) {
+			// Marked since the read above: deleting the groups before it can take a while.
+			if ((await this.#meta(group.at(-1) as string))?.marked) continue;
 			const attached = await Promise.all(group.map((id) => this.hasClaude(id)));
 			if (attached.some(Boolean)) {
 				this.#log?.(
@@ -1294,6 +1329,9 @@ export class SessionManager {
 			const askId = asks.at(-1);
 			const lastActivity = st?.mtime.toISOString() ?? meta.createdAt;
 			const running = Boolean(live) || this.#settingUp.has(id);
+			// A claude attached again shows it, before it writes anything.
+			const archived =
+				!running && !!meta.archivedAt && meta.archivedAt >= lastActivity;
 			// A question shows its own card instead.
 			const now = Date.now();
 			const activity =
@@ -1308,10 +1346,10 @@ export class SessionManager {
 					: (meta.worktree?.repo ?? repoOf(meta) ?? meta.cwd),
 				createdAt: meta.createdAt,
 				lastActivity,
-				// A claude attached again shows it, before it writes anything.
-				...(meta.archivedAt &&
-					meta.archivedAt >= lastActivity &&
-					!running && { archived: true }),
+				...(archived && { archived }),
+				...(archived &&
+					(await this.#archivedAlone(meta)) && { archivedAlone: true }),
+				...(meta.marked && { marked: true }),
 				title: meta.title ?? "",
 				running,
 				...(this.#settingUp.has(id) && { setup: true }),

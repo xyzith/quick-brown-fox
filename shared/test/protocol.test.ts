@@ -162,6 +162,22 @@ describe("parseCommandBody", () => {
 		);
 	});
 
+	test("session.mark (FOX-283)", () => {
+		for (const marked of [true, false])
+			assert.deepEqual(
+				parseCommandBody("session.mark", { sessionId: SID, marked, x: 1 }),
+				{ ok: true, body: { sessionId: SID, marked } },
+			);
+		assert.equal(
+			parseCommandBody("session.mark", { sessionId: SID }).ok,
+			false,
+		);
+		assert.equal(
+			parseCommandBody("session.mark", { sessionId: "x", marked: true }).ok,
+			false,
+		);
+	});
+
 	test("session.close", () => {
 		assert.deepEqual(
 			parseCommandBody("session.close", { sessionId: SID, x: 1 }),

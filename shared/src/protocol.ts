@@ -137,6 +137,15 @@ export interface SessionArchive {
 	sessionId: string;
 	restore?: boolean;
 }
+/**
+ * Mark or unmark a top-level session (FOX-283): the list keeps marked ones on
+ * top whatever its filters, and the archive cleanup leaves them. Nothing else
+ * about the session changes. Refused for a worker, which follows its manager.
+ */
+export interface SessionMark {
+	sessionId: string;
+	marked: boolean;
+}
 /** ack.result of session.archive: what each close did (workers first). */
 export interface SessionArchived {
 	items: (SessionClosed & { title: string })[];
@@ -265,6 +274,10 @@ export interface SessionInfo {
 	lastActivity: string;
 	/** 封存ed, and nothing happened in it since (see SessionArchive). */
 	archived?: boolean;
+	/** With `archived`, on a worker: archived on its own, not with its manager. */
+	archivedAlone?: boolean;
+	/** Marked by the owner (see SessionMark); never on a worker. */
+	marked?: boolean;
 	/** The one it was created with (FOX-234), else its first prompt, shortened. */
 	title: string;
 	/** A claude process is attached right now. */
@@ -483,6 +496,7 @@ export interface CommandBodies {
 	"session.close": SessionClose;
 	"session.inspect": SessionInspectRequest;
 	"session.archive": SessionArchive;
+	"session.mark": SessionMark;
 	"session.commands": SessionCommandsRequest;
 	"runner.autostart": AutoStartSet;
 	/**
@@ -685,6 +699,10 @@ const parsers: {
 					...(o.restore === true && { restore: true }),
 				}
 			: "session.archive needs a sessionId (UUID)",
+	"session.mark": (o) =>
+		isSessionId(o.sessionId) && typeof o.marked === "boolean"
+			? { sessionId: o.sessionId, marked: o.marked }
+			: "session.mark needs a sessionId (UUID) and marked (boolean)",
 	"session.close": (o) =>
 		isSessionId(o.sessionId)
 			? {

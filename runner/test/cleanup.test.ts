@@ -35,6 +35,15 @@ describe("expiredGroups (FOX-108)", () => {
 		assert.deepEqual(expiredGroups(s, 30, NOW), []);
 	});
 
+	test("a marked session stays with its workers (FOX-283)", () => {
+		const s: CleanupCandidate[] = [
+			{ ...archived("m", 40), marked: true },
+			archived("w", 40, "m"),
+			archived("old", 40),
+		];
+		assert.deepEqual(expiredGroups(s, 30, NOW), [["old"]]);
+	});
+
 	test("a manager takes every worker along, workers first; a worker never goes alone", () => {
 		const s: CleanupCandidate[] = [
 			archived("m", 40),

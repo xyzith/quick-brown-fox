@@ -37,6 +37,7 @@ import {
 	type SessionHistoryRequest,
 	type SessionInspectRequest,
 	type SessionInterrupt,
+	type SessionMark,
 	type SessionSend,
 	type SessionWithdraw,
 	type SessionWithdrawn,
@@ -983,6 +984,12 @@ export class Runner {
 			}
 			case "session.archive":
 				return this.closings.archive(body as SessionArchive);
+			case "session.mark": {
+				const { sessionId, marked } = body as SessionMark;
+				await this.sessions.setMarked(sessionId, marked);
+				await this.broadcast("session.state", { sessionId });
+				return { sessionId };
+			}
 			case "session.inspect":
 				return {
 					items: await this.sessions.inspect(

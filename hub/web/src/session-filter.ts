@@ -93,7 +93,7 @@ export interface Group {
 	workers: SessionInfo[];
 }
 
-export type SectionKey = "active" | "ended" | "archived";
+export type SectionKey = "marked" | "active" | "ended" | "archived";
 
 export interface Section {
 	key: SectionKey;
@@ -122,15 +122,34 @@ function passes(s: SessionInfo, f: SessionFilter): boolean {
 }
 
 /**
- * The list as it shows: what `f` lets through, in groups (a worker whose
- * manager is not shown is a group of its own), then in sections: 進行中
- * (a group with any member not ended, shown or not) and 已結束, or only 已封存 when that is
- * the filter. Empty sections are left out.
+ * The marked sessions (FOX-283), each with its workers but those archived on
+ * their own.
+ */
+function markedGroups(list: SessionInfo[]): Group[] {
+	return list
+		.filter((s) => s.marked)
+		.map((head) => ({
+			head,
+			workers: list
+				.filter((s) => s.parent === head.sessionId && !s.archivedAlone)
+				.sort(newestFirst),
+		}));
+}
+
+/**
+ * The list as it shows: first the marked groups, whatever `f` says, then of
+ * the rest what `f` lets through, in groups (a worker whose manager is not
+ * shown is a group of its own), then in sections: 進行中 (a group with any
+ * member not ended, shown or not) and 已結束, or only 已封存 when that is the
+ * filter. Empty sections are left out.
  */
 export function layoutSessions(
-	list: SessionInfo[],
+	all: SessionInfo[],
 	f: SessionFilter,
 ): Section[] {
+	const marked = markedGroups(all);
+	const onTop = new Set(marked.flatMap((g) => [g.head, ...g.workers]));
+	const list = all.filter((s) => !onTop.has(s));
 	const shown = list.filter((s) => passes(s, f));
 	const ids = new Set(shown.map((s) => s.sessionId));
 	const kids = new Map<string, SessionInfo[]>();
@@ -164,8 +183,10 @@ export function layoutSessions(
 			.map((x) => x.g),
 		count: gs.reduce((n, g) => n + 1 + g.workers.length, 0),
 	});
-	const all = archivedOnly(f)
-		? [section("archived", ended)]
-		: [section("active", live), section("ended", ended)];
-	return all.filter((s) => s.count > 0);
+	return [
+		section("marked", marked),
+		...(archivedOnly(f)
+			? [section("archived", ended)]
+			: [section("active", live), section("ended", ended)]),
+	].filter((s) => s.count > 0);
 }

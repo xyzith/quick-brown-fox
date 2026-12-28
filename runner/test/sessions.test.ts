@@ -1613,6 +1613,30 @@ describe("封存 marks and the list's repo / lastActivity (FOX-16)", () => {
 			"restored",
 		);
 	});
+
+	test("a mark changes nothing else about the session; a worker takes none (FOX-283)", async () => {
+		const id = await sm.create(tmp, "to mark");
+		await until(() => results(id) === 1);
+		await sm.close(id);
+		const listed = async () =>
+			(await sm.list()).find((s) => s.sessionId === id);
+		await sm.setArchived(id, (await listed())?.lastActivity);
+		const before = await listed();
+		assert.equal(before?.marked, undefined);
+		await sm.setMarked(id, true);
+		assert.deepEqual(await listed(), { ...before, marked: true });
+		await sm.setMarked(id, false);
+		assert.deepEqual(await listed(), before);
+
+		const worker = await sm.create(tmp, "a worker", { parent: id });
+		await until(() => results(worker) === 1);
+		await sm.close(worker);
+		await assert.rejects(sm.setMarked(worker, true), /mark its manager/);
+		await assert.rejects(
+			sm.setMarked("00000000-0000-4000-8000-000000000000", true),
+			/no such session/,
+		);
+	});
 });
 
 describe("childEnv (FOX-83)", () => {

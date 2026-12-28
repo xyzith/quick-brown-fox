@@ -226,7 +226,9 @@ export class SessionClosings {
 		/** Marks the group; every page's list hears of it. */
 		const mark = async (group: SessionInfo[], at: string | undefined) => {
 			await Promise.all(
-				group.map((s) => this.#r.sessions.setArchived(s.sessionId, at)),
+				group.map((s) =>
+					this.#r.sessions.setArchived(s.sessionId, at, s !== self),
+				),
 			);
 			for (const s of group)
 				void this.#r.broadcast("session.state", { sessionId: s.sessionId });

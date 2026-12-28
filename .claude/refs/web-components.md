@@ -219,7 +219,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/session-list.ts`
 - DOM：light
-- 用途：對話分頁的 session 列表：篩選、進行中／已結束區段、worker 摺疊、全部封存（FOX-16）。
+- 用途：對話分頁的 session 列表：篩選、不受篩選影響的 Marked 區段（FOX-283）、進行中／已結束區段、worker 摺疊、全部封存（FOX-16）。
 - 介面：property `store: Store`、`repos: readonly Repo[]`；method `update(sessions: SessionInfo[], selected: string | undefined, unread: (s) => Unread)`；event `fox-session-pick`（`string`，session id）、`fox-session-archive-all`（`string[]`；以 `request` 發出，聽的一方用 `answer` 交回請求的 promise，發的按鈕忙碌到它結束（FOX-84））。
 
 ### `fox-table`

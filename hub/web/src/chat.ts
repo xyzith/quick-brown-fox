@@ -82,6 +82,8 @@ interface ChatPane {
 	archive: FoxConfirm;
 	/** 取消封存, while it is archived. */
 	restore: HTMLButtonElement;
+	/** Mark / Unmark (FOX-283); none on a worker. */
+	mark: HTMLButtonElement;
 	/** Let a plain session draft tickets (FOX-145); gone once granted. */
 	allowTickets: HTMLButtonElement;
 	items: HTMLElement;
@@ -824,6 +826,15 @@ export class FoxChat extends HTMLElement {
 		const restore = el("button.archive.small", {}, "Unarchive");
 		restore.onclick = () =>
 			void busyUntil(restore, this.#archive([sessionId], true));
+		const mark = el(
+			"button.mark.small",
+			{
+				title:
+					"Marked chats stay on top of the list whatever the filters, and are never deleted by the cleanup",
+			},
+			"Mark",
+		);
+		mark.onclick = () => void busyUntil(mark, this.#toggleMark());
 		const allowTickets = el(
 			"button.allow-tickets.small",
 			{
@@ -870,6 +881,7 @@ export class FoxChat extends HTMLElement {
 				el(
 					"span.head-actions",
 					{},
+					mark,
 					allowTickets,
 					archive,
 					restore,
@@ -892,6 +904,7 @@ export class FoxChat extends HTMLElement {
 			closeAll,
 			archive,
 			restore,
+			mark,
 			allowTickets,
 			items,
 			outbox,
@@ -941,6 +954,8 @@ export class FoxChat extends HTMLElement {
 		c.archive.hidden = !archivable || !!s?.archived;
 		if (c.archive.hidden) c.archive.reset();
 		c.restore.hidden = !archivable || !s?.archived;
+		c.mark.hidden = !s || !!s.parent;
+		setText(c.mark, s?.marked ? "Unmark" : "Mark");
 		c.allowTickets.hidden = s?.ticketAccess !== "available";
 		// Only between turns: the grant restarts claude with the drafting rules.
 		c.allowTickets.disabled = !!(s?.busy || s?.waiting || s?.setup);
@@ -1348,6 +1363,23 @@ export class FoxChat extends HTMLElement {
 		// An open one stays open, off the list, with 取消封存 to undo it.
 		await this.refresh();
 		if (said.length) this.#toasts.error(said.join("\n"));
+	}
+
+	/** Mark the open session, or take its mark off (FOX-283). */
+	async #toggleMark() {
+		const s = this.#session();
+		if (!s) return;
+		let msg = "";
+		try {
+			await this.conn.request("session.mark", {
+				sessionId: s.sessionId,
+				marked: !s.marked,
+			});
+		} catch (e) {
+			msg = (e as Error).message;
+		}
+		await this.refresh();
+		if (msg) this.#toasts.error(msg);
 	}
 
 	/** Step 1 of 全部關閉: show what closing would affect. */

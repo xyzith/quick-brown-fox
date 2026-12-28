@@ -40,6 +40,7 @@ import {
 import { roleMark } from "./view.ts";
 
 const SECTION_TITLES: Record<SectionKey, string> = {
+	marked: "Marked",
 	active: "Active",
 	ended: "Ended",
 	archived: "Archived",
@@ -95,7 +96,8 @@ interface SectionNode {
 
 /**
  * <fox-session-list>: the 對話 tab's session list (FOX-16). The filters
- * (repo, 類型 selects and the 狀態 multi-select; kept in localStorage), the 進行中 / 已結束 sections
+ * (repo, 類型 selects and the 狀態 multi-select; kept in localStorage), the Marked section
+ * no filter touches (FOX-283), the 進行中 / 已結束 sections
  * (or 已封存), each group's ended workers folded into one line, and
  * 全部封存… with its second step. <fox-chat> calls `update`; a row click
  * fires `fox-session-pick`, a confirmed 全部封存 `fox-session-archive-all`
