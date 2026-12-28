@@ -9,7 +9,8 @@
 // ignore for the content checks; a scratch note is not flagged for where it
 // is until it is tracked):
 //  - only AGENTS.md, README.md and README.zh-TW.md (root), .claude/rules/**, .claude/skills/<name>/** and
-//    .claude/refs/** may hold a tracked one;
+//    .claude/refs/** may hold a tracked one, and art/ its style and character
+//    settings (FOX-289);
 //  - every rule has a non-empty `paths:` in its frontmatter, and each of
 //    its entries without a `*` is a file in the repo (FOX-127; globs are not
 //    checked);
@@ -59,6 +60,8 @@ function docKind(file) {
 	if (/^\.claude\/refs\/.+\.[mM][dD]$/.test(file)) return "ref";
 	// FOX-116: the runner's prompt templates, which it fills in for sessions.
 	if (/^runner\/prompts\/.+\.[mM][dD]$/.test(file)) return "prompt";
+	// FOX-289: the art settings, read by whoever draws.
+	if (/^art\/(?:style|characters\/[^/]+\/setting)\.md$/.test(file)) return "art";
 	return undefined;
 }
 
