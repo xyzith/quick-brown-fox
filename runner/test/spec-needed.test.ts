@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { SessionManager } from "../src/sessions.ts";
+
+let tmp = "";
+after(() => rm(tmp, { recursive: true, force: true }));
+
+test("specNeeded: the spec goes again only once it changed or the session was compacted since it had it (FOX-291)", async () => {
+	tmp = await mkdtemp(join(tmpdir(), "fox-spec-needed-"));
+	const id = "00000000-0000-4000-8000-000000000001";
+	const dir = join(tmp, "sessions", id);
+	const out = join(dir, "out.jsonl");
+	const meta = { id, cwd: tmp, createdAt: new Date(0).toISOString() };
+	const write = (more: object) =>
+		writeFile(join(dir, "meta.json"), JSON.stringify({ ...meta, ...more }));
+	const line = (e: unknown) => appendFile(out, `${JSON.stringify(e)}\n`);
+	await mkdir(dir, { recursive: true });
+	await line({ type: "system", subtype: "init" });
+	const sm = new SessionManager(tmp, () => ({ bin: "false" }), {
+		event: () => {},
+		exit: () => {},
+	});
+	const why = async (hash: string) => (await sm.specNeeded(id, hash))?.why;
+
+	// A session from before the spec it had was kept.
+	await write({});
+	assert.equal(await why("a"), "lost");
+
+	await write({ spec: { hash: "a", at: 0 } });
+	assert.equal(await why("a"), undefined);
+	assert.equal(await why("b"), "changed");
+
+	// The words inside a tool result are no compaction.
+	await line({ type: "user", message: { content: "compact_boundary" } });
+	assert.equal(await why("a"), undefined);
+
+	await line({ type: "system", subtype: "compact_boundary" });
+	const need = await sm.specNeeded(id, "a");
+	assert.equal(need?.why, "lost");
+	await sm.specSent(id, { hash: "a", at: need?.at ?? 0 });
+	assert.equal(await why("a"), undefined);
+	await line({ type: "system", subtype: "compact_boundary" });
+	assert.equal(await why("a"), "lost");
+});

@@ -64,7 +64,7 @@ import {
 import { shellQuote } from "./shell.ts";
 import { ensurePrivateDir, writePrivate } from "./store.ts";
 import { writeTicketPlugin } from "./ticket-prompt.ts";
-import { referenceFile } from "./ticket-run.ts";
+import { referenceFile, type SpecAgain } from "./ticket-run.ts";
 import {
 	addWorktree,
 	discardWorktree,
@@ -104,6 +104,12 @@ export interface SessionLimits {
 	log?: (msg: string) => void;
 	/** How long interrupt / withdraw wait for claude's control_response. */
 	controlTimeoutMs?: number;
+}
+
+/** See Meta.spec. */
+export interface SpecSent {
+	hash: string;
+	at: number;
 }
 
 interface Meta {
@@ -180,6 +186,11 @@ interface Meta {
 	 * rate limit.
 	 */
 	authorization?: string;
+	/**
+	 * The whole spec the ticket session was last sent (FOX-291): its hash, and
+	 * out.jsonl's size before it. Absent = from before that was kept.
+	 */
+	spec?: SpecSent;
 	/** SHA-256 of the token the live claude was given (managers, ticket sessions). */
 	tokenHash?: string;
 	/** The worktree setup script was started and claude not yet. */
@@ -472,6 +483,8 @@ export class SessionManager {
 			repo?: string;
 			/** See Meta.authorization (ticket sessions only). */
 			authorization?: string;
+			/** The hash of the ticket's spec in `prompt` (see Meta.spec). */
+			spec?: string;
 			/** See Meta.agent (a worker takes its parent's). */
 			agent?: string;
 			/** Images of the first message, after `prompt` (FOX-95; checked by the caller). */
@@ -575,6 +588,7 @@ export class SessionManager {
 			...(opts.ticket &&
 				!opts.parent &&
 				opts.authorization && { authorization: opts.authorization }),
+			...(opts.spec && { spec: { hash: opts.spec, at: 0 } }),
 		};
 		if (meta.kind === "art") await this.saveReferences(id, opts.images ?? []);
 		if (worktree && (await hasSetup(worktree))) {
@@ -1793,6 +1807,30 @@ export class SessionManager {
 		});
 	}
 
+	/**
+	 * Whether the ticket session has to be sent the whole spec (hash `hash`)
+	 * again (FOX-291), and why: it changed since the session last had it, or
+	 * the session may not know it any more (compacted since, or it is not known
+	 * what it had). `at` is what to tell `specSent` once it was sent.
+	 */
+	async specNeeded(
+		id: string,
+		hash: string,
+	): Promise<{ why: SpecAgain; at: number } | undefined> {
+		const had = (await this.#meta(id))?.spec;
+		const out = join(this.#dir, id, "out.jsonl");
+		const at = (await stat(out)).size;
+		if (had && had.hash !== hash) return { why: "changed", at };
+		if (!had || (await this.#hasLine(id, COMPACTED, isCompaction, had.at)))
+			return { why: "lost", at };
+		return undefined;
+	}
+
+	/** The whole spec was sent to the session. */
+	async specSent(id: string, spec: SpecSent) {
+		await this.#patchMeta(id, { spec });
+	}
+
 	/** Worktree of a session (branch, repo, path), if it has one on disk. */
 	async worktreeOf(id: string): Promise<Worktree | undefined> {
 		if (!isSessionId(id)) return undefined;
@@ -1940,18 +1978,28 @@ export class SessionManager {
 	 * string inside a tool result.
 	 */
 	async refused(id: string): Promise<boolean> {
-		if (!isSessionId(id)) return false;
+		return (
+			isSessionId(id) && (await this.#hasLine(id, REFUSED_SUBTYPE, isRefusal))
+		);
+	}
+
+	/** Whether a line of the session's output from byte `start` on, holding `text`, `is` one when parsed. */
+	async #hasLine(
+		id: string,
+		text: string,
+		is: (line: unknown) => boolean,
+		start = 0,
+	): Promise<boolean> {
 		const rl = createInterface({
-			input: createReadStream(join(this.#dir, id, "out.jsonl")).on(
-				"error",
-				() => {},
-			),
+			input: createReadStream(join(this.#dir, id, "out.jsonl"), {
+				start,
+			}).on("error", () => {}),
 			crlfDelay: Number.POSITIVE_INFINITY,
 		});
 		for await (const line of rl) {
-			if (!line.includes(REFUSED_SUBTYPE)) continue;
+			if (!line.includes(text)) continue;
 			try {
-				if (isRefusal(JSON.parse(line))) {
+				if (is(JSON.parse(line))) {
 					rl.close();
 					return true;
 				}
@@ -2220,6 +2268,14 @@ const REFUSED_SUBTYPE = "model_refusal_no_fallback";
 export function isRefusal(e: unknown): boolean {
 	const x = e as { type?: unknown; subtype?: unknown } | null;
 	return x?.type === "system" && x.subtype === REFUSED_SUBTYPE;
+}
+
+const COMPACTED = "compact_boundary";
+
+/** A stdout line saying claude compacted the conversation (by itself or with /compact). */
+function isCompaction(e: unknown): boolean {
+	const x = e as { type?: unknown; subtype?: unknown } | null;
+	return x?.type === "system" && x.subtype === COMPACTED;
 }
 
 export function addCost(c: { total: number; last: number }, v: unknown) {

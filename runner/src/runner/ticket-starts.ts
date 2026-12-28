@@ -10,6 +10,7 @@ import {
 	kindOf,
 	repoOfLegacyPath,
 	type StartGrant,
+	specHash,
 	type Ticket,
 	type TicketEvent,
 	ticketRef,
@@ -20,8 +21,10 @@ import type { Runner } from "../runner.ts";
 import { commitOf, missingBase, syncBase } from "../sync.ts";
 import { notHere, takeoverStart } from "../takeover.ts";
 import {
+	comeBackBrief,
 	conflictComeBack,
 	hasOwnerNote,
+	newAnswers,
 	runnerReturned,
 	ticketBrief,
 } from "../ticket-run.ts";
@@ -275,18 +278,8 @@ export class TicketStarts {
 			const conflictBase =
 				held?.base ??
 				(again && (await this.#conflictFix(again, t, events, auth, o.prompt)));
-			const first = ticketBrief(t, auth, o.prompt ?? "", events, {
-				again: Boolean(again),
-				// Said only when it is the small fix the runner's return was for.
-				conflictReturn:
-					Boolean(conflictBase) && (Boolean(held) || runnerReturned(events)),
-				conflict: conflictBase,
-				dependencies: deps.filter((d) => dependsOf(t).includes(d.id)),
-				refs,
-				...(takeover && { takeover: { ...takeover, start } }),
-				...(refused && { refused }),
-				answers,
-			});
+			// Without the answers' pictures: an answer does not change the spec.
+			const spec = await specHash({ ...t, answerImages: undefined });
 			// Every image of the ticket: its own, then the owner's answers' (FOX-218).
 			const pictures = [
 				...(t.images ?? []),
@@ -304,15 +297,35 @@ export class TicketStarts {
 					);
 					if (kindOf(t) === "art")
 						await this.#r.sessions.saveReferences(again, pictures);
-					// It has the earlier ones; a new blocker's answer is new to it.
+					const need = await this.#r.sessions.specNeeded(again, spec);
+					const brief = comeBackBrief(t, auth, o.prompt ?? "", events, {
+						spec: need?.why,
+						// Said only when it is the small fix the runner's return was for.
+						conflictReturn:
+							Boolean(conflictBase) &&
+							(Boolean(held) || runnerReturned(events)),
+						conflict: conflictBase,
+						answers,
+					});
 					await this.#r.sessions.send(
 						again,
-						first,
+						brief,
 						undefined,
-						answers?.find((a) => a.at === t.blocker?.at)?.images,
+						// It has the earlier ones.
+						newAnswers(events, answers ?? []).flatMap((a) => a.images),
 					);
+					// Only once sent: a start that failed sends it again.
+					if (need)
+						await this.#r.sessions.specSent(again, { hash: spec, at: need.at });
 					sessionId = again;
-				} else
+				} else {
+					const first = ticketBrief(t, auth, o.prompt ?? "", events, {
+						dependencies: deps.filter((d) => dependsOf(t).includes(d.id)),
+						refs,
+						...(takeover && { takeover: { ...takeover, start } }),
+						...(refused && { refused }),
+						answers,
+					});
 					sessionId = await this.#r.sessions.create(cwd, first, {
 						title: `${ticketRef(id)}: ${t.title}`,
 						worktree: start ? { start } : {},
@@ -321,10 +334,12 @@ export class TicketStarts {
 						kind: kindOf(t),
 						repo: t.repo,
 						authorization: auth.id,
+						spec,
 						agent: agent.id,
 						// FOX-97: the signed images, in a new session's first message.
 						...(pictures.length && { images: pictures }),
 					});
+				}
 			} catch (e) {
 				await this.refuse(id, `Start failed: ${(e as Error).message}`);
 				throw e;
