@@ -19,24 +19,23 @@ import {
 	BACK_FOLLOWUP,
 	BACK_PROGRESS,
 	BACK_STORY,
-	type BackTicket,
 	backBlock,
 	backCli,
 	backHandIn,
+	backMessage,
 	backRecord,
 	backTicket,
+	hasAll,
 	hasNone,
 	hasNoSpec,
-	hasSpec,
+	novaWorld,
 } from "./fixtures/come-back.ts";
 import {
-	finishDevice,
 	finishMoveMain,
 	finishRunner,
 	finishSetup,
 	finishTeardown,
 	finishTicket,
-	finishWorld,
 } from "./fixtures/finish-world.ts";
 import {
 	answerReady,
@@ -55,19 +54,6 @@ afterEach(async () => {
 	await finishTeardown();
 });
 
-async function novaWorld(o: Parameters<typeof finishWorld>[0] = {}) {
-	const w = await finishWorld(o);
-	await finishRunner(w, "nova");
-	return { w, d: await finishDevice(w) };
-}
-
-/** What its same session is told on the first come-back. */
-async function backMessage(t: BackTicket) {
-	const { text } = await answerReceived(t.w, "nova", t.sid, 2);
-	assert.equal(await runningOn(t.w, t.id, "nova"), t.sid, "the same session");
-	return text;
-}
-
 test("Accept failed and the owner sends it back with a note: the message has the note, the reason the runner recorded and the steps before the next hand-in, not the spec [FOX-291 AC6]", async () => {
 	ctl = await AcceptCtl.make();
 	const { w, d } = await novaWorld({
@@ -81,9 +67,8 @@ test("Accept failed and the owner sends it back with a note: the message has the
 	await d.accept(finishTicket(w, t.id));
 	await waitFor(() => acceptFailures(w, t.id)[0], "the Accept failed");
 	await answerReady(w, d.key, t.id, "ANSWER-MARK make both fit");
-	const text = await backMessage(t);
-	for (const part of ["ANSWER-MARK make both fit", ...CHECK_SAYS])
-		assert.ok(text.includes(part), `has "${part}": ${text}`);
+	const text = await backMessage(t, 2);
+	hasAll(text, ["ANSWER-MARK make both fit", ...CHECK_SAYS]);
 	assert.match(text, /before handing in again/i);
 	assert.match(text, /review loop/i);
 	hasNoSpec(text);
@@ -106,10 +91,9 @@ test("a decision overruled with a note: the message has its number, what it was 
 			notes: { D1: note },
 		}),
 	);
-	const text = await backMessage(t);
+	const text = await backMessage(t, 2);
 	assert.match(text, /\bD1\b/);
-	for (const part of [what, note])
-		assert.ok(text.includes(part), `has "${part}": ${text}`);
+	hasAll(text, [what, note]);
 	hasNoSpec(text);
 });
 
@@ -119,7 +103,7 @@ test("Accept hits a merge conflict and the runner sends it back: the message has
 	await backHandIn(t, "f.txt", "ticket side\n");
 	await finishMoveMain(w, "f.txt", "main side\n");
 	await d.accept(finishTicket(w, t.id));
-	const text = await backMessage(t);
+	const text = await backMessage(t, 2);
 	assert.match(text, /conflict fix only/i);
 	assert.match(text, /git merge main/);
 	assert.match(text, /ticket status review/);
@@ -139,12 +123,12 @@ test("reassigned to another runner: the new session's first message has the whol
 	const sid = await runningOn(w, t.id, "rho");
 	assert.notEqual(sid, t.sid);
 	const { text } = await answerReceived(w, "rho", sid, 1);
-	hasSpec(text, BACK_STORY, BACK_CRITERIA);
-	for (const part of [
+	hasAll(text, [
+		BACK_STORY,
+		...BACK_CRITERIA,
 		"NEED-MARK which note?",
 		BACK_PROGRESS,
 		BACK_FOLLOWUP,
 		"ANSWER-MARK use oil",
-	])
-		assert.ok(text.includes(part), `has "${part}": ${text}`);
+	]);
 });

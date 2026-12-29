@@ -107,7 +107,7 @@ export interface SessionLimits {
 }
 
 /** See Meta.spec. */
-export interface SpecSent {
+interface SpecSent {
 	hash: string;
 	at: number;
 }
@@ -1821,7 +1821,7 @@ export class SessionManager {
 		const out = join(this.#dir, id, "out.jsonl");
 		const at = (await stat(out)).size;
 		if (had && had.hash !== hash) return { why: "changed", at };
-		if (!had || (await this.#hasLine(id, COMPACTED, isCompaction, had.at)))
+		if (!had || (await this.#hasSystemLine(id, COMPACTED, had.at)))
 			return { why: "lost", at };
 		return undefined;
 	}
@@ -1978,16 +1978,13 @@ export class SessionManager {
 	 * string inside a tool result.
 	 */
 	async refused(id: string): Promise<boolean> {
-		return (
-			isSessionId(id) && (await this.#hasLine(id, REFUSED_SUBTYPE, isRefusal))
-		);
+		return isSessionId(id) && (await this.#hasSystemLine(id, REFUSED_SUBTYPE));
 	}
 
-	/** Whether a line of the session's output from byte `start` on, holding `text`, `is` one when parsed. */
-	async #hasLine(
+	/** Whether the session's output has a `system` line of `subtype` from byte `start` on. */
+	async #hasSystemLine(
 		id: string,
-		text: string,
-		is: (line: unknown) => boolean,
+		subtype: string,
 		start = 0,
 	): Promise<boolean> {
 		const rl = createInterface({
@@ -1997,9 +1994,9 @@ export class SessionManager {
 			crlfDelay: Number.POSITIVE_INFINITY,
 		});
 		for await (const line of rl) {
-			if (!line.includes(text)) continue;
+			if (!line.includes(subtype)) continue;
 			try {
-				if (is(JSON.parse(line))) {
+				if (isSystem(JSON.parse(line), subtype)) {
 					rl.close();
 					return true;
 				}
@@ -2266,16 +2263,15 @@ const REFUSED_SUBTYPE = "model_refusal_no_fallback";
  * is refused too (seen 2026-12-11; `.claude/refs/claude-cli.md`).
  */
 export function isRefusal(e: unknown): boolean {
-	const x = e as { type?: unknown; subtype?: unknown } | null;
-	return x?.type === "system" && x.subtype === REFUSED_SUBTYPE;
+	return isSystem(e, REFUSED_SUBTYPE);
 }
 
+/** The stdout line saying claude compacted the conversation (by itself or with /compact). */
 const COMPACTED = "compact_boundary";
 
-/** A stdout line saying claude compacted the conversation (by itself or with /compact). */
-function isCompaction(e: unknown): boolean {
+function isSystem(e: unknown, subtype: string): boolean {
 	const x = e as { type?: unknown; subtype?: unknown } | null;
-	return x?.type === "system" && x.subtype === COMPACTED;
+	return x?.type === "system" && x.subtype === subtype;
 }
 
 export function addCost(c: { total: number; last: number }, v: unknown) {

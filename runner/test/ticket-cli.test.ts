@@ -668,7 +668,6 @@ describe("runTests", () => {
 				review: "overruled" as const,
 			})),
 		} as Partial<Ticket>);
-		const at = (n: number, e: TicketEvent) => ({ ...e, at: String(n) });
 		const events = [
 			ev("user", "review", "D1 overruled: old way"),
 			ev("s", "status", "ready → running"),
@@ -680,7 +679,7 @@ describe("runTests", () => {
 			ev("runner", "blocker", "Start authorization: REFUSED"),
 			ev("runner", "status", "ready → blocked"),
 			ev("user", "status", "blocked → ready"),
-		].map((e, i) => at(i + 1, e));
+		].map((e, i) => ({ ...e, at: String(i + 1) }));
 		const image = { mediaType: "image/webp" as const, data: "" };
 		const answers = [
 			{ at: "1", where: "Before", images: [image] },

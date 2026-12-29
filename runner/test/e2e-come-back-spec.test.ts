@@ -5,30 +5,27 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, before, test } from "node:test";
-import { answerReceived } from "./fixtures/art-answer.ts";
 import {
 	BACK_CRITERIA,
 	BACK_STORY,
 	BACK_TITLE,
 	type BackTicket,
 	backBlock,
+	backMessage,
 	backTicket,
+	hasAll,
 	hasNone,
 	hasNoSpec,
-	hasSpec,
+	novaWorld,
 } from "./fixtures/come-back.ts";
 import {
-	finishDevice,
-	finishRunner,
 	finishSetup,
 	finishTeardown,
 	finishTicket,
-	finishWorld,
 } from "./fixtures/finish-world.ts";
 import {
 	answerReady,
 	autoStart,
-	runningOn,
 	sessionIdle,
 	sessionOut,
 } from "./fixtures/reassign.ts";
@@ -37,16 +34,9 @@ import { emitText, jsonLines } from "./fixtures/turns.ts";
 before(() => finishSetup("fox-e2e-come-back-spec-"));
 afterEach(finishTeardown);
 
-async function novaWorld() {
-	const w = await finishWorld();
-	await finishRunner(w, "nova");
-	return { w, d: await finishDevice(w) };
-}
-
 /** Message `n` of the ticket's one session, whose turn is then over. */
 async function message(t: BackTicket, n: number) {
-	const { text } = await answerReceived(t.w, "nova", t.sid, n);
-	assert.equal(await runningOn(t.w, t.id, "nova"), t.sid, "the same session");
+	const text = await backMessage(t, n);
 	await sessionIdle(t.w, "nova", t.sid);
 	return text;
 }
@@ -94,7 +84,7 @@ test("back to draft, story and a criterion changed, approved again: the same ses
 	await autoStart(w, d, "nova", true);
 	const text = await message(t, 2);
 	assert.equal(finishTicket(w, t.id).story, story);
-	hasSpec(text, story, criteria);
+	hasAll(text, [story, ...criteria]);
 	hasNone(text, [BACK_STORY, BACK_CRITERIA[1]]);
 });
 
@@ -117,7 +107,7 @@ test("the conversation was compacted by itself after the spec: the next message 
 	const before = await compactions();
 	assert.ok(before > 0, "compacted");
 	const two = await answered(t, 2, "ANSWER-MARK use oil");
-	hasSpec(two, BACK_STORY, BACK_CRITERIA);
+	hasAll(two, [BACK_STORY, ...BACK_CRITERIA]);
 	const three = await answered(t, 3, "ANSWER-MARK use wax");
 	assert.equal(await compactions(), before, "no further compaction");
 	hasNoSpec(three);

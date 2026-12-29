@@ -8,7 +8,14 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SigningKey, TicketKind } from "@fox/shared";
-import { type FinishWorld, finishTicket } from "./finish-world.ts";
+import { answerReceived } from "./art-answer.ts";
+import {
+	type FinishWorld,
+	finishDevice,
+	finishRunner,
+	finishTicket,
+	finishWorld,
+} from "./finish-world.ts";
 import {
 	answerReady,
 	handInFrom,
@@ -35,6 +42,13 @@ export interface BackTicket {
 	id: number;
 	sid: string;
 	env: Record<string, string>;
+}
+
+/** A world with only NOVA running, and a paired device. */
+export async function novaWorld(o: Parameters<typeof finishWorld>[0] = {}) {
+	const w = await finishWorld(o);
+	await finishRunner(w, "nova");
+	return { w, d: await finishDevice(w) };
 }
 
 /** A ticket with the marker spec, running on NOVA; its first turn is over. */
@@ -98,9 +112,16 @@ export async function backHandIn(t: BackTicket, file: string, text: string) {
 	assert.equal(finishTicket(t.w, t.id).status, "review");
 }
 
-/** The message holds the whole spec. */
-export function hasSpec(text: string, story: string, criteria: string[]) {
-	for (const part of [story, ...criteria])
+/** Message `n` that the ticket's one session got. */
+export async function backMessage(t: BackTicket, n: number) {
+	const { text } = await answerReceived(t.w, "nova", t.sid, n);
+	assert.equal(await runningOn(t.w, t.id, "nova"), t.sid, "the same session");
+	return text;
+}
+
+/** The message holds every one of `parts`. */
+export function hasAll(text: string, parts: string[]) {
+	for (const part of parts)
 		assert.ok(text.includes(part), `has "${part}": ${text}`);
 }
 

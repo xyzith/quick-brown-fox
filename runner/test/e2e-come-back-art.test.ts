@@ -41,8 +41,8 @@ import {
 	type BackTicket,
 	backRecord,
 	backTicket,
+	hasAll,
 	hasNone,
-	hasSpec,
 } from "./fixtures/come-back.ts";
 import {
 	finishSetup,
@@ -94,15 +94,14 @@ async function referenceOf(
 test("an answered art ticket: its session gets the ticket's number, the blocker's name and the answer as written, not the story, the criteria, the blocker's text, its followups or its own progress [FOX-291 AC1]", async () => {
 	const { t, back, page } = await candidates();
 	const first = await answerReceived(back.w, "nova", t.sid, 1);
-	hasSpec(first.text, BACK_STORY, BACK_CRITERIA);
+	hasAll(first.text, [BACK_STORY, ...BACK_CRITERIA]);
 	const need = finishTicket(back.w, t.id).blocker?.need;
 	assert.ok(need);
 	const answer = "燈罩再高一點\n底座要胡桃木色";
 	await answerWrite(page, answer);
 	await answerPress(page, ANSWER.redraw);
 	const { text } = await answerSent(t);
-	for (const part of [ticketRef(t.id), BACK_TITLE, ROUND, answer])
-		assert.ok(text.includes(part), `has "${part}": ${text}`);
+	hasAll(text, [ticketRef(t.id), BACK_TITLE, ROUND, answer]);
 	hasNone(text, [
 		BACK_STORY,
 		...BACK_CRITERIA,
