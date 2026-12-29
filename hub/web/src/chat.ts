@@ -38,6 +38,7 @@ import type { FoxConfirm } from "./confirm.ts";
 import type { BrowserConn } from "./conn.ts";
 import { answer, busyUntil, el, setText, showText } from "./dom.ts";
 import { newSessionPane } from "./new-session.ts";
+import { oneAtATime } from "./one-at-a-time.ts";
 import { lastRepo, refreshRepoSelect, type Store } from "./repos.ts";
 import { navigate, routeHash } from "./router.ts";
 import { fillAgentSelect, fillRunnerSelect } from "./runner-select.ts";
@@ -168,9 +169,6 @@ export class FoxChat extends HTMLElement {
 	/** FOX-184: the hub's planning marks, by session id. */
 	#planning: Record<string, PlanningState> = {};
 	#planningApi = api("/admin/api/planning");
-	/** Planning loads asked for, and the newest one whose answer is shown. */
-	#planningAsked = 0;
-	#planningShown = 0;
 	/** performance.now() when #sessions arrived (for the status line's seconds). */
 	#listAt = 0;
 	/** performance.now() when the open session's runner was last out of reach. */
@@ -378,18 +376,16 @@ export class FoxChat extends HTMLElement {
 
 	/** The hub's {t:"tickets"} hint (FOX-184): a draft may have changed. */
 	ticketsChanged() {
-		void this.#loadPlanning();
+		void this.#reloadPlanning();
 	}
 
+	readonly #reloadPlanning = oneAtATime(() => this.#loadPlanning());
+
 	async #loadPlanning() {
-		const n = ++this.#planningAsked;
 		try {
 			const r = await this.#planningApi<{
 				planning: Record<string, PlanningState>;
 			}>("GET");
-			// An older answer that came in late does not undo a newer one.
-			if (n < this.#planningShown) return;
-			this.#planningShown = n;
 			this.#planning = r.planning;
 		} catch (e) {
 			this.#toasts.failure((e as Error).message);
@@ -400,7 +396,7 @@ export class FoxChat extends HTMLElement {
 	}
 
 	async #loadList() {
-		void this.#loadPlanning();
+		void this.#reloadPlanning();
 		const asked = Date.now();
 		try {
 			const r = await this.#fetchList();

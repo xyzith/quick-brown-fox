@@ -2,6 +2,7 @@ import type { DeviceConn, Ticket } from "../../../shared/src/index.ts";
 import { api } from "./api.ts";
 import { el, pageVersion } from "./dom.ts";
 import { type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
+import { oneAtATime } from "./one-at-a-time.ts";
 import { foxTheme } from "./theme.ts";
 
 /**
@@ -33,7 +34,6 @@ class FoxMascot extends HTMLElement {
 	#api = api("/admin/api/tickets");
 	/** Undefined in the Plain theme: what starts meanwhile is no news later. */
 	#watch?: TicketWatch;
-	#loads = 0;
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
@@ -53,11 +53,11 @@ class FoxMascot extends HTMLElement {
 
 	/** Follow the hub's ticket hints, and the chats that wait for an answer. */
 	watch(conn: DeviceConn, chat: HTMLElement) {
-		conn.onTicket(() => void this.#load());
+		conn.onTicket(() => void this.#reload());
 		let online = conn.anyOnline;
 		conn.onStatus(() => {
 			// Hints were missed while the page was cut off.
-			if (conn.anyOnline && !online) void this.#load();
+			if (conn.anyOnline && !online) void this.#reload();
 			online = conn.anyOnline;
 		});
 		chat.addEventListener("fox-waiting", (e) => {
@@ -69,16 +69,17 @@ class FoxMascot extends HTMLElement {
 	#themeChanged() {
 		this.#watch = foxTheme() ? new TicketWatch() : undefined;
 		if (!this.#watch) this.replaceChildren();
-		void this.#load();
+		void this.#reload();
 		this.#render();
 	}
+
+	readonly #reload = oneAtATime(() => this.#load());
 
 	async #load() {
 		const watch = this.#watch;
 		if (!watch) return;
-		const n = ++this.#loads;
 		const { tickets } = await this.#api<{ tickets: Ticket[] }>("GET");
-		if (n !== this.#loads || watch !== this.#watch) return;
+		if (watch !== this.#watch) return;
 		if (watch.update(tickets, performance.now()) && !this.#still.matches)
 			void this.#run();
 		this.#render();
@@ -87,7 +88,8 @@ class FoxMascot extends HTMLElement {
 	/** Across the page once, on top of a run still going. */
 	async #run() {
 		await picture("run"); // the animation starts with its picture there
-		if (!foxTheme()) return;
+		// A hidden page ends no animation: the run would stay (FOX-296).
+		if (!foxTheme() || document.hidden) return;
 		const run = el("div.mascot-run");
 		this.append(run);
 		// She moves on only when the frame changes, both in one animation: a foot

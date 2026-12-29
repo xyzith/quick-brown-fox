@@ -27,6 +27,7 @@ import "./field.ts";
 import { copyCodeOnClick } from "./code-copy.ts";
 import { formText } from "./form.ts";
 import { renderMarkdown } from "./markdown.ts";
+import { oneAtATime } from "./one-at-a-time.ts";
 import {
 	createRepo,
 	LS,
@@ -120,7 +121,9 @@ export class FoxConcepts extends HTMLElement {
 	readonly #drafts = new Map<number, ConceptDraft>();
 	/** The text the body shows now. */
 	#drawn?: string;
-	#loads = 0;
+	/** Loads begun, and the oldest one whose answer may still be shown. */
+	#asked = 0;
+	#oldest = 0;
 	readonly #toasts = new ToastFeed(this);
 	readonly #rows = new Map<number, HTMLAnchorElement>();
 
@@ -221,11 +224,11 @@ export class FoxConcepts extends HTMLElement {
 		this.#conn = c;
 		c.onConcepts(() => {
 			// Not shown: show() loads when it is.
-			if (this.isConnected) void this.load();
+			if (this.isConnected) void this.#reload();
 		});
 		// One of its tickets may be new, or have moved on.
 		c.onTicket(() => {
-			if (this.isConnected && this.#open !== undefined) void this.load();
+			if (this.isConnected && this.#open !== undefined) void this.#reload();
 		});
 	}
 
@@ -550,13 +553,23 @@ export class FoxConcepts extends HTMLElement {
 		void this.load();
 	}
 
-	async load() {
-		const n = ++this.#loads;
+	/** At once: an answer still out may be of another concept, or from before a change. */
+	load() {
+		this.#oldest = this.#asked + 1;
+		return this.#load();
+	}
+
+	/** For the hub's hints, which may come faster than it answers. */
+	readonly #reload = oneAtATime(() => this.#load());
+
+	async #load() {
+		const n = ++this.#asked;
 		const id = this.#open;
 		try {
 			if (id === undefined) {
 				const r = await this.#api<{ concepts: ConceptSummary[] }>("GET");
-				if (n !== this.#loads) return;
+				if (n < this.#oldest) return;
+				this.#oldest = n;
 				this.#list = r.concepts;
 				this.#empty.hidden = this.#list.length > 0;
 			} else {
@@ -570,14 +583,15 @@ export class FoxConcepts extends HTMLElement {
 							)
 						: undefined,
 				]);
-				if (n !== this.#loads) return;
+				if (n < this.#oldest) return;
+				this.#oldest = n;
 				this.#concept = concept;
 				this.#linked = tickets;
 				if (older) this.#older = older.versions;
 			}
 			this.#toasts.failure("");
 		} catch (e) {
-			if (n !== this.#loads) return;
+			if (n < this.#oldest) return;
 			if (id !== undefined && (e as { status?: number }).status === 404) {
 				// Deleted: an open edit form stays, for what was typed in it.
 				this.#concept = undefined;
@@ -702,7 +716,7 @@ export class FoxConcepts extends HTMLElement {
 				throw e;
 			});
 			if (this.#held !== id) return;
-			this.#loads++; // a load still out may carry what was before
+			this.#oldest = this.#asked + 1; // a load still out may carry what was before
 			this.#concept = concept;
 			this.#render();
 		});

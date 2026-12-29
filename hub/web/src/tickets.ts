@@ -17,6 +17,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
 import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
+import { oneAtATime } from "./one-at-a-time.ts";
 import { rememberRepo, repoCwd, type Store } from "./repos.ts";
 import { navigate, routeHash } from "./router.ts";
 import { startPlanner } from "./start-planner.ts";
@@ -89,8 +90,9 @@ export class FoxTickets extends HTMLElement {
 	#busy?: Promise<void>;
 	/** The follow-ups whose planner is starting, by ticket and follow-up. */
 	readonly #drafts = new BusyKeys();
-	/** Only the newest load's answer is shown. */
-	#loads = 0;
+	/** Loads begun, and the oldest one whose answer may still be shown. */
+	#asked = 0;
+	#oldest = 0;
 	/** The hub runs newer web code than this page (a deploy since it loaded). */
 	#stale = false;
 	readonly #layout = el("div.layout.tickets");
@@ -163,8 +165,17 @@ export class FoxTickets extends HTMLElement {
 		if (here || id === undefined) void this.load();
 	}
 
-	async load() {
-		const n = ++this.#loads;
+	/** What the owner does loads at once; an answer still out may be from before it. */
+	load() {
+		this.#oldest = this.#asked + 1;
+		return this.#load();
+	}
+
+	/** For the hub's hints, which may come faster than it answers. */
+	readonly #reload = oneAtATime(() => this.#load());
+
+	async #load() {
+		const n = ++this.#asked;
 		const m = this.#mode;
 		try {
 			const list = (await this.#api<{ tickets: Ticket[] }>("GET", "")).tickets;
@@ -179,7 +190,8 @@ export class FoxTickets extends HTMLElement {
 							},
 						)
 					: undefined;
-			if (n !== this.#loads) return;
+			if (n < this.#oldest) return;
+			this.#oldest = n;
 			this.#list = list;
 			if (this.#mode === m) {
 				this.#missing = missing;
@@ -187,7 +199,7 @@ export class FoxTickets extends HTMLElement {
 			}
 			this.#toasts.error("");
 		} catch (e) {
-			if (n !== this.#loads) return;
+			if (n < this.#oldest) return;
 			this.#toasts.error((e as Error).message);
 		}
 		this.#render();
@@ -195,7 +207,7 @@ export class FoxTickets extends HTMLElement {
 
 	/** The hub says ticket `id` changed. */
 	changed(_id: number) {
-		void this.load();
+		void this.#reload();
 	}
 
 	/** The runners' status (online, auto-start, quota, limits) changed. */

@@ -311,3 +311,9 @@
 - 檔案：`hub/web/src/start-planner.ts`
 - 簽名：`startPlanner(conn: DeviceConn, start: {cwd: string; prompt: string; title: string}, what: string, bind: (session: string) => Promise<unknown>): Promise<string>`
 - 用途：開一個規劃 session 並用 `bind` 向 hub 登記它屬於什麼（後續事項、每日測試紀錄），回傳 session id；hub 不收時中斷並關閉它，錯誤裡用 `what` 說明（FOX-245，工單與 Daily tests 分頁共用）。
+
+### `oneAtATime`
+
+- 檔案：`hub/web/src/one-at-a-time.ts`
+- 簽名：`oneAtATime(load: () => Promise<void>): () => Promise<void>`
+- 用途：同一時間只跑一個載入，期間再被叫幾次都只在結束後多跑一次（FOX-296）；工單與概念的通知觸發的 HTTP 重載都用它，通知比回應快時請求才不會堆積。
