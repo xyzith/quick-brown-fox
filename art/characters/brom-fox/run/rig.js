@@ -16,7 +16,7 @@ const smax = (a, b, k) => (a + b + Math.sqrt((a - b) ** 2 + k * k)) / 2;
 
 /** Where each piece's joints are, in its own pixels, and its size in the frame. */
 export const RIG = {
-	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, heel: [40, 1005], ball: 228, kneeBand: 105, ankleBand: 70 },
+	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, heel: [40, 1005], ball: 228, tread: [[40, 1005], [228, 1015], [246, 1012], [257, 1003], [262, 992]], kneeBand: 105, ankleBand: 70 },
 	arm: { sx: 0.40, sy: 0.295, axis: 65, shoulder: 55, elbow: 455, wrist: 865, band: 230 },
 	torso: { s: 0.45, hip: [165, 560], shoulder: [100, 150], neck: [150, 48], waist: [170, 395] },
 	head: { s: 0.345, neck: [290, 545] },
@@ -68,12 +68,52 @@ function reach(L, hip, target, ft) {
 	return res;
 }
 
+/**
+ * Ankle place of a foot at angle ft that rolls on the ground from heel to toe tip without sliding, its ball coming
+ * down at ballX: the lowest corner of its tread is on the ground, as far from there as the tread is long in between.
+ */
+function rollOn(L, ballX, ft) {
+	const pts = L.tread.map(([x, y]) => [(x - L.axis) * L.sx, (y - L.ankle) * L.sy]), ball = L.tread.findIndex(([x]) => x === L.ball);
+	const turned = pts.map((v) => rot(v, ft)), low = turned.reduce((best, v, i) => (v[1] > turned[best][1] ? i : best), ball);
+	let x = ballX;
+	for (let i = Math.min(low, ball); i < Math.max(low, ball); i++) x += Math.sign(low - ball) * Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+	return [x - turned[low][0], GROUND - turned[low][1]];
+}
+
+/** Of both feet of a pose, near then far: how high the lowest point is over the ground, and x of ball and heel. */
+export function soles(R, P) {
+	const L = R.leg;
+	return P.legs.map(([th, sh, ft]) => {
+		const ankle = pointAt(spine(P.hip, th, L.sy, 1030, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]), L.sole);
+		const at = ([x, y]) => add(ankle, rot([(x - L.axis) * L.sx, (y - L.sole) * L.sy], ft));
+		return { up: GROUND - Math.max(...L.tread.map((v) => at(v)[1])), ball: at([L.ball, L.sole])[0], heel: at(L.tread[0])[0] };
+	});
+}
+
+/**
+ * A walk's leg in the air, given by the foot's way instead of the leg's angles: so near the ground a foot placed by
+ * angles goes through it. The ankle goes from where the foot left to where it lands, its lowest point G.air.lift
+ * high at most (at the share `top` of the way), its angle through G.air.foot ([share, degrees]).
+ */
+function swingOn(L, G, p, hipAt) {
+	const e = 0.0005, span = 1 - G.down, u = (p - G.down) / span;
+	const ankle = (q) => rollOn(L, 512 + G.front - q * 12 * G.step, G.roll(q / G.down) * DEG)[0];
+	const x0 = ankle(G.down), x1 = ankle(0), v0 = ((x0 - ankle(G.down - e)) / e) * span * G.join, v1 = ((ankle(e) - x1) / e) * span * G.join;
+	const x = (2 * u ** 3 - 3 * u * u + 1) * x0 + (u ** 3 - 2 * u * u + u) * v0 + (3 * u * u - 2 * u ** 3) * x1 + (u ** 3 - u * u) * v1;
+	const ks = [[0, G.roll(1)], ...G.air.foot, [1, G.roll(0)]]; let j = 0; while (j < ks.length - 2 && ks[j + 1][0] <= u) j++;
+	const ft = lerp(ks[j][1], ks[j + 1][1], ease((u - ks[j][0]) / (ks[j + 1][0] - ks[j][0]))) * DEG;
+	const w = u ** (Math.log(0.5) / Math.log(G.air.top)), lift = G.air.lift * Math.sin(Math.PI * w) ** 1.2;
+	const low = Math.max(...L.tread.map(([x, y]) => rot([(x - L.axis) * L.sx, (y - L.ankle) * L.sy], ft)[1]));
+	return reach(L, hipAt(p), [x, GROUND - lift - low], ft);
+}
+
 /** Pose of one leg: thigh, shin and foot angles that put the foot where it must be. */
 function legAngles(R, G, p, hipAt) {
 	const L = R.leg;
 	// While the foot is down its ball stays on one spot of the ground, so in the frame it moves back by one step per frame.
-	const stance = (q) => { const t = q / G.down, ft = G.roll(t) * DEG, ball = [512 + G.front - q * 12 * G.step, GROUND]; const o = ballOff(L, ft); return reach(L, hipAt(q), [ball[0] - o[0], ball[1] - o[1]], ft); };
+	const stance = (q) => { const t = q / G.down, ft = G.roll(t) * DEG, ball = [512 + G.front - q * 12 * G.step, GROUND]; if (G.rolls) return reach(L, hipAt(q), rollOn(L, ball[0], ft), ft); const o = ballOff(L, ft); return reach(L, hipAt(q), [ball[0] - o[0], ball[1] - o[1]], ft); };
 	if (p <= G.down) return stance(p);
+	if (G.air) return swingOn(L, G, p, hipAt);
 	const keys = [0, 1, 2].map((i) => { const e = 0.0005;
 		const k0 = stance(G.down)[i] / DEG, k0b = stance(G.down - e)[i] / DEG, k1 = stance(0)[i] / DEG, k1b = stance(e)[i] / DEG;
 		return { a: [G.down, k0, ((k0 - k0b) / e)], b: [1, k1, ((k1b - k1) / e)] }; });
@@ -156,11 +196,11 @@ export function runPose(R, G, p) {
 	};
 	const P = body(p), late = body(mod1(p - 0.05));
 	return {
-		...P,
+		...P, farArm: G.farArm,
 		arms: [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + P.lean * 0.5, up + P.lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; }),
 		head: (-G.head + G.headSwing * wave(2 * (p - G.low - 0.06))) * DEG,
 		hair: [-(G.hair + G.hairSwing * wave(2 * (p - G.low - 0.2))), -G.hairSwing * 0.6 * wave(2 * (p - G.low - 0.15))],
-		tail: (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG, tailTip: (t) => -G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t)),
+		tail: (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG, tailTip: (t) => (G.tailDrop ?? 0) - G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t)),
 		skirt: [-1, 1].map((side) => [skirtEdge(R, G, P, side), skirtEdge(R, G, late, side)]), // at the waist, at the hem
 	};
 }
@@ -204,7 +244,7 @@ function draw(T, R, P) {
 	const leg = (i, shade) => { const L = R.leg, [th, sh, ft] = P.legs[i];
 		return limb(T.leg, spine(hip, th, L.sy, T.leg.h, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]), L.axis, L.sx, shade); };
 	// far arm, tail, far leg, near leg
-	over(out, arm(1, [38, -2], FAR));
+	over(out, arm(1, P.farArm ?? [38, -2], FAR));
 	const tl = R.tail, tailAt = add(hip, rot([-38, -28], lean)), len = tl.root[0];
 	over(out, mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, P.tail, (x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [0, t * t * P.tailTip(t)]; })));
 	over(out, leg(1, FAR)); over(out, leg(0));
