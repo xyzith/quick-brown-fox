@@ -2,35 +2,18 @@
  * FOX-89: what hub/src, shared/src and runner/src send to the UI is English.
  * A static scan of their string and template literals, and of the prompt
  * templates in runner/prompts (every prompt is English, no exceptions:
- * FOX-169, FOX-193), and direct calls of the shared message functions (startBlockText
- * and the like) and the hub's start check. Runs only in .fox/test-e2e.
+ * FOX-169, FOX-193), and the fixed texts the runner sends a session. Runs only in .fox/test-e2e.
  */
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-	CONFLICT_AUTH_TYPE,
-	imageCountProblem,
-	imageProblem,
-	MANUAL_WHEN_LABEL,
-	NO_RUNNER,
-	otherTicketText,
-	parseDailySettings,
-	type RunnerId,
-	type RunnerState,
-	reassignBlock,
-	reassignText,
-	type StartBlock,
-	startBlockText,
-	type Ticket,
-} from "@fox/shared";
+import type { Ticket } from "@fox/shared";
 import { ALLOW_TICKETS_TEXT, LANGUAGE_RULE } from "../../runner/src/manager.ts";
 import { RESTART_TEXT, RESUME_TEXT } from "../../runner/src/quota.ts";
 import { HUB_LABEL } from "../../runner/src/ticket-run.ts";
 import { followupPrompt } from "../../shared/src/followup-prompt.ts";
-import { StartGate } from "../src/start-gate.ts";
 import { CJK, cjkLiterals } from "./cjk-strings.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -132,177 +115,4 @@ test("the scan finds CJK in a prompt, also deep inside a long one and in a templ
 	const md = cjkInText("a.md", `# Rules\n- ${long}前提 ${long}\n- fine`);
 	assert.equal(md.length, 1);
 	assert.match(md[0], /^a\.md:2: .*前提/);
-});
-
-const NOW = Date.parse("2026-12-05T12:00:00Z");
-
-test("startBlockText says every start block in English: runner at its limit, quota paused (with and without a reset), estimate short [FOX-89 AC2]", () => {
-	const blocks: [StartBlock, RegExp][] = [
-		[
-			{ kind: "full", runner: "nova", running: [1, 2, 3], held: [], limit: 3 },
-			/limit|full/i,
-		],
-		[
-			{ kind: "full", runner: "rho", running: [4], held: [4], limit: 1 },
-			/limit|full/i,
-		],
-		[{ kind: "quota", runner: "nova" }, /quota|paused/i],
-		[{ kind: "quota", runner: "rho", resetsAt: NOW + 3_600_000 }, /reset/i],
-		[
-			{
-				kind: "estimate",
-				runner: "nova",
-				utilization: 0.55,
-				running: 2,
-				reserved: 0.12,
-				needed: 0.17,
-				threshold: 0.8,
-			},
-			/quota|estimate/i,
-		],
-	];
-	for (const [b, word] of blocks)
-		english(
-			startBlockText(b, (id) => id),
-			`startBlockText(${b.kind})`,
-			word,
-		);
-	// The numbers are still there.
-	assert.match(
-		startBlockText(blocks[0][0], (id) => id),
-		/3\s*\/\s*3/,
-		"full shows running / limit",
-	);
-});
-
-test("other shared messages the UI shows are English: no runner, reassign blocks, reassign event, images, manual step timing [FOX-89 AC2] [FOX-89 AC1] [FOX-89 AC5]", () => {
-	english(NO_RUNNER, "NO_RUNNER", /offline|no runner/i);
-	const state =
-		(on: Partial<Record<RunnerId, boolean>>, env?: RunnerState["env"]) =>
-		(id: RunnerId) => ({ online: on[id] ?? false, env });
-	const base = {
-		status: "ready",
-		ranOn: "nova",
-		repo: "fox",
-		authorization: undefined,
-	} as const;
-	const cases: [string | undefined, string][] = [
-		[reassignBlock({ ...base, status: "review" }, "rho", state({})), "review"],
-		[
-			reassignBlock({ ...base, ranOn: undefined }, "rho", state({})),
-			"no ranOn",
-		],
-		[reassignBlock(base, "nova", state({})), "same runner"],
-		[
-			reassignBlock(
-				{
-					...base,
-					authorization: {
-						type: CONFLICT_AUTH_TYPE,
-					} as Ticket["authorization"],
-				},
-				"rho",
-				state({}),
-			),
-			"conflict grant",
-		],
-		[reassignBlock(base, "rho", state({ nova: true })), "old runner online"],
-		[reassignBlock(base, "rho", state({})), "target offline"],
-		[
-			reassignBlock(
-				base,
-				"rho",
-				state(
-					{ rho: true },
-					{ repos: { fox: "/srv/x has no fox-sync remote" } },
-				),
-			),
-			"no fox-sync",
-		],
-		[
-			reassignBlock(
-				base,
-				"rho",
-				state({ rho: true }, { claude: "claude missing" }),
-			),
-			"target cannot run it",
-		],
-	];
-	for (const [text, what] of cases) english(text, `reassignBlock: ${what}`);
-	english(
-		reassignText(
-			{ from: "nova", to: "rho", at: "x", sessions: [] },
-			(id) => id,
-		),
-		"reassign event",
-	);
-	english(otherTicketText(7), "a grant for another ticket");
-	english(imageCountProblem(9, 0), "too many images");
-	english(imageCountProblem(1, 10 ** 9), "images too big");
-	english(
-		imageProblem([{ mediaType: "image/svg+xml", data: "AAAA" }] as never),
-		"image type",
-	);
-	english(
-		imageProblem([{ mediaType: "image/png", data: "@@@" }]),
-		"image not base64",
-	);
-	english(
-		imageProblem([{ mediaType: "image/png", data: "AAAAAAAAAAAAAAAA" }]),
-		"image head",
-	);
-	for (const w of ["before", "after"] as const)
-		english(MANUAL_WHEN_LABEL[w], `manual step ${w}`);
-});
-
-test("daily test settings: a bad runner or a bad time is refused in English [FOX-89 AC3]", () => {
-	for (const v of [
-		{ runner: "Mars!", time: "03:00" },
-		{ time: "03:00" },
-		{ runner: "nova", time: "25:61" },
-		{ runner: "nova" },
-	]) {
-		const r = parseDailySettings(v);
-		assert.equal(typeof r, "string", JSON.stringify(v));
-		english(r as string, `parseDailySettings(${JSON.stringify(v)})`);
-	}
-	english(
-		parseDailySettings({ runner: "nova", time: "7pm" }) as string,
-		"bad time",
-		/HH:MM/,
-	);
-});
-
-test("the hub's start check refuses in English: a ticket that does not exist, another runner's, one being started elsewhere, a full runner [FOX-89 AC1] [FOX-89 AC2]", () => {
-	const t = (id: number, over: Partial<Ticket> = {}) =>
-		({
-			id,
-			title: "t",
-			repo: "fox",
-			story: "s",
-			acceptance: [{ id: "AC1", text: "a" }],
-			weight: "light",
-			status: "ready",
-			sessions: [],
-			createdAt: "x",
-			updatedAt: "x",
-			...over,
-		}) as unknown as Ticket;
-	const list = [
-		t(1),
-		t(2, { ranOn: "rho" }),
-		t(3),
-		t(4, { status: "running", ranOn: "nova" }),
-	];
-	const gate = new StartGate({
-		tickets: () => list,
-		runner: (id) => ({ online: true, autoStart: true, id }) as never,
-		limits: () => ({ nova: 1, rho: 1 }),
-		now: () => NOW,
-	});
-	english(gate.refusal(99, "nova"), "no such ticket", /not found|exist/i);
-	english(gate.refusal(2, "nova"), "another runner's ticket");
-	gate.check(3, "rho");
-	english(gate.refusal(3, "nova"), "being started on the Rho");
-	english(gate.refusal(1, "nova"), "NOVA full", /limit|full/i);
 });

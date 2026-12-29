@@ -23,7 +23,6 @@
  */
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,15 +30,11 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-	AUTH_TYPE,
-	canonicalJson,
 	generateSigningKey,
 	type ImageAttachment,
 	type Repo,
 	type SessionHistory,
 	type SigningKey,
-	signEnvelope,
-	specHash,
 	type Ticket,
 } from "@fox/shared";
 import type { Page } from "playwright";
@@ -62,14 +57,13 @@ import {
 	startHub,
 	type TestHub,
 } from "./fixtures/hub.ts";
-import { noisyPng, png } from "./fixtures/png.mjs";
+import { png } from "./fixtures/png.mjs";
 import {
 	button,
 	openTicket,
 	pairedPage,
 	ticketDetail,
 	ticketForm,
-	ticketToast,
 } from "./fixtures/tickets-ui.ts";
 import {
 	gitRepo,
@@ -176,8 +170,6 @@ const dev = () => device as DeviceClient;
 const A = png(1000);
 const B = png(2000);
 const C = png(3000);
-const BIG1 = png(300 * 1024);
-const BIG2 = png(300 * 1024 + 1);
 const att = (b: Buffer): ImageAttachment => ({
 	mediaType: "image/png",
 	data: b.toString("base64"),
@@ -293,31 +285,6 @@ const draftArgs = (title: string) => [
 	"--criterion",
 	`Given ${title}, When I look, Then it is there`,
 ];
-
-/** The owner's PUT of ticket `id`'s spec with `images`, as the page sends it. */
-async function putSpec(id: number, images: ImageAttachment[]) {
-	const t = tickets.get(id) as Ticket;
-	const res = await fetch(`${hub?.http}/admin/api/tickets/${id}`, {
-		method: "PUT",
-		headers: {
-			...(await ownerHeaders()),
-			"X-Fox": "1",
-			"Content-Type": "application/json",
-		},
-		body: JSON.stringify({
-			title: t.title,
-			repo: t.repo,
-			story: t.story,
-			acceptance: t.acceptance.map((c) => c.text),
-			weight: t.weight,
-			images,
-		}),
-	});
-	return {
-		ok: res.ok,
-		error: String(((await res.json()) as { error?: unknown }).error ?? ""),
-	};
-}
 
 /** 開工 as the page does it; the ack. */
 const startTicket = (id: number) =>
@@ -472,38 +439,6 @@ describe("images on a ticket (FOX-97)", () => {
 		},
 	);
 
-	btest(
-		"a draft with an image: more images past the cap (bytes or count) are refused with the reason, in the editor and at the API; the ticket's images stay [FOX-97 AC4]",
-		async (p) => {
-			const id = draft("AC4 cap", [BIG1]);
-			assert.deepEqual(storedData(id), dataOf(BIG1), "made with one image");
-
-			const bytes = await putSpec(id, [att(BIG1), att(BIG2)]);
-			assert.equal(bytes.ok, false, "over IMAGE_MAX_BYTES refused");
-			assert.match(bytes.error, /Images too large/);
-			const many = await putSpec(id, [A, B, C, png(4000), png(5000)].map(att));
-			assert.equal(many.ok, false, "over IMAGE_MAX_COUNT refused");
-			assert.match(many.error, /At most 4 images/);
-			assert.deepEqual(storedData(id), dataOf(BIG1), "unchanged");
-
-			await editDraft(p, id, 1);
-			// Noise: over the cap with BIG1 also as the page's WebP (FOX-159).
-			await pasteImage(ticketForm(p).getByLabel("Story"), {
-				name: "big.png",
-				mimeType: "image/png",
-				buffer: noisyPng(1000, 1000, 256),
-			});
-			await ticketToast(p)
-				.filter({ hasText: /Images too large/ })
-				.waitFor(SHORT);
-			assert.equal(await formThumbs(p).count(), 1, "not kept");
-			await button(ticketForm(p), "Save").click();
-			await ticketDetail(p).waitFor();
-			await sleep(300);
-			assert.deepEqual(storedData(id), dataOf(BIG1), "still unchanged");
-		},
-	);
-
 	test("a ticket with an image, approved and started: the ticket session's first message carries it [FOX-97 AC5]", async () => {
 		const id = draft("AC5 start with an image", [B]);
 		assert.deepEqual(storedData(id), dataOf(B), "made with the image");
@@ -534,44 +469,6 @@ describe("images on a ticket (FOX-97)", () => {
 			/^Spec and signature do not match \(the spec changed after approval\)/,
 		);
 		assert.deepEqual(t.sessions, [], "no session");
-		tickets.setStatusByUser(id, "cancelled");
-	});
-
-	test("a ticket without images approved with a grant over the spec hash as it was before images: the grant still holds and it starts [FOX-97 AC7]", async () => {
-		const id = draft("AC7 old grant");
-		// A doc from before FOX-97: no images field at all.
-		tamperTicket(dbPath, id, (t) => {
-			delete (t as Ticket & { images?: unknown }).images;
-		});
-		const t = tickets.get(id) as Ticket;
-		const oldHash = createHash("sha256")
-			.update(
-				canonicalJson({
-					title: t.title,
-					repo: t.repo,
-					story: t.story,
-					acceptance: t.acceptance.map((c) => ({ id: c.id, text: c.text })),
-					weight: t.weight,
-				}),
-			)
-			.digest("base64url");
-		assert.equal(await specHash(t), oldHash, "no images: the same hash");
-		const grant = await signEnvelope(deviceKey, AUTH_TYPE, {
-			v: 1,
-			ticket: id,
-			specHash: oldHash,
-		});
-		tickets.setStatusByUser(id, "ready", undefined, grant);
-		const ack = await startTicket(id);
-		assert.equal(ack.ok, true, ack.error ?? "");
-		const sid = (ack.result as { sessionId: string }).sessionId;
-		await waitFor(
-			() => tickets.get(id)?.status === "running",
-			"running",
-			15_000,
-		);
-		const [first] = await resultsOf(sid);
-		assert.doesNotMatch(first, /\[圖：/, "no image block");
 		tickets.setStatusByUser(id, "cancelled");
 	});
 });

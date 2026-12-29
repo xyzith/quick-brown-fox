@@ -1,46 +1,17 @@
 /**
- * FOX-172, the project's rename: its old names, put together from pieces so
- * that a scan of the repo for them needs no exemption for this file, and
- * hub / runner processes that start in a home of their own, and a hub with
- * a runner for the page tests.
+ * Hub and runner processes that start in a home of their own.
  *
  * A process gets a fresh env (HOME, PATH and what the test gives), never
  * this one's: the machine that runs the tests runs a real runner, and an
  * inherited variable could lead a test's process to its files.
  */
 import { spawn } from "node:child_process";
-import {
-	chmod,
-	mkdir,
-	readdir,
-	readFile,
-	rm,
-	writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RunnerStore } from "../../../hub/src/runners.ts";
-import { TicketStore } from "../../../hub/src/tickets.ts";
-import { controlSocket, type RunnerPaths } from "../../src/paths.ts";
-import { Runner } from "../../src/runner.ts";
-import { loadOrCreateRunnerKey } from "../../src/store.ts";
-import { ticketCall } from "../../src/worker-cli.ts";
-import { jwt } from "./access.ts";
-import { buildWeb, webDirs } from "./browser.ts";
-import { type FinishWorld, finishReady, finishTicket } from "./finish-world.ts";
-import { startHub, type TestHub } from "./hub.ts";
-import { gitRepo, waitFor, withSync } from "./util.ts";
+import { waitFor } from "./util.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-
-/** The old project name, lower case. */
-export const OLD_NAME = ["na", "vihub"].join("");
-/** The old ticket reference prefix, dash included. */
-export const OLD_REF = `${["N", "H"].join("")}-`;
-/** The old name of the canonical git remote. */
-export const OLD_REMOTE = `${OLD_REF.toLowerCase()}sync`;
-/** The old name anywhere, or an old ticket reference. */
-export const OLD_ANYWHERE = new RegExp(`${OLD_NAME}|\\b${OLD_REF}[0-9N]`, "i");
 
 const FAKE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
 
@@ -127,111 +98,4 @@ export async function treeOf(dir: string): Promise<Record<string, string>> {
 			files[f.slice(dir.length + 1)] = (await readFile(f)).toString("hex");
 		}
 	return files;
-}
-
-export interface PageWorld {
-	hub: TestHub;
-	tickets: TicketStore;
-	paths: RunnerPaths;
-	/** Starts the runner; resolves once it is online. */
-	startRunner(): Promise<void>;
-	close(): Promise<void>;
-}
-
-/**
- * A hub serving the web build, with one listed repo ("demo") and one approved
- * runner (id "nova", fake claude, auto-start off), all under `dir`, whose names
- * never hold the old project name.
- */
-export async function pageWorld(dir: string): Promise<PageWorld> {
-	const repo = withSync(gitRepo(join(dir, "demo")));
-	const repos = [{ name: "demo", path: repo }];
-	const web = await webDirs();
-	await buildWeb(web);
-	const tickets = new TicketStore(join(dir, "hub.db"), undefined, repos);
-	const runners = new RunnerStore(join(dir, "hub.db"));
-	const hub = await startHub({
-		web,
-		tickets,
-		runners,
-		repos,
-		log: () => {},
-	});
-	const paths = {
-		configDir: join(dir, "config"),
-		stateDir: join(dir, "state"),
-	};
-	const home = join(dir, "home");
-	for (const d of [paths.configDir, paths.stateDir, home])
-		await mkdir(d, { recursive: true, mode: 0o700 });
-	await writeFile(
-		join(paths.stateDir, "settings.json"),
-		JSON.stringify({ autoStart: false }),
-		{ mode: 0o600 },
-	);
-	const { pub } = await loadOrCreateRunnerKey(paths.configDir);
-	runners.add(pub, "First", "nova");
-	const runner = new Runner({
-		paths,
-		home,
-		hubUrl: `${hub.base}/runner/ws`,
-		hubHeaders: async () => ({
-			"Cf-Access-Jwt-Assertion": await jwt(
-				{ common_name: "runner.access" },
-				"aud-runner",
-			),
-		}),
-		claude: { bin: process.execPath, prefixArgs: [FAKE] },
-		log: () => {},
-		selfCheckIntervalMs: 3_600_000,
-	});
-	return {
-		hub,
-		tickets,
-		paths,
-		startRunner: async () => {
-			await runner.start();
-			await waitFor(
-				() => hub.relay.runnerState("nova").autoStart !== undefined,
-				"the runner is online",
-			);
-		},
-		close: async () => {
-			await runner.stop();
-			hub.made.close();
-			hub.server.close();
-			await rm(web.distDir, { recursive: true, force: true });
-		},
-	};
-}
-
-/**
- * A ticket the scheduler started on `w`'s NOVA runner, once its fake claude's
- * first turn is over: its id, its session's worktree, and `call`, the
- * session's own `ticket <op>`.
- */
-export async function workingTicket(w: FinishWorld, title: string) {
-	const id = await finishReady(w, title);
-	const sid = await waitFor(() => {
-		const t = finishTicket(w, id);
-		return t.status === "running" && t.sessions.at(-1);
-	}, `ticket ${id} runs`).catch((e: Error) => {
-		throw new Error(`${e.message}; its log: ${w.logs.nova.join(" | ")}`);
-	});
-	const out = await waitFor(async () => {
-		const text = await readFile(
-			join(w.paths.nova.stateDir, "sessions", sid, "out.jsonl"),
-			"utf8",
-		).catch(() => "");
-		return text.includes('"type":"result"') && text;
-	}, `the first turn of ${sid}`);
-	// The variable's prefix is the project's: any will do.
-	const token = /"[A-Z]+_SESSION_TOKEN":"([^"]+)"/.exec(out)?.[1];
-	if (!token) throw new Error(`no session token in ${out.slice(0, 2000)}`);
-	return {
-		id,
-		worktree: join(w.paths.nova.stateDir, "worktrees", sid),
-		call: (op: string, args: Record<string, unknown>) =>
-			ticketCall(controlSocket(w.paths.nova), token, op, args),
-	};
 }

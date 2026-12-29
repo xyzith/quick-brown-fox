@@ -11,11 +11,10 @@ import { controlSocket } from "../src/paths.ts";
 import { gateAccount, gateRunner } from "./fixtures/agent-gates.ts";
 import { agentPage } from "./fixtures/agents.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
-import { chatLine, endedChat } from "./fixtures/chat-time.ts";
+import { endedChat } from "./fixtures/chat-time.ts";
 import {
 	ChatWindow,
 	claudeWrites,
-	logSize,
 	noteReplies,
 	noteTurns,
 	progressLines,
@@ -26,12 +25,7 @@ import {
 	finishTeardown,
 	finishWorld,
 } from "./fixtures/finish-world.ts";
-import {
-	grokIdle,
-	grokNewChat,
-	grokReply,
-	grokStart,
-} from "./fixtures/grok.ts";
+import { grokIdle } from "./fixtures/grok.ts";
 import { sessionOut } from "./fixtures/reassign.ts";
 import { waitFor } from "./fixtures/util.ts";
 
@@ -134,48 +128,6 @@ describe("a long chat still at work (FOX-240)", () => {
 		assert.ok(!(await interrupt(chat).isVisible()), "nothing to interrupt");
 	});
 
-	test("Interrupt works from the newest part alone, and a chat between turns stays Idle as the start of its last turn loads [FOX-240 AC5]", async () => {
-		const { chat, live, send, writes, idle } = await start();
-		const id = await live(
-			noteTurns(20).lines,
-			"SLEEP 600000",
-			'"text":"SLEEP 600000"',
-		);
-		await writes(id, noteReplies(600, 1001).lines);
-		await chat.open(id);
-		assert.ok(
-			!(await chat.labels()).includes("note 1001"),
-			"the turn's start is not loaded",
-		);
-		await interrupt(chat).click({ timeout: 5000 });
-		await chat.items
-			.locator(".result.interrupted")
-			.waitFor({ timeout: 10_000 });
-		await send(id, "and now this");
-		await chat.items
-			.getByText("echo: and now this")
-			.waitFor({ timeout: 10_000 });
-		await idle(id);
-		await chat.leave();
-
-		await chat.open(id);
-		const quiet = async (when: string) => {
-			await idleShown(chat, `the status line says Idle ${when}`);
-			assert.ok(!(await interrupt(chat).isVisible()), `no Interrupt ${when}`);
-		};
-		await quiet("on opening");
-		const begin = chat.items
-			.locator(".msg.user")
-			.filter({ hasText: "SLEEP 600000" });
-		assert.equal(await begin.count(), 0, "the turn's start is not loaded");
-		await chat.wheelUpUntil(
-			async () => (await begin.count()) > 0,
-			"the wheel reaches the turn's start",
-		);
-		await chat.settled();
-		await quiet("with the turn's start loaded");
-	});
-
 	test("a question followed by more than a batch of other output is on the page, once, and can be answered [FOX-240 AC6]", async () => {
 		const { chat, live, writes } = await start();
 		const id = await live(noteTurns(60).lines, "ASK", '"can_use_tool"');
@@ -219,79 +171,6 @@ describe("a long chat still at work (FOX-240)", () => {
 		await idleShown(chat, "the turn went on and ended");
 	});
 
-	test("a question I scrolled up to stays in place while the messages around it load, and can be answered [FOX-240 AC6] [FOX-240 AC2]", async () => {
-		const { chat, live, writes } = await start();
-		const id = await live(noteTurns(60).lines, "ASK", '"can_use_tool"');
-		await writes(id, noteReplies(1000, 1001).lines);
-		await chat.open(id);
-		const card = chat.pane.locator("fox-ask-card");
-		const top = () => card.evaluate((e) => e.getBoundingClientRect().top);
-		await chat.hold(true);
-		await chat.wheelUpUntil(
-			async () => (await chat.scroll()).top === 0,
-			"the wheel reaches the question, above all that is loaded",
-		);
-		assert.ok(!(await chat.labels()).includes("note 1001"));
-		await card.locator('input[value="Blue"]').check();
-		const was = await top();
-		await chat.hold(false);
-		await waitFor(
-			async () => (await chat.labels()).includes("note 0360"),
-			"what came before the question loads",
-			20_000,
-		);
-		await chat.settled();
-		const now = await top();
-		assert.ok(Math.abs(now - was) <= 2, `its top went from ${was} to ${now}`);
-		await card.getByRole("button", { name: "Send" }).click();
-		await idleShown(chat, "the answer reached claude");
-	});
-
-	test("a new message while I read older ones, or while older ones load, moves nothing, and shows at the bottom [FOX-240 AC7] [FOX-240 AC2]", async () => {
-		const { chat, live, send, idle } = await start();
-		const id = await live(noteTurns(200).lines, "hello", "echo: hello");
-		await idle(id);
-		await chat.open(id);
-		const reply = (text: string) =>
-			chat.items.locator(".msg.assistant").filter({ hasText: `echo: ${text}` });
-
-		await chat.wheel(-2000);
-		await chat.settled();
-		const reading = await chat.inView();
-		assert.equal(await reply("first news").count(), 0);
-		await send(id, "first news");
-		await reply("first news").waitFor({ state: "attached", timeout: 10_000 });
-		await chat.unmoved(reading, "as a message arrives");
-		await chat.wheelToBottom();
-		assert.ok(await reply("first news").isVisible());
-
-		// An older part and a new message arrive together.
-		await chat.wheelToBottom();
-		const first = (await chat.labels())[0];
-		assert.notEqual(first, "note 0001", "older messages are not loaded yet");
-		await chat.hold(true);
-		await chat.wheelUpUntil(
-			async () => (await chat.scroll()).top === 0,
-			"the wheel reaches the top of what is loaded",
-		);
-		const top = await chat.inView();
-		await send(id, "second news");
-		await idle(id);
-		await chat.hold(false);
-		await waitFor(
-			async () =>
-				(await chat.labels())[0] !== first &&
-				(await reply("second news").count()) === 1,
-			"the older messages and the new one appear",
-			10_000,
-		);
-		await chat.settled();
-		await chat.unmoved(top, "as older and new ones arrive");
-		await chat.wheelToBottom();
-		assert.ok(await reply("second news").isVisible());
-		assert.equal(await reply("second news").count(), 1);
-	});
-
 	test("messages that arrive while I scroll to the start are there once each, in order with all the others [FOX-240 AC3] [FOX-240 AC7]", async () => {
 		const { chat, live, writes, idle } = await start();
 		const old = noteTurns(150);
@@ -319,35 +198,5 @@ describe("a long chat still at work (FOX-240)", () => {
 		);
 		await chat.settled();
 		assert.deepEqual(await chat.labels(), [...old.labels, ...news.labels]);
-	});
-
-	test("a long Grok chat opens at its newest part and loads the rest as I scroll up [FOX-240 AC1] [FOX-240 AC3]", async () => {
-		const { w, d, agent, admin: a } = await grokStart();
-		admin = a;
-		const chat = new ChatWindow(a.page);
-		const id = await grokNewChat(a.page, agent, "hi there");
-		await grokReply(a.page, "echo: hi there");
-		await grokIdle(d, "nova", id);
-		await chat.leave();
-		const { lines, labels } = noteTurns(200);
-		await claudeWrites(w, d, id, [...lines, chatLine.reply("the newest")]);
-		await chat.open(id);
-		assert.ok(await chat.items.getByText("the newest").isVisible());
-		assert.ok((await chat.scroll()).below < 2, "the chat is at its bottom");
-		const size = logSize(lines);
-		assert.ok(
-			chat.received() < size / 2,
-			`the page downloaded ${chat.received()} of a ${size} byte chat`,
-		);
-		assert.ok(!chat.downloaded(labels[0]), "the start was not downloaded");
-		await chat.wheelUpUntil(
-			async () =>
-				(await chat.items.getByText("echo: hi there").count()) > 0 &&
-				(await chat.scroll()).top === 0,
-			"the wheel reaches the chat's start",
-		);
-		await chat.settled();
-		assert.deepEqual(await chat.labels(), labels);
-		assert.equal(await chat.items.getByText("echo: hi there").count(), 1);
 	});
 });

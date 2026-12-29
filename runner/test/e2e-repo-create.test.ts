@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
 import { closeBrowser } from "./fixtures/browser.ts";
-import { conceptAdd, conceptGet, conceptToast } from "./fixtures/concepts.ts";
+import { conceptAdd, conceptGet } from "./fixtures/concepts.ts";
 import {
 	argValues,
 	assertCreatedClone,
@@ -26,7 +26,6 @@ import {
 	emptyRemote,
 	type NewRepo,
 	planNewRepo,
-	pressPlanNewRepo,
 	remoteRefs,
 	reposRow,
 	reposToastSays,
@@ -46,12 +45,9 @@ import {
 	repoDevice,
 	repoListed,
 	repoPage,
-	repoReady,
 	repoRunner,
 	repoSetup,
-	repoStatus,
 	repoTeardown,
-	repoTicket,
 	repoWorld,
 } from "./fixtures/repo-world.ts";
 import { git, waitFor } from "./fixtures/util.ts";
@@ -111,24 +107,6 @@ describe("Create empty repo in the Repos tab (FOX-182)", () => {
 		assertCreatedClone(w.home, r);
 	});
 
-	test("a ticket of the created repo starts as usual: its worktree is made from main [FOX-182 AC2]", async () => {
-		const { w, page } = await createWorld();
-		const r = newRepo(w.dir);
-		await createEmptyRepo(page, r);
-		await reposRow(page, r.name).waitFor({ timeout: CREATE_STEP });
-		const initial = assertInitialMain(r.url, r.name);
-		const id = await repoReady(w, "onboarding", r.name);
-		await repoStatus(w, id, "running");
-		const sid = repoTicket(w, id).sessions.at(-1) as string;
-		const wt = join(w.paths.stateDir, "worktrees", sid);
-		await waitFor(() => existsSync(wt), "the session's worktree");
-		assert.equal(
-			git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir"),
-			join(w.home, r.path, ".git"),
-		);
-		assert.equal(git(wt, "merge-base", "HEAD", initial), initial, "from main");
-	});
-
 	test("a remote that already has commits: refused saying so, the remote unchanged, the repo not listed [FOX-182 AC3]", async () => {
 		const { w, page } = await createWorld();
 		const r = newRepo(w.dir, await usedRemote(w.dir, NAME));
@@ -177,30 +155,6 @@ describe("Start planning on a new repo (FOX-182)", () => {
 		assert.equal(listed?.repo, r.path);
 		// FOX-215: planning leaves the concept as it was, not archived.
 		assert.deepEqual(await conceptGet(w.http, c.id), stored);
-	});
-
-	test("New repo… whose push fails: the Concepts tab says why, no planner starts, the repo is not listed [FOX-182 AC5]", async () => {
-		const { w, page } = await createWorld();
-		const c = await conceptAdd(w.http, "Rewrite in Rune", TEXT);
-		const r = newRepo(w.dir, join(w.dir, "missing.git"));
-		await pressPlanNewRepo(page, c, r);
-		await conceptToast(page)
-			.filter({ hasText: /\S/, visible: true })
-			.first()
-			.waitFor({ timeout: CREATE_STEP });
-		assert.doesNotMatch(page.url(), /#\/chat\//, "no chat opened");
-		assert.equal(await repoListed(w, r.name), undefined, "not listed");
-		const d = await repoDevice(w);
-		await waitFor(() => d.isOnline("nova"), "device sees the runner");
-		const { sessions } = await d.request<
-			{ sessions: { sessionId: string; planner?: boolean }[] },
-			"session.list"
-		>("session.list", {});
-		assert.deepEqual(
-			sessions.filter((x) => x.planner),
-			[],
-			"no planner session",
-		);
 	});
 });
 

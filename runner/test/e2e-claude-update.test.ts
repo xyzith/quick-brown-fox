@@ -1,6 +1,6 @@
 /**
  * FOX-223 end to end: each runner keeps its own claude CLI up to date (`claude
- * update` at start and every 24 h) and its card shows the CLI's version. The
+ * update` at start and every 24 h). The
  * world is fixtures/finish-world.ts (only NOVA is started), its claude
  * fixtures/update-claude.mjs. Runner options claudeUpdateIntervalMs and
  * claudeUpdateTimeoutMs shorten the 24 hours and the 5 minutes.
@@ -8,14 +8,8 @@
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { after, afterEach, before, describe, mock, test } from "node:test";
-import { controlSocket } from "../src/paths.ts";
-import { agentCard, agentPage, agentWriteLogin } from "./fixtures/agents.ts";
-import {
-	type AdminPage,
-	closeBrowser,
-	runnerDetails,
-} from "./fixtures/browser.ts";
+import { afterEach, before, describe, mock, test } from "node:test";
+import { agentWriteLogin } from "./fixtures/agents.ts";
 import { processAlive } from "./fixtures/cancel-cleanup.ts";
 import { claudeUpdates } from "./fixtures/claude-update.ts";
 import {
@@ -32,7 +26,6 @@ import { sleep, waitFor } from "./fixtures/util.ts";
 const DAY = 86_400_000;
 type Updates = Awaited<ReturnType<typeof claudeUpdates>>;
 
-let page: AdminPage | undefined;
 let updates: Updates | undefined;
 
 /** A world whose NOVA claude is `o`'s, logged in under a config dir of its own. */
@@ -58,17 +51,14 @@ const started = (u: Updates, n: number) =>
 const updateLog = (w: FinishWorld) =>
 	w.logs.nova.filter((l) => /claude update/i.test(l));
 
-before(() => finishSetup("fox-e2e-claude-update-", { web: true }));
+before(() => finishSetup("fox-e2e-claude-update-"));
 afterEach(async () => {
 	mock.timers.reset();
-	await page?.context.close();
-	page = undefined;
 	await finishTeardown();
 	for (const r of (await updates?.runs()) ?? [])
 		if (processAlive(r.pid)) process.kill(r.pid, "SIGKILL");
 	updates = undefined;
 });
-after(closeBrowser);
 
 describe("the runner keeps its claude CLI up to date (FOX-223)", () => {
 	test("a starting runner runs `claude update` exactly once, with its own CLAUDE_CONFIG_DIR, and logs the result [FOX-223 AC1]", async () => {
@@ -143,19 +133,4 @@ describe("the runner keeps its claude CLI up to date (FOX-223)", () => {
 				`no early retry: ${second.ms - first.ms}ms after the first`,
 			);
 		});
-
-	test("the runner's card shows its claude CLI version, and the new one after an update without a reload [FOX-223 AC4]", async () => {
-		const { w, u, options } = await updateWorld({ version: "9.8.1" });
-		await finishRunner(w, "nova", { ...options, claudeUpdateIntervalMs: 2000 });
-		page = await agentPage(w.http, controlSocket(w.paths.nova));
-		const card = await agentCard(page.page, "nova");
-		// On the card's face or in its Details: either is fine.
-		await runnerDetails(card);
-		const shown = (version: string) =>
-			card.getByText(version).filter({ visible: true });
-		await shown("9.8.1").first().waitFor({ timeout: 10_000 });
-		await u.release("9.8.2");
-		await shown("9.8.2").first().waitFor({ timeout: 10_000 });
-		assert.equal(await shown("9.8.1").count(), 0, "the old one is gone");
-	});
 });

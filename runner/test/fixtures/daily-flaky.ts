@@ -30,7 +30,7 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const STEP = 10_000;
 
 /** One generated e2e file, `runner/test/e2e-<name>.test.ts`; `name` is letters only. */
-export interface FlakyFile {
+interface FlakyFile {
 	name: string;
 	/** Fails on its first run of the day with `flakyMessage(name)`. */
 	flaky?: boolean;
@@ -158,65 +158,4 @@ export async function flakyOpened(row: Locator): Promise<string> {
 		STEP,
 	);
 	return row.innerText();
-}
-
-/** Assumed: a time is "4.2 s" ("4 s", "4.2s", "4 sec"). */
-const SECONDS = String.raw`(\d+(?:\.\d+)?)\s*s(?:ec(?:onds?)?)?\b`;
-/** A whole number that is no part of a time, a date or a clock time. */
-const COUNT = String.raw`(?<![\d.:/])(\d+)(?![\d.:/]|\s*s(?:ec(?:onds?)?)?\b)`;
-
-export interface FlakyNumber {
-	name: string;
-	value: number;
-}
-
-/**
- * The numbers the row shows for each of `names`, top to bottom. Assumed: a
- * file and its number are in one element that names no other file.
- */
-async function numbersOf(
-	row: Locator,
-	names: string[],
-	number: string,
-): Promise<FlakyNumber[]> {
-	return row.evaluate(
-		(top, { files, number }) => {
-			const found: { e: Element; name: string; value: number }[] = [];
-			for (const e of top.querySelectorAll("*")) {
-				const text = e.textContent ?? "";
-				const named = files.filter((f) => text.includes(f.file));
-				if (named.length !== 1) continue;
-				const [{ name, file }] = named;
-				const rest = text
-					.replaceAll(`runner/test/${file}`, " ")
-					.replaceAll(file, " ");
-				const m = new RegExp(number).exec(rest);
-				if (m) found.push({ e, name, value: Number(m[1]) });
-			}
-			// Of nested ones only the innermost.
-			return found
-				.filter((x) => !found.some((y) => y !== x && x.e.contains(y.e)))
-				.map(({ name, value }) => ({ name, value }));
-		},
-		{
-			files: names.map((name) => ({ name, file: flakyFileName(name) })),
-			number,
-		},
-	);
-}
-
-export const flakyCounts = (row: Locator, names: string[]) =>
-	numbersOf(row, names, COUNT);
-export const flakySeconds = (row: Locator, names: string[]) =>
-	numbersOf(row, names, SECONDS);
-
-/** The e2e suite's total time in seconds. Assumed: "total" next to "33 s" or "1m 5s". */
-export function flakyTotal(shown: string): number {
-	const time = String.raw`(?:(\d+)\s*m(?:in)?\s*)?${SECONDS}`;
-	const text = shown.replace(/\be2e\b/gi, "");
-	const m =
-		new RegExp(String.raw`total\D{0,40}${time}`, "i").exec(text) ??
-		new RegExp(String.raw`${time}\D{0,20}total`, "i").exec(text);
-	assert.ok(m, `the e2e total time in: ${shown}`);
-	return Number(m[1] ?? 0) * 60 + Number(m[2]);
 }

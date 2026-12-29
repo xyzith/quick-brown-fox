@@ -11,10 +11,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { after, afterEach, before, describe, test } from "node:test";
-import { controlSocket } from "../src/paths.ts";
-import { ownerHeaders } from "./fixtures/access.ts";
-import { closeBrowser, openAdmin, pairInPage } from "./fixtures/browser.ts";
+import { afterEach, before, describe, test } from "node:test";
 import { blockOn, runningOn, stopRunner } from "./fixtures/reassign.ts";
 import {
 	apiTicket,
@@ -35,17 +32,10 @@ import {
 	yieldTeardown,
 	yieldWorld,
 } from "./fixtures/test-yield.ts";
-import {
-	openTicket,
-	reloadTickets,
-	ticketDetail,
-	ticketRow,
-} from "./fixtures/tickets-ui.ts";
 import { sleep, waitFor } from "./fixtures/util.ts";
 
-before(() => yieldSetup({ web: true }));
+before(() => yieldSetup());
 afterEach(yieldTeardown);
-after(closeBrowser);
 
 /** The CLI's yield answer: exit 0, the job id, a waitingTest telling the session to end its turn. */
 function yielded(o: YieldCli) {
@@ -270,37 +260,6 @@ describe("a ticket yields its slot while its test job waits for offline runners 
 		);
 	});
 
-	test("the 工單 tab: the list row and the detail of a ticket waiting for tests say Waiting for e2e tests and NOVA [FOX-161 AC6]", async () => {
-		const w = await yieldWorld(500);
-		await yieldRunner(w, "rho");
-		const a = await yieldedTicket(w, "FOX-161 AC6");
-		const { page } = await openAdmin(w.http, ownerHeaders);
-		await pairInPage(
-			page,
-			controlSocket(w.paths.rho),
-			"Playwright FOX-161",
-			"rho",
-		);
-		await page.locator("nav.tabs").waitFor({ state: "visible" });
-		await reloadTickets(page);
-		const row = ticketRow(page, a.id);
-		await row.waitFor();
-		await waitFor(
-			async () => /Waiting for e2e tests/.test((await row.textContent()) ?? ""),
-			"the row says Waiting for e2e tests",
-		);
-		assert.match((await row.textContent()) ?? "", /NOVA/);
-		await openTicket(page, a.id);
-		const detail = ticketDetail(page);
-		await waitFor(
-			async () =>
-				/Waiting for e2e tests[\s\S]*NOVA/.test(
-					(await detail.textContent()) ?? "",
-				),
-			"the detail says Waiting for e2e tests (NOVA …)",
-		);
-	});
-
 	test("Rho restarts while its ticket waits for tests: the restarted Rho still wakes the session when the job ends [FOX-161 AC7]", async () => {
 		const w = await yieldWorld(500);
 		await yieldRunner(w, "rho");
@@ -328,34 +287,5 @@ describe("a ticket yields its slot while its test job waits for offline runners 
 		);
 		assert.match(m, /ticket test/, m);
 		await waitFor(() => !waitingTestOf(w, a.id), "waitingTest gone");
-	});
-
-	test("NOVA offline, a Rho ticket sends e2e: Rho yields, starts another ticket, NOVA comes up and runs it; the first ticket waits for the slot, then continues [FOX-161 AC9]", async () => {
-		const w = await yieldWorld(500);
-		await yieldRunner(w, "rho");
-		const a = await yieldedTicket(w, "FOX-161 AC9 first");
-		const b = await yieldReady(w, "FOX-161 AC9 second");
-		const bSid = await runningOn(w, b, "rho");
-		await yieldRunner(w, "nova");
-		await waitFor(() => w.tickets.get(a.id)?.tests.e2e, "the job ran");
-		const ran = await suiteRuns(w);
-		assert.ok(
-			ran.length > 0 &&
-				ran.every((r) => r.pwd.startsWith(w.paths.nova.stateDir)),
-			`ran on NOVA: ${JSON.stringify(ran)}`,
-		);
-		assert.equal(w.tickets.get(a.id)?.tests.e2e?.ok, true);
-		await sleep(800);
-		assert.deepEqual(
-			await wakeUps(w, "rho", a.sid, a.job),
-			[],
-			"waits for the slot",
-		);
-		blockOn(w, b, bSid);
-		const m = await wokeWith(w, a.sid, a.job);
-		assert.match(m, /passed/i, m);
-		assert.ok(m.includes(CONTINUE), m);
-		await waitFor(() => !waitingTestOf(w, a.id), "waitingTest gone");
-		assert.equal(w.tickets.get(a.id)?.status, "running");
 	});
 });

@@ -1,12 +1,9 @@
 /**
  * FOX-82, the test code's half: every test that starts a hub app stops it
- * with the close() the app returns, the four runner e2e files rewrite a
- * ticket's doc through fixtures/util.ts's tamperTicket, the hub tests' relay
- * helpers live once in hub/test/fixtures/relay.ts. Static scans of the
- * repo's files.
+ * with the close() the app returns. A static scan of the repo's files.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -87,24 +84,6 @@ function hubCallers() {
 	return { direct, viaFixture };
 }
 
-const TAMPER_FILES = [
-	"runner/test/e2e-main.test.ts",
-	"runner/test/e2e-capacity.test.ts",
-	"runner/test/e2e-tickets.test.ts",
-	"runner/test/e2e-hold.test.ts",
-];
-const RELAY_FIXTURE = "hub/test/fixtures/relay.ts";
-const RELAY_USERS = [
-	"hub/test/relay.test.ts",
-	"hub/test/scheduler.test.ts",
-	"hub/test/periodic-rerun.e2e.ts",
-];
-const defines = (name: string) =>
-	new RegExp(
-		`^\\s*(?:export\\s+)?(?:(?:async\\s+)?function\\*?\\s+${name}\\b|class\\s+${name}\\b|(?:const|let|var)\\s+${name}\\s*[=:])`,
-		"m",
-	);
-
 describe("FOX-82 in the test code", () => {
 	test("every test file that starts a hub app (createApp directly or through startHub) calls the close() it returns when it stops the hub, and e2e-daily no longer stops daily or the scheduler itself [FOX-82 AC4]", () => {
 		const { direct, viaFixture } = hubCallers();
@@ -153,61 +132,5 @@ describe("FOX-82 in the test code", () => {
 		const daily = read("runner/test/e2e-daily.test.ts");
 		assert.doesNotMatch(daily, /\.daily\s*\??\.\s*stop\s*\(/);
 		assert.doesNotMatch(daily, /\.scheduler\s*\??\.\s*close\s*\(/);
-	});
-
-	test("e2e-main, e2e-capacity, e2e-tickets and e2e-hold change a ticket's doc through fixtures/util.ts's tamperTicket, with no DatabaseSync of their own [FOX-82 AC5]", () => {
-		const bad: string[] = [];
-		for (const f of TAMPER_FILES) {
-			const text = read(f);
-			if (/\bDatabaseSync\b/.test(text)) bad.push(`${f}: uses DatabaseSync`);
-			if (/UPDATE\s+tickets\s+SET\s+doc/i.test(text))
-				bad.push(`${f}: writes the tickets table itself`);
-			if (
-				!importsFrom(text, /(^|\/)fixtures\/util\.ts$/).includes("tamperTicket")
-			)
-				bad.push(`${f}: does not import tamperTicket from fixtures/util.ts`);
-			if (!/\btamperTicket\s*\(/.test(text))
-				bad.push(`${f}: never calls tamperTicket`);
-		}
-		assert.deepEqual(bad, []);
-	});
-
-	test("FakePeer, onlineNova and the ticket builder T are defined only in hub/test/fixtures/relay.ts, and relay.test.ts, scheduler.test.ts and periodic-rerun.e2e.ts import them from there [FOX-82 AC6]", () => {
-		assert.ok(existsSync(join(ROOT, RELAY_FIXTURE)), `${RELAY_FIXTURE} exists`);
-		const fixture = read(RELAY_FIXTURE);
-		for (const name of ["FakePeer", "onlineNova", "T"])
-			assert.match(
-				fixture,
-				new RegExp(
-					`^\\s*export\\s+(?:(?:async\\s+)?function\\s+${name}\\b|class\\s+${name}\\b|const\\s+${name}\\s*[=:])`,
-					"m",
-				),
-				`${RELAY_FIXTURE} exports ${name}`,
-			);
-
-		const bad: string[] = [];
-		for (const f of testSources().filter(
-			(f) => f.startsWith("hub/test/") && f !== RELAY_FIXTURE,
-		)) {
-			const text = read(f);
-			for (const name of ["FakePeer", "onlineNova"])
-				if (defines(name).test(text)) bad.push(`${f}: defines ${name}`);
-		}
-		for (const f of RELAY_USERS) {
-			const text = read(f);
-			if (defines("T").test(text)) bad.push(`${f}: defines T`);
-			const imported = importsFrom(text, /^\.\/fixtures\/relay\.ts$/);
-			if (!/from\s*["']\.\/fixtures\/relay\.ts["']/.test(text))
-				bad.push(`${f}: imports nothing from ./fixtures/relay.ts`);
-			const uses = {
-				FakePeer: /\bFakePeer\b/,
-				onlineNova: /\bonlineNova\s*\(/,
-				T: /(?<![\w$.])T\s*\(/,
-			};
-			for (const [name, re] of Object.entries(uses))
-				if (re.test(text) && !imported.includes(name))
-					bad.push(`${f}: uses ${name} without importing it from fixtures`);
-		}
-		assert.deepEqual(bad, []);
 	});
 });

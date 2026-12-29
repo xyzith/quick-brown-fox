@@ -183,17 +183,17 @@ export async function checkUtils(root: string): Promise<string[]> {
 
 // ---- FOX-84: buttons ----
 
-export const WEB_MD = ".claude/rules/web.md";
-export const APP_CSS = "hub/web/assets/app.css";
-export const BUTTON_BLOCK_START = "/* === 按鈕 === */";
-export const BUTTON_BLOCK_END = "/* === 按鈕 end === */";
+const WEB_MD = ".claude/rules/web.md";
+const APP_CSS = "hub/web/assets/app.css";
+const BUTTON_BLOCK_START = "/* === 按鈕 === */";
+const BUTTON_BLOCK_END = "/* === 按鈕 end === */";
 
 /** The properties that make a button's look (FOX-84 AC7); layout is free. */
 const LOOK =
 	/^(?:padding(?:-[a-z-]+)?|font|font-size|background(?:-[a-z-]+)?|border(?:-[a-z-]+)?|color)$/;
 
 /** The variant classes web.md's 按鈕 section lists on its 「- 變體：」 line. */
-export async function buttonVariants(root: string): Promise<string[]> {
+async function buttonVariants(root: string): Promise<string[]> {
 	const md = await readMd(root, WEB_MD);
 	const line = /^- 變體：(.+)$/m.exec(md)?.[1] ?? "";
 	// The list ends at its 。 (what follows is about stacking them).

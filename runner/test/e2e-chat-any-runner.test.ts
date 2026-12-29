@@ -6,17 +6,15 @@
  * every runner that takes chats, and the hub refuses none of them for the
  * repo; a runner without a clone clones it first (FOX-128). Chat off
  * (FOX-121) still keeps a runner out of every new chat, and tickets stay
- * as FOX-149 has them (scheduling, manual start, reassign).
+ * as FOX-149 has them (scheduling, manual start, reassign). Tested here: what
+ * Chat off and the repo setting still refuse; Auto's pick has unit tests
+ * (hub/test/relay.test.ts, shared/test/protocol.test.ts).
  *
  * World: fixtures/repo-runners.ts (NOVA and Rho, repos fox and
- * win-app; `win-app` stands for the spec's other-repo). "No clone" is the
- * Rho's clone of win-app removed before the runner starts.
+ * win-app; `win-app` stands for the spec's other-repo).
  */
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
 import { signAuthorization } from "@fox/shared";
 import type { Page } from "playwright";
@@ -43,8 +41,8 @@ import {
 	rrTicket,
 	rrWorld,
 } from "./fixtures/repo-runners.ts";
-import { button, ticketList, ticketNew } from "./fixtures/tickets-ui.ts";
-import { git, runnerCli, sleep, waitFor } from "./fixtures/util.ts";
+import { button } from "./fixtures/tickets-ui.ts";
+import { runnerCli, sleep, waitFor } from "./fixtures/util.ts";
 
 const WIN = "win-app";
 
@@ -89,10 +87,6 @@ const optionValues = (sel: ReturnType<Page["locator"]>) =>
 		.locator("option")
 		.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
 
-/** Takes runner `id`'s clone of `repo` away (it never had one). */
-const noClone = (w: RrWorld, id: "nova" | "rho", repo: string) =>
-	rm(join(w.homes[id], rrPath(repo)), { recursive: true, force: true });
-
 /** The owner sets runner `id`'s capabilities (FOX-121's API). */
 async function setCaps(w: RrWorld, id: string, caps: Record<string, boolean>) {
 	const r = await rrApi(w, "PUT", `/runners/${id}/caps`, { caps });
@@ -108,13 +102,6 @@ async function onlySession(w: RrWorld, id: "nova" | "rho") {
 	return (await sessionDirs(fw(w), id))[0];
 }
 
-/** The clone at `dir` came from win-app's Git URL, remote fox-sync. */
-function clonedFromUrl(w: RrWorld, dir: string) {
-	assert.ok(existsSync(dir), `${dir} cloned`);
-	assert.equal(git(dir, "remote"), "fox-sync");
-	assert.equal(git(dir, "remote", "get-url", "fox-sync"), w.ups[WIN]);
-}
-
 /** New chat's form in the Chat tab, Directory `repo`; the form and its Runner select. */
 async function newChatIn(page: Page, repo: string) {
 	await rrTab(page, "Chat");
@@ -128,145 +115,6 @@ async function newChatIn(page: Page, repo: string) {
 }
 
 describe("new chats and planners on any runner that takes chats (FOX-167)", () => {
-	test("no runner handles win-app, Rho first, Rho without a clone: + New ticket on win-app starts the planner on the Rho, which clones from the Git URL, reads win-app and creates a win-app draft; no 'No online runner handles' [FOX-167 AC1]", async () => {
-		const w = await newWorld({ order: ["rho", "nova"] });
-		for (const id of ["nova", "rho"] as const)
-			assert.deepEqual(await rrSetRepos(w, id, { [WIN]: false }), [WIN]);
-		await noClone(w, "rho", WIN);
-		await rrRunner(w, "nova");
-		await rrRunner(w, "rho");
-		const { page } = await rrPage(w);
-		await rrTab(page, "Tickets");
-		await button(ticketList(page), "+ New ticket").click();
-		const box = ticketNew(page);
-		await box
-			.getByLabel("What do you want to build?")
-			.fill("FOX-167 AC1 plan win-app");
-		await box.getByLabel("Repo").selectOption(WIN);
-		await button(box, "Start planning").click();
-		const toast = page.locator("fox-toast .text");
-		const opened = await waitFor(
-			async () => {
-				if (/#\/chat\/[^/]+$/.test(page.url())) return "chat";
-				const said = (await toast.allInnerTexts()).join(" ").trim();
-				return said ? `toast: ${said}` : undefined;
-			},
-			"the planner's chat opens or the page says why not",
-			15_000,
-		);
-		assert.equal(opened, "chat", opened);
-		assert.doesNotMatch(
-			((await page.locator("fox-app").textContent()) ?? "") +
-				(await toast.allInnerTexts()).join(" "),
-			/No online runner handles/,
-		);
-		const sid = decodeURIComponent(
-			new URL(page.url()).hash.slice("#/chat/".length),
-		);
-		assert.equal(await onlySession(w, "rho"), sid, "the planner is on the Rho");
-		assert.deepEqual(await sessionDirs(fw(w), "nova"), [], "nothing on NOVA");
-		const clone = join(w.homes.rho, rrPath(WIN));
-		clonedFromUrl(w, clone);
-		const init = await sessionInitLine(fw(w), "rho", sid);
-		const i = init.argv.indexOf("--add-dir");
-		assert.ok(i >= 0, `the planner gets the repo dir: ${init.argv.join(" ")}`);
-		const dir = init.argv[i + 1];
-		assert.equal(dir, clone);
-		assert.equal(await readFile(join(dir, "a.txt"), "utf8"), `${WIN}\n`);
-		const made = await runnerCli(init.foxEnv, [
-			...["ticket", "draft", "create", "--repo", WIN, "--weight", "light"],
-			...["--title", "FOX-167 AC1 draft", "--story", "As the owner I want it."],
-			...["--criterion", "it works"],
-		]);
-		assert.equal(made.code, 0, made.stderr);
-		const draft = w.tickets.list().find((t) => t.title === "FOX-167 AC1 draft");
-		assert.ok(draft, "the draft is stored");
-		assert.equal(draft.repo, WIN);
-		assert.equal(draft.status, "draft");
-	});
-
-	test("Rho first, only NOVA handles win-app: Auto opens a win-app chat and a win-app planner on NOVA [FOX-167 AC2]", async () => {
-		const w = await newWorld({ order: ["rho", "nova"] });
-		assert.deepEqual(await rrSetRepos(w, "rho", { [WIN]: false }), [WIN]);
-		await rrRunner(w, "nova");
-		await rrRunner(w, "rho");
-		const d = await rrDevice(w);
-		// The page hands its device the hub's repo list (chat.ts); so here.
-		d.repos = w.repos.list();
-		await waitFor(
-			() => d.runner("rho")?.online && d.isOnline("nova"),
-			"device sees both",
-		);
-		const chat = await d.command("session.create", {
-			cwd: rrPath(WIN),
-			prompt: "FOX-167 AC2 Auto chat",
-		});
-		assert.equal(chat.ok, true, chat.error ?? "");
-		const plan = await d.command("session.create", {
-			cwd: rrPath(WIN),
-			prompt: "FOX-167 AC2 Auto planner",
-			planner: true,
-		});
-		assert.equal(plan.ok, true, plan.error ?? "");
-		await waitFor(
-			async () => (await sessionDirs(fw(w), "nova")).length === 2,
-			"both on NOVA",
-		);
-		assert.deepEqual(await sessionDirs(fw(w), "rho"), [], "nothing on the Rho");
-
-		// The page's Auto too.
-		const { page } = await rrPage(w);
-		const { form, sel } = await newChatIn(page, WIN);
-		await sel.selectOption("");
-		await form.getByLabel("Prompt").fill("FOX-167 AC2 Auto in the page");
-		await button(form, "Start plain chat").click();
-		await waitFor(
-			async () => (await sessionDirs(fw(w), "nova")).length === 3,
-			"the page's chat on NOVA",
-		);
-		assert.deepEqual(await sessionDirs(fw(w), "rho"), [], "nothing on the Rho");
-	});
-
-	test("Rho does not handle win-app and has no clone: New chat in win-app lists NOVA and Rho; picking the Rho opens it there after a clone, and the hub refuses no chat sent to the Rho [FOX-167 AC3]", async () => {
-		const w = await newWorld();
-		assert.deepEqual(await rrSetRepos(w, "rho", { [WIN]: false }), [WIN]);
-		await noClone(w, "rho", WIN);
-		await rrRunner(w, "nova");
-		await rrRunner(w, "rho");
-		const { page } = await rrPage(w);
-		const { form, sel } = await newChatIn(page, WIN);
-		await waitFor(
-			async () => (await optionValues(sel)).includes("rho"),
-			`the Rho listed for win-app: ${JSON.stringify(await optionValues(sel))}`,
-			5000,
-		);
-		const opts = await optionValues(sel);
-		for (const v of ["", "nova", "rho"])
-			assert.ok(opts.includes(v), `${v || "Auto"} listed: ${opts}`);
-		await sel.selectOption("rho");
-		await form.getByLabel("Prompt").fill("FOX-167 AC3 on the Rho");
-		await button(form, "Start plain chat").click();
-		const sid = await onlySession(w, "rho");
-		assert.deepEqual(await sessionDirs(fw(w), "nova"), [], "nothing on NOVA");
-		clonedFromUrl(w, join(w.homes.rho, rrPath(WIN)));
-		assert.ok(sid);
-
-		// Sent straight to the Rho: the hub lets it through.
-		const d = await rrDevice(w);
-		await waitFor(() => d.runner("rho")?.online, "device sees the Rho");
-		const direct = await d.command(
-			"session.create",
-			{ cwd: rrPath(WIN), prompt: "FOX-167 AC3 straight to the Rho" },
-			undefined,
-			"rho",
-		);
-		assert.equal(direct.ok, true, direct.error ?? "");
-		await waitFor(
-			async () => (await sessionDirs(fw(w), "rho")).length === 2,
-			"the second chat on the Rho",
-		);
-	});
-
 	test("Rho's Chat off, Rho first: in fox and win-app the Runner select has no Rho, Auto opens on NOVA, and a chat or planner sent to the Rho is refused [FOX-167 AC4]", async () => {
 		const w = await newWorld({ order: ["rho", "nova"] });
 		await setCaps(w, "rho", { chat: false });

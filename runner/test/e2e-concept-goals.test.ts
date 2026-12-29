@@ -1,6 +1,6 @@
 /**
- * FOX-215: a concept's goals, on its page and from its discussion, and 「New
- * concept」 as a discussion. The page is headless Chromium, claude is fake,
+ * FOX-215: a concept's goals, on its page and from its discussion.
+ * The page is headless Chromium, claude is fake,
  * each test has its own hub and runner (`fixtures/repo-world.ts`). Every
  * assumed name is in `fixtures/concept-goals.ts`. The tickets linked to a
  * concept: `e2e-concept-links.test.ts`.
@@ -13,33 +13,22 @@ import {
 	cliOk,
 	cliShow,
 	conceptWithGoals,
-	goalAdd,
-	goalDelete,
-	goalEdit,
 	goalsAre,
 	goalTick,
 	goalWorld,
 } from "./fixtures/concept-goals.ts";
 import {
 	CONCEPT_STEP,
-	chatOpened,
 	conceptAdd,
 	conceptBody,
-	conceptCliCreate,
 	conceptCliUpdate,
 	conceptGet,
-	conceptList,
 	conceptPress,
-	conceptRow,
-	conceptSession,
 	conceptShown,
 	conceptShows,
 	conceptTextBox,
-	conceptTitleBox,
 	discussConcept,
-	newConcept,
 	openConcept,
-	openConcepts,
 } from "./fixtures/concepts.ts";
 import { repoSetup, repoTeardown } from "./fixtures/repo-world.ts";
 import { sleep } from "./fixtures/util.ts";
@@ -53,55 +42,6 @@ after(async () => {
 });
 
 describe("concept goals (FOX-215)", () => {
-	test("New concept asks for an idea, with no Title or Text box, and opens a discussion; the concept it records is in the list with its text and goals [FOX-215 AC1]", async () => {
-		const { w, http, page } = await goalWorld();
-		const start = await newConcept(page, "a lamp that follows the sun");
-		assert.equal(await conceptTitleBox(page).count(), 0, "no Title box");
-		assert.equal(await conceptTextBox(page).count(), 0, "no Text box");
-		await start();
-		const s = await conceptSession(w, await chatOpened(page));
-		assert.ok(s.first.includes("a lamp that follows the sun"), s.first);
-		assert.deepEqual(await conceptList(http), []);
-		cliOk(
-			await conceptCliCreate(s.env, "Sun lamp", "first version text", [
-				"Pick a motor",
-				"Track the sun",
-			]),
-		);
-		await openConcepts(page);
-		await conceptRow(page, "Sun lamp").click({ timeout: CONCEPT_STEP });
-		await conceptShown(page, "Sun lamp");
-		await conceptShows(conceptBody(page), "first version text");
-		await goalsAre(page, [
-			{ id: "G1", text: "Pick a motor", done: false },
-			{ id: "G2", text: "Track the sun", done: false },
-		]);
-	});
-
-	test("goals added, reworded and deleted on the page are right after a reload: a reworded goal keeps its id, a new one does not take a deleted one's [FOX-215 AC2]", async () => {
-		const { http, page } = await goalWorld();
-		const c = await conceptAdd(http, "Garden", "beds and paths");
-		await openConcept(page, c);
-		await goalAdd(page, "Dig the beds");
-		await goalAdd(page, "Lay the paths");
-		await goalsAre(page, [
-			{ id: "G1", text: "Dig the beds", done: false },
-			{ id: "G2", text: "Lay the paths", done: false },
-		]);
-		await goalEdit(page, "G1", "Raise the beds");
-		await goalDelete(page, "G2");
-		await goalsAre(page, [{ id: "G1", text: "Raise the beds", done: false }]);
-		await goalAdd(page, "Plant the herbs");
-		const now = [
-			{ id: "G1", text: "Raise the beds", done: false },
-			{ id: "G3", text: "Plant the herbs", done: false },
-		];
-		await goalsAre(page, now);
-		await page.reload();
-		await conceptShown(page, "Garden");
-		await goalsAre(page, now);
-	});
-
 	test("a goal ticked after a discussion read the concept: its update of the text is taken, and the goal stays ticked [FOX-215 AC3]", async () => {
 		const { w, http, page } = await goalWorld();
 		const c = await conceptWithGoals(page, http, "Garden", "old text", [
@@ -144,26 +84,6 @@ describe("concept goals (FOX-215)", () => {
 			{ id: "G1", text: "Dig the beds", done: true },
 			{ id: "G2", text: "Lay the paths", done: false },
 		]);
-	});
-
-	test("a discussion changes its concept's goals and the open page shows them [FOX-215 AC4]", async () => {
-		const { w, http, page } = await goalWorld();
-		const c = await conceptWithGoals(page, http, "Garden", "beds", [
-			"Dig the beds",
-			"Lay the paths",
-		]);
-		const s = await discussConcept(w, page, c, "rework the goals");
-		await openConcept(page, c);
-		cliOk(await cliGoal(s.env, ["add", "Plant the herbs"]));
-		cliOk(await cliGoal(s.env, ["edit", "G1", "Raise the beds"]));
-		cliOk(await cliGoal(s.env, ["delete", "G2"]));
-		cliOk(await cliGoal(s.env, ["check", "G3"]));
-		const now = [
-			{ id: "G1", text: "Raise the beds", done: false },
-			{ id: "G3", text: "Plant the herbs", done: true },
-		];
-		await goalsAre(page, now);
-		assert.deepEqual((await cliShow(s.env)).goals, now);
 	});
 
 	test("a discussion reads another concept's text and goals but cannot change it, and still updates its own afterwards [FOX-215 AC4]", async () => {

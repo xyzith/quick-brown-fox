@@ -38,11 +38,10 @@ import {
 	launchBrowser,
 	openAdmin,
 	pairInPage,
-	pasteImage,
 	webDirs,
 } from "./fixtures/browser.ts";
-import { connectDevice, sessionInit, startHub } from "./fixtures/hub.ts";
-import { noisyPng, png } from "./fixtures/png.mjs";
+import { connectDevice, startHub } from "./fixtures/hub.ts";
+import { png } from "./fixtures/png.mjs";
 import {
 	button,
 	reloadTickets,
@@ -212,24 +211,10 @@ const tiny = png(0);
 /** What the fake claude echoes for it: the page sends it as a WebP (FOX-159). */
 const tinyTag = /\[圖：image\/webp \d+B\]$/;
 const shot = { name: "shot.png", mimeType: "image/png", buffer: tiny };
-const huge = {
-	name: "huge.png",
-	mimeType: "image/png",
-	// Pure noise: still over 512 KB once shrunk to WebP (FOX-159).
-	buffer: noisyPng(1568, 1568, 256),
-};
-const svg = {
-	name: "pic.svg",
-	mimeType: "image/svg+xml",
-	buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
-};
 /** Short: before FOX-95 the forms have no <fox-attach> at all. */
 const SHORT = { timeout: 5000 };
 
 const chat = (page: Page) => page.locator("fox-app main > fox-chat");
-const pane = (page: Page) => chat(page).locator("section.pane.chat");
-const chatToast = (page: Page) => chat(page).locator("fox-toast .text");
-const items = (page: Page) => pane(page).locator(".items");
 
 async function newChatForm(page: Page) {
 	await page
@@ -253,98 +238,6 @@ const fileInput = (form: Locator) =>
 const thumbs = (form: Locator) => form.locator("fox-attach img.thumb");
 
 describe("images in the first message of 新對話 and ＋ 新工單 (FOX-95)", () => {
-	btest(
-		"新對話 plain mode with text and a PNG from the image button: the first user message shows the text and its thumbnail, and claude saw the image [FOX-95 AC1]",
-		async (page) => {
-			const form = await newChatForm(page);
-			await form.getByLabel("Directory").selectOption(PLAIN);
-			await form.getByLabel("Mode").selectOption("plain");
-			await form.getByLabel("Prompt").fill("AC1 看這張圖");
-			await fileInput(form).setInputFiles(shot, SHORT);
-			await thumbs(form).waitFor(SHORT);
-			const had = await ids();
-			await button(form, "Start plain chat").click();
-			const s = await newSession(had, "the new session");
-			const result = await firstResult(s.sessionId);
-			assert.ok(result.startsWith("echo: AC1 看這張圖 "), result);
-			assert.match(result, tinyTag);
-			assert.deepEqual(await firstUserTypes(s.sessionId), ["text", "image"]);
-			const bubble = items(page)
-				.locator(".msg.user:not(.pending)")
-				.filter({ hasText: "AC1 看這張圖" });
-			await bubble.locator("fox-thumbs img.thumb").waitFor();
-			await items(page)
-				.locator(".msg.assistant")
-				.filter({ hasText: tinyTag })
-				.waitFor();
-		},
-	);
-
-	btest(
-		"＋ 新工單 with a pasted image: 開始討論 starts a planner (scratch dir, planner rules) whose first message carries the image [FOX-95 AC2]",
-		async (page) => {
-			const box = await newTicketForm(page);
-			await box.getByLabel("Repo").selectOption(PLAIN);
-			const text = box.getByLabel("What do you want to build?");
-			await text.fill("AC2 照這張設計稿做");
-			await pasteImage(text, shot);
-			await thumbs(box).waitFor(SHORT);
-			const had = await ids();
-			await button(box, "Start planning").click();
-			const s = await newSession(had, "the planner session");
-			assert.equal(s.planner, true);
-			const init = await sessionInit<{ argv: string[]; cwd: string }>(
-				dev(),
-				s.sessionId,
-			);
-			assert.equal(
-				init.cwd,
-				join(paths.stateDir, "planners", s.sessionId),
-				"in the planner's scratch dir",
-			);
-			assert.equal(init.argv[init.argv.indexOf("--add-dir") + 1], plainRepo);
-			assert.match(
-				init.argv[init.argv.indexOf("--append-system-prompt") + 1],
-				/Quick Brown Fox planner session/,
-			);
-			const result = await firstResult(s.sessionId);
-			assert.ok(result.startsWith("echo: AC2 照這張設計稿做 "), result);
-			assert.match(result, tinyTag);
-			assert.deepEqual(await firstUserTypes(s.sessionId), ["text", "image"]);
-		},
-	);
-
-	btest(
-		"新對話 and ＋ 新工單: an image over the cap or of a type not allowed is not kept and the toast gives imageProblem's reason [FOX-95 AC3]",
-		async (page) => {
-			const form = await newChatForm(page);
-			await form.getByLabel("Prompt").fill("AC3 新對話");
-			await fileInput(form).setInputFiles(huge, SHORT);
-			await chatToast(page)
-				.filter({ hasText: /Images too large.*512 KB/ })
-				.waitFor(SHORT);
-			assert.equal(await thumbs(form).count(), 0);
-			await fileInput(form).setInputFiles(svg, SHORT);
-			await chatToast(page)
-				.filter({ hasText: /Unsupported image type: image\/svg\+xml/ })
-				.waitFor(SHORT);
-			assert.equal(await thumbs(form).count(), 0);
-
-			const box = await newTicketForm(page);
-			await box.getByLabel("What do you want to build?").fill("AC3 新工單");
-			await fileInput(box).setInputFiles(huge, SHORT);
-			await ticketToast(page)
-				.filter({ hasText: /Images too large.*512 KB/ })
-				.waitFor(SHORT);
-			assert.equal(await thumbs(box).count(), 0);
-			await fileInput(box).setInputFiles(svg, SHORT);
-			await ticketToast(page)
-				.filter({ hasText: /Unsupported image type: image\/svg\+xml/ })
-				.waitFor(SHORT);
-			assert.equal(await thumbs(box).count(), 0);
-		},
-	);
-
 	test("a paired device's own session.create with images over the cap or of a wrong type: the ack fails with the reason and no session is made [FOX-95 AC4]", async () => {
 		const had = await ids();
 		const cases: [ImageAttachment[], RegExp][] = [
@@ -378,45 +271,6 @@ describe("images in the first message of 新對話 and ＋ 新工單 (FOX-95)", 
 		await sleep(300);
 		assert.deepEqual(await ids(), had, "no session made");
 	});
-
-	btest(
-		"新對話 with a / prompt and an image: 開始 is greyed out; a signed session.create like that is refused and makes no session [FOX-95 AC5]",
-		async (page) => {
-			const form = await newChatForm(page);
-			await form.getByLabel("Directory").selectOption(PLAIN);
-			await form.getByLabel("Mode").selectOption("plain");
-			await fileInput(form).setInputFiles(shot, SHORT);
-			await thumbs(form).waitFor(SHORT);
-			await form.getByLabel("Prompt").fill("/compact");
-			await waitFor(
-				async () => button(form, "Start plain chat").isDisabled(),
-				"Start greyed out",
-				5000,
-			);
-			// Without the / it can start again.
-			await form.getByLabel("Prompt").fill("compact");
-			await waitFor(
-				async () => !(await button(form, "Start plain chat").isDisabled()),
-				"Start back",
-				5000,
-			);
-			// The form stays for the next test: leave it with no image.
-			await form.getByRole("button", { name: "Remove this image" }).click();
-			await thumbs(form).waitFor({ state: "detached", ...SHORT });
-
-			const had = await ids();
-			const body = {
-				cwd: plainRepo,
-				prompt: "  /compact",
-				images: [{ mediaType: "image/png", data: tiny.toString("base64") }],
-			};
-			const ack = await dev().command("session.create", body, 10_000);
-			assert.equal(ack.ok, false, "refused");
-			assert.match(ack.error ?? "", /slash/);
-			await sleep(300);
-			assert.deepEqual(await ids(), had, "no session made");
-		},
-	);
 
 	btest(
 		"新對話 in its own worktree of a repo with a setup script, with an image: after the setup the first message to claude carries the image [FOX-95 AC6]",

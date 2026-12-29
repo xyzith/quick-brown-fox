@@ -22,10 +22,6 @@ const FILL = "plain words that only take up room in the log and on the page. ";
 /** A message's text: its label, then about 1.5 KB. */
 const long = (label: string) => `${label} ${FILL.repeat(24)}`;
 
-/** The size of `lines` in the log. */
-export const logSize = (lines: readonly object[]) =>
-	lines.reduce((n, l) => n + JSON.stringify(l).length + 1, 0);
-
 export const startLine = {
 	type: "system",
 	subtype: "init",
@@ -113,43 +109,11 @@ export async function claudeWrites(
 
 // ---- the page ----
 
-/**
- * While `foxHold` is set the page's sockets keep what they receive; clearing
- * it hands it all over in order. A string: the test loader would add helpers
- * the page does not have to a function's text.
- */
-const GATE = `(() => {
-	const Real = window.WebSocket;
-	const kept = [];
-	let hold = false;
-	Object.defineProperty(window, "foxHold", {
-		get: () => hold,
-		set(v) {
-			hold = v;
-			while (!hold && kept.length) {
-				const [ws, data] = kept.shift();
-				ws.dispatchEvent(new MessageEvent("message", { data }));
-			}
-		},
-	});
-	window.WebSocket = class extends Real {
-		constructor(...a) {
-			super(...a);
-			this.addEventListener("message", (e) => {
-				if (!hold) return;
-				e.stopImmediatePropagation();
-				kept.push([this, e.data]);
-			});
-		}
-	};
-})()`;
-
 /** One open chat in the page, what it downloaded and what it shows. */
 export class ChatWindow {
 	readonly page: Page;
 	pane!: Locator;
 	#frames: string[] = [];
-	#gated = false;
 
 	constructor(page: Page) {
 		this.page = page;
@@ -167,8 +131,6 @@ export class ChatWindow {
 
 	/** Loads the page afresh on session `id`'s chat and waits until it stopped loading. */
 	async open(id: string) {
-		if (!this.#gated) await this.page.addInitScript(GATE);
-		this.#gated = true;
 		await this.leave();
 		this.#frames = [];
 		this.pane = await openChat(this.page, id);
@@ -186,8 +148,6 @@ export class ChatWindow {
 
 	/** Characters received over the page's sockets since open(). */
 	received = () => this.#frames.reduce((n, f) => n + f.length, 0);
-	/** Whether any frame since open() holds `text`. */
-	downloaded = (text: string) => this.#frames.some((f) => f.includes(text));
 
 	/** Waits until the page downloads nothing to speak of for 0.7 s. */
 	async settled() {
@@ -208,9 +168,6 @@ export class ChatWindow {
 					(e) => /(?:note|step) \d{4}/.exec(e.textContent ?? "")?.[0] ?? [],
 				),
 			);
-
-	item = (label: string) =>
-		this.items.locator(".msg, details.tool").filter({ hasText: label });
 
 	/** How many notices on the page (session started, message too big) say `text`. */
 	notices = (text: string) =>
@@ -252,57 +209,5 @@ export class ChatWindow {
 			);
 			await this.wheel(-6000);
 		}
-	}
-
-	/** Wheels down to the end of the chat. */
-	async wheelToBottom() {
-		await waitFor(async () => {
-			await this.wheel(20_000);
-			return (await this.scroll()).below < 2;
-		}, "the chat scrolled to its end");
-	}
-
-	/** Holds back what the page receives (its requests still go out), or hands it over. */
-	hold = (on: boolean) =>
-		this.page.evaluate((v) => {
-			(window as unknown as { foxHold: boolean }).foxHold = v;
-		}, on);
-
-	/** The message whose first line is on screen, nearest the box's top: its label and where it is. */
-	async inView(): Promise<{ label: string; top: number }> {
-		const box = await this.items.boundingBox();
-		assert.ok(box);
-		const seen = await this.items.locator(".msg, details.tool").evaluateAll(
-			(els, { y, h }) =>
-				els
-					.map((e) => ({
-						label: /(?:note|step) \d{4}/.exec(e.textContent ?? "")?.[0] ?? "",
-						top: e.getBoundingClientRect().top,
-					}))
-					.filter((e) => e.label && e.top >= y && e.top < y + h),
-			{ y: box.y, h: box.height },
-		);
-		assert.ok(seen[0], "a message starts on the screen");
-		return seen[0];
-	}
-
-	/** The top of `label`'s item, as painted. */
-	topOf = (label: string): Promise<number> =>
-		this.item(label).evaluate(
-			(e) =>
-				new Promise<number>((r) =>
-					requestAnimationFrame(() =>
-						requestAnimationFrame(() => r(e.getBoundingClientRect().top)),
-					),
-				),
-		);
-
-	/** `was` is still where it was on the screen. */
-	async unmoved(was: { label: string; top: number }, when: string) {
-		const top = await this.topOf(was.label);
-		assert.ok(
-			Math.abs(top - was.top) <= 2,
-			`${was.label} stays in place ${when}: its top went from ${was.top} to ${top}`,
-		);
 	}
 }

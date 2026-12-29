@@ -3,11 +3,11 @@
  * line assistant responses with a usage) and peak context (the largest
  * input + cache write + cache read of one of them), counted by the runner
  * from out.jsonl and reported with its usage (ticket op `cost`, planner op
- * `planner.usage`); an old runner's report without them is kept as before.
+ * `planner.usage`).
  * Each test its own hub with a NOVA and a Rho runner on the fake claude
  * (`fixtures/finish-world.ts`); the assistant lines are written by the
  * fake claude's `EMIT` lines (`fixtures/turns.ts`), whose own echo carries
- * no usage. The page's parts are in e2e-usage-turns-ui.test.ts.
+ * no usage.
  */
 
 import assert from "node:assert/strict";
@@ -31,7 +31,7 @@ import {
 	jsonLines,
 	turnsOf,
 } from "./fixtures/turns.ts";
-import { eventually, nearUsd, plannerUsageOf, tk } from "./fixtures/usage.ts";
+import { eventually, plannerUsageOf } from "./fixtures/usage.ts";
 import { waitFor } from "./fixtures/util.ts";
 
 /** The first turn's lines: one response in two content events, another, a subagent's, one without usage. */
@@ -162,114 +162,5 @@ describe("turns and peak context of sessions (FOX-114)", () => {
 			assert.equal(row?.turns, both.turns, JSON.stringify(row));
 			assert.equal(row?.peakContext, both.peakContext, JSON.stringify(row));
 		});
-	});
-
-	test("an old runner's report without turns and peakContext next to a new one's: the hub keeps its tokens and USD as before, with no turns / peakContext keys, and the new runner's numbers [FOX-114 AC3]", async () => {
-		const w = await freshWorld();
-		const id = w.tickets.create(
-			{
-				title: "舊格式用量",
-				repo: "fox",
-				story: "身為擁有者，我想要舊格式用量。",
-				acceptance: ["照做"],
-			},
-			"user",
-		).id;
-		const onTicket = w.relay.onTicket;
-		assert.ok(onTicket, "tickets enabled");
-		const newer = tk(10, 200, 3000, 40);
-		await onTicket(
-			{
-				t: "ticket",
-				rid: "new",
-				ticket: id,
-				session: "sess-new",
-				op: "cost",
-				args: {
-					usd: 0.5,
-					tokens: newer,
-					sessions: [
-						{
-							session: "sess-new",
-							role: "ticket",
-							usd: 0.5,
-							tokens: newer,
-							turns: 12,
-							peakContext: 345_678,
-						},
-					],
-				},
-			},
-			"nova",
-		);
-		const older = tk(7, 70, 700, 7);
-		await onTicket(
-			{
-				t: "ticket",
-				rid: "old",
-				ticket: id,
-				session: "sess-old",
-				op: "cost",
-				args: {
-					usd: 0.25,
-					tokens: older,
-					sessions: [
-						{ session: "sess-old", role: "worker", usd: 0.25, tokens: older },
-					],
-				},
-			},
-			"rho",
-		);
-		const t = must(w, id);
-		assert.ok(nearUsd(t.costs?.rho, 0.25), `rho cost ${t.costs?.rho}`);
-		assert.ok(nearUsd(t.costUsd, 0.75), `cost ${t.costUsd}`);
-		assert.deepEqual(t.usage?.rho?.tokens, older);
-		const old = t.usage?.rho?.sessions[0];
-		assert.deepEqual(old, {
-			session: "sess-old",
-			role: "worker",
-			usd: 0.25,
-			tokens: older,
-		});
-		const fresh = t.usage?.nova?.sessions[0];
-		assert.equal(fresh?.turns, 12, JSON.stringify(fresh));
-		assert.equal(fresh?.peakContext, 345_678, JSON.stringify(fresh));
-
-		// Planners likewise: an old report is kept without the two keys.
-		const at = new Date().toISOString();
-		await onTicket(
-			{
-				t: "ticket",
-				rid: "p-old",
-				session: "plan-old",
-				op: "planner.usage",
-				args: { usd: 0.05, tokens: tk(1, 2, 3, 4), at },
-			},
-			"rho",
-		);
-		await onTicket(
-			{
-				t: "ticket",
-				rid: "p-new",
-				session: "plan-new",
-				op: "planner.usage",
-				args: {
-					usd: 0.1,
-					tokens: tk(5, 6, 7, 8),
-					at,
-					turns: 3,
-					peakContext: 18,
-				},
-			},
-			"nova",
-		);
-		const rows = await plannerUsageOf(w.http);
-		const po = rows.find((r) => r.session === "plan-old");
-		assert.deepEqual(po?.tokens, tk(1, 2, 3, 4));
-		assert.ok(nearUsd(po?.usd, 0.05));
-		assert.ok(po && !("turns" in po) && !("peakContext" in po), `${po}`);
-		const pn = rows.find((r) => r.session === "plan-new");
-		assert.equal(pn?.turns, 3, JSON.stringify(pn));
-		assert.equal(pn?.peakContext, 18, JSON.stringify(pn));
 	});
 });

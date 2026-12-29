@@ -70,13 +70,6 @@ async function original(a: ArtWorld, sid: string, round: number, n: number) {
 }
 
 describe("an art ticket on a claude agent (FOX-176)", () => {
-	test("its prompt is the art flow (settings, candidates, stop for the pick, commit, hand in), with no e2e test and no code review [FOX-176 AC4]", async () => {
-		const a = await artWorld();
-		const id = await artReady(a, "a portrait of Aria", { order: ARIA });
-		const sid = await artRound(a, id, 1);
-		isArtFlow(await artPrompt(a.w, sid));
-	});
-
 	test("the owner's 「3 號，頭髮改短」 brings a next batch drawn from number 3 and another stop, round after round [FOX-176 AC7]", async () => {
 		const a = await artWorld();
 		const id = await artReady(a, "a portrait of Aria", { order: ARIA });

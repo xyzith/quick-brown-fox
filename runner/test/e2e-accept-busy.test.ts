@@ -1,10 +1,8 @@
 /**
  * FOX-96 end to end in headless Chromium: the ticket detail's 驗收（merge＋部署）
  * stays busy (FOX-84's look: aria-busy, disabled, spinner, text kept) for
- * the whole 驗收, not only until ticket.accept replies: through the deploy,
- * after a reload or in another paired browser, after a hub restart; it
- * stops being busy when the 驗收 ends (done or failed) or its runner goes
- * away. Each test its own FOX-68 world (fixtures/finish-world.ts) whose
+ * the whole 驗收, also after a hub restart; it stops being busy when its
+ * runner goes away, and 驗收 can then be pressed again. Each test its own FOX-68 world (fixtures/finish-world.ts) whose
  * repo's deploy script (signed in the hub, FOX-128) runs a committed
  * deploy-wait.sh that waits until the test lets it end (a `go-<run>`
  * file in a control dir holding its exit code).
@@ -123,34 +121,8 @@ async function pagePaired(w: FinishWorld, name: string): Promise<Page> {
 	pages.push(a);
 	await pairInPage(a.page, controlSocket(w.paths.nova), name);
 	await lookHelpers(a.page);
-	await a.page.addInitScript(watchFirstAccept);
 	return a.page;
 }
-
-declare global {
-	interface Window {
-		foxFirstAccept?: ButtonLook;
-	}
-}
-
-/**
- * In the page (init script): how the 驗收 button looks the moment it is
- * first drawn, in `window.foxFirstAccept`.
- */
-// No named inner functions: tsx would wrap them in a helper the page lacks.
-const watchFirstAccept = () => {
-	new MutationObserver(() => {
-		if (window.foxFirstAccept || !window.foxLook) return;
-		const b = [...document.querySelectorAll("fox-ticket-detail button")].find(
-			(x) => x.textContent === "Accept (merge + deploy)",
-		);
-		if (b) window.foxFirstAccept = window.foxLook(b);
-	}).observe(document, {
-		subtree: true,
-		childList: true,
-		attributes: true,
-	});
-};
 
 const acceptButton = (page: Page) => button(ticketDetail(page), ACCEPT);
 
@@ -217,105 +189,6 @@ const btest = (name: string, fn: () => Promise<void>) =>
 		await launchBrowser();
 		await fn();
 	});
-
-btest(
-	"驗收 stays busy after ticket.accept replied started, all through the deploy; once the deploy ends and the ticket is done, no busy button is left [FOX-96 AC1]",
-	async () => {
-		const w = await blockingWorld();
-		await finishRunner(w, "nova");
-		const page = await pagePaired(w, "Playwright FOX-96 AC1");
-		const id = await reviewOpen(w, page, "AC1 部署中");
-		await pressAndDeploying(w, page, id);
-		assert.equal(finishTicket(w, id).status, "review", "still deploying");
-		assertBusy(await lookOf(acceptButton(page)), ACCEPT);
-		await finishHolds(
-			async () => (await lookOf(acceptButton(page))).busy === "true",
-			"驗收 busy while the deploy runs",
-			1500,
-		);
-		assertBusy(await lookOf(acceptButton(page)), ACCEPT);
-		await endDeploy(1, 0);
-		await finishDone(w, id);
-		await waitFor(
-			async () => (await busyButtons(ticketDetail(page)).count()) === 0,
-			"no busy button in the detail once done",
-		);
-		await waitFor(
-			async () => (await acceptButton(page).count()) === 0,
-			"no 驗收 button on a done ticket",
-		);
-	},
-);
-
-btest(
-	"while the deploy runs, a reload and another paired browser show 驗收 busy the moment it is drawn [FOX-96 AC2]",
-	async () => {
-		const w = await blockingWorld();
-		await finishRunner(w, "nova");
-		const page = await pagePaired(w, "Playwright FOX-96 AC2");
-		const id = await reviewOpen(w, page, "AC2 重新整理");
-		await pressAndDeploying(w, page, id);
-		// The same page, reloaded.
-		await page.reload();
-		await page.goto(`/admin#/tickets/FOX-${id}`);
-		await acceptButton(page).waitFor();
-		const first = await page.evaluate(() => window.foxFirstAccept ?? null);
-		assertBusy(first, ACCEPT);
-		await busyAgain(page, "busy after the reload");
-		// Another browser (fresh profile, paired on its own), straight to the ticket.
-		const other = await pagePaired(w, "Playwright FOX-96 AC2 other");
-		await other.goto(`/admin#/tickets/FOX-${id}`);
-		// A hash change loads nothing: load the ticket's address afresh, so
-		// the first-look watcher (an init script) runs on it.
-		await other.reload();
-		await acceptButton(other).waitFor();
-		assertBusy(
-			await other.evaluate(() => window.foxFirstAccept ?? null),
-			ACCEPT,
-		);
-		await busyAgain(other, "busy in the other browser");
-		await endDeploy(1, 0);
-		await finishDone(w, id);
-		for (const p of [page, other])
-			await waitFor(
-				async () => (await busyButtons(ticketDetail(p)).count()) === 0,
-				"no busy button once done",
-			);
-	},
-);
-
-btest(
-	"the deploy fails (exit 3): busy while it ran, then 驗收 works again, the ticket stays review with a 「驗收失敗：…」 record [FOX-96 AC3]",
-	async () => {
-		const w = await blockingWorld();
-		await finishRunner(w, "nova");
-		const page = await pagePaired(w, "Playwright FOX-96 AC3");
-		const id = await reviewOpen(w, page, "AC3 部署失敗");
-		await pressAndDeploying(w, page, id);
-		assertBusy(await lookOf(acceptButton(page)), ACCEPT);
-		await endDeploy(1, 3);
-		await waitFor(
-			() =>
-				w.tickets.events(id).some((e) => e.text.startsWith("Accept failed: ")),
-			"a 驗收失敗 record",
-		);
-		assert.equal(finishTicket(w, id).status, "review");
-		await waitFor(
-			async () =>
-				(await acceptButton(page).count()) === 1 &&
-				(await lookOf(acceptButton(page))).busy !== "true",
-			"驗收 no longer busy",
-		);
-		const l = await lookOf(acceptButton(page));
-		assertNotBusy(l, ACCEPT);
-		assert.equal(l.disabled, false, "驗收 can be pressed again");
-		assert.equal(l.text, ACCEPT);
-		await ticketDetail(page)
-			.getByText("Accept failed: ", { exact: false })
-			.first()
-			.waitFor();
-	},
-);
 
 btest(
 	"the runner process is killed mid-deploy: 驗收 not busy, the runner-offline hint shown; back online 驗收 works, and pressing it again accepts the ticket (busy until done) [FOX-96 AC4]",

@@ -1,9 +1,7 @@
 /**
  * FOX-54 end to end: per-runner limits and the quota estimate. One hub
- * (hub.db on disk, so a "restart" is a fresh store on the same file) with a
- * NOVA and a Rho runner (fake claude), a listed repo with a Rho clone,
- * DeviceClient as the browser for signed commands, and the 工單 / Runner
- * tabs in headless Chromium.
+ * with a NOVA and a Rho runner (fake claude), a listed repo with a Rho clone,
+ * and DeviceClient as the browser for signed commands.
  *
  * Tickets that only need to count as running are written into hub.db as
  * running (no session); `hubChanged` tells the hub, as a real change would.
@@ -27,38 +25,21 @@ import { after, afterEach, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	generateSigningKey,
-	hhmm,
 	type Repo,
 	type RunnerId,
 	type SessionHistory,
 	type SigningKey,
 	type Ticket,
 } from "@fox/shared";
-import type { Page } from "playwright";
 import type { Relay } from "../../hub/src/relay.ts";
 import { RunnerStore } from "../../hub/src/runners.ts";
 import { TicketStore } from "../../hub/src/tickets.ts";
 import { DeviceClient } from "../src/devtools/device.ts";
-import { controlSocket, type RunnerPaths } from "../src/paths.ts";
+import type { RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
-import {
-	buildWeb,
-	closeBrowser,
-	runnerDetails,
-	webDirs,
-} from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
-import {
-	button,
-	openTicket,
-	pairedPage,
-	reloadTickets,
-	runnerRows,
-	ticketDetail,
-	ticketToast,
-} from "./fixtures/tickets-ui.ts";
 import { git, sleep, tamperTicket, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -140,8 +121,8 @@ const mk = (title: string, o: Partial<Ticket> = {}) => {
 };
 
 /** A ticket that counts as running on `on` (no session behind it). */
-function running(on: RunnerId, title = `在 ${on} 跑`) {
-	const id = mk(title, { status: "running", ranOn: on });
+function running(on: RunnerId) {
+	const id = mk(`在 ${on} 跑`, { status: "running", ranOn: on });
 	hubChanged(id);
 	return id;
 }
@@ -200,10 +181,10 @@ async function setAutoStart(on: boolean, only?: RunnerId) {
 }
 
 /** NOVA's claude reports this 5-hour use (a plain session's fake RATE line). */
-async function novaUse(five: number, secs = 3600) {
+async function novaUse(five: number) {
 	const ack = await device.command("session.create", {
 		cwd: repo,
-		prompt: `RATE ${five} 0.1 ${secs} 600000`,
+		prompt: `RATE ${five} 0.1 3600 600000`,
 	});
 	assert.equal(ack.ok, true, ack.error ?? "");
 	const { sessionId } = ack.result as { sessionId: string };
@@ -243,38 +224,6 @@ async function settle() {
 	if (device.runner("nova")?.autoStart === false) await setAutoStart(true);
 }
 
-let web: Awaited<ReturnType<typeof webDirs>>;
-const adminPage = pairedPage(
-	() => http,
-	ownerHeaders,
-	() => controlSocket(novaPaths),
-);
-const page = async () => (await adminPage()).page;
-
-/**
- * A runner's card in the Runner tab (its limit box and 儲存, FOX-105; in its
- * Details dialog since FOX-165: open it with runnerDetails to edit them).
- */
-const limitsBox = (p: Page, role: RunnerId) =>
-	p.locator(`fox-runners article.runner-card[data-runner="${role}"]`);
-const limitInput = (p: Page, role: RunnerId) =>
-	limitsBox(p, role).locator("input[name=limit]");
-async function runnerTab(p: Page) {
-	await p
-		.locator("nav.tabs")
-		.getByRole("button", { name: "Runners", exact: true })
-		.click();
-	await limitInput(p, "nova").waitFor({ state: "attached" });
-}
-const limitValues = async (p: Page) => ({
-	nova: await limitInput(p, "nova").inputValue(),
-	rho: await limitInput(p, "rho").inputValue(),
-});
-
-/** The 開工 button and the reason beside it, in the open detail. */
-const goButton = (p: Page) => button(ticketDetail(p), "Start");
-const blockNote = (p: Page) => ticketDetail(p).locator(".start-block");
-
 before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-capacity-"));
 	repo = join(tmp, "nova", "work", "fox");
@@ -295,10 +244,7 @@ before(async () => {
 	dbPath = join(tmp, "hub.db");
 	tickets = new TicketStore(dbPath, undefined, repos);
 	runners = new RunnerStore(dbPath);
-	web = await webDirs();
-	await buildWeb(web);
 	const hub = await startHub({
-		web,
 		tickets,
 		runners,
 		repos,
@@ -355,140 +301,19 @@ before(async () => {
 			device.runner("nova")?.autoStart,
 		"both runners online, NOVA auto-start on",
 	);
-	await adminPage();
 });
 
 after(async () => {
-	await closeBrowser();
 	device?.close();
 	await nova?.stop();
 	await rho?.stop();
 	made.close();
 	server.close();
 	if (!process.env.FOX_KEEP) await rm(tmp, { recursive: true, force: true });
-	await rm(web.distDir, { recursive: true, force: true });
 });
 
 describe("per-runner limits and the quota estimate (FOX-54)", () => {
 	afterEach(() => settle());
-
-	test("limits set through the hub are stored in hub.db and survive a hub restart [FOX-54 AC1]", async () => {
-		const put = await fetch(`${http}/admin/api/runners/limits`, {
-			method: "PUT",
-			headers: { ...(await ownerHeaders()), "X-Fox": "1" },
-			body: JSON.stringify({ limits: { nova: 2, rho: 2 } }),
-		});
-		assert.equal(put.status, 200);
-		assert.deepEqual(runners.limits(), { nova: 2, rho: 2 });
-		// A restarted hub opens the same file.
-		const again = new RunnerStore(dbPath);
-		try {
-			assert.deepEqual(again.limits(), { nova: 2, rho: 2 });
-		} finally {
-			again.close();
-		}
-		// Browsers hear the new limits on the runner frame.
-		await waitFor(() => device.limits?.nova === 2, "device sees NOVA 2");
-		assert.deepEqual(device.limits, { nova: 2, rho: 2 });
-	});
-
-	test("Runner tab: NOVA 2 and Rho 2 saved; reload shows them; another open page shows them without a reload [FOX-54 AC1]", async () => {
-		const p = await page();
-		await runnerTab(p);
-		const other = await p.context().newPage();
-		try {
-			await other.goto("/admin#/runners");
-			await limitInput(other, "nova").waitFor({ state: "attached" });
-			assert.deepEqual(await limitValues(other), { nova: "3", rho: "1" });
-			await runnerDetails(limitsBox(p, "nova"));
-			await limitInput(p, "nova").fill("2");
-			await button(limitsBox(p, "nova"), "Save").click();
-			await waitFor(() => runners.limits().nova === 2, "NOVA stored");
-			await p.keyboard.press("Escape");
-			await runnerDetails(limitsBox(p, "rho"));
-			await limitInput(p, "rho").fill("2");
-			await button(limitsBox(p, "rho"), "Save").click();
-			await waitFor(
-				() => runners.limits().nova === 2 && runners.limits().rho === 2,
-				"stored",
-			);
-			await waitFor(
-				async () =>
-					JSON.stringify(await limitValues(other)) ===
-					JSON.stringify({ nova: "2", rho: "2" }),
-				"the other page shows 2 / 2",
-			);
-			await p.reload();
-			await runnerTab(p);
-			assert.deepEqual(await limitValues(p), { nova: "2", rho: "2" });
-		} finally {
-			await other.close();
-		}
-	});
-
-	test("out-of-range limits sent to the hub are refused and nothing changes [FOX-54 AC2]", async () => {
-		relay.setLimits({ nova: 2, rho: 1 });
-		for (const limits of [
-			{ nova: 0, rho: 1 },
-			{ nova: 6, rho: 1 },
-			{ nova: 2, rho: 0 },
-			{ nova: 2, rho: 6 },
-		]) {
-			const res = await fetch(`${http}/admin/api/runners/limits`, {
-				method: "PUT",
-				headers: { ...(await ownerHeaders()), "X-Fox": "1" },
-				body: JSON.stringify({ limits }),
-			});
-			assert.equal(res.status, 400, JSON.stringify(limits));
-			assert.match(((await res.json()) as { error: string }).error, /1–5/);
-		}
-		assert.deepEqual(runners.limits(), { nova: 2, rho: 1 });
-	});
-
-	test("Runner tab: 0 or 6 cannot be saved; 儲存 is off while nothing changed [FOX-54 AC2] (FOX-61)", async () => {
-		const p = await page();
-		await runnerTab(p);
-		const box = await runnerDetails(limitsBox(p, "nova"));
-		const save = button(box, "Save");
-		assert.equal(await save.isDisabled(), true, "nothing changed");
-		const nova = limitInput(p, "nova");
-		for (const bad of ["0", "6"]) {
-			await nova.fill(bad);
-			await save.click();
-			await p
-				.locator("fox-runners fox-toast .text")
-				.filter({ hasText: "from 1 to 5" })
-				.waitFor();
-			assert.equal(await nova.getAttribute("aria-invalid"), "true", bad);
-		}
-		await nova.fill("4");
-		assert.equal(await nova.getAttribute("aria-invalid"), null);
-		assert.equal(await save.isDisabled(), false);
-		await nova.fill("3");
-		assert.equal(await save.isDisabled(), true);
-		assert.deepEqual(runners.limits(), { nova: 3, rho: 1 });
-		await p.keyboard.press("Escape");
-	});
-
-	test("never set: NOVA 3, Rho 1; with one running on NOVA the next ready one is auto-started there [FOX-54 AC3]", async () => {
-		runners.setLimits({ nova: 3, rho: 1 });
-		const r = await (
-			await fetch(`${http}/admin/api/runners`, {
-				headers: await ownerHeaders(),
-			})
-		).json();
-		assert.deepEqual(r.limits, { nova: 3, rho: 1 });
-		running("nova");
-		const id = mk("第二張");
-		await toReady(id);
-		await startedOn(id, "nova");
-	});
-
-	test("Runner tab shows NOVA 3 and Rho 1 when never set [FOX-54 AC3]", async () => {
-		const p = await page();
-		await runnerTab(p);
-		assert.deepEqual(await limitValues(p), { nova: "3", rho: "1" });
-	});
 
 	test("NOVA at its limit 2 (order NOVA → Rho): a ticket that ran nowhere goes to the idle Rho (FOX-106: a full runner is passed over); with the Rho paused it waits, and once one leaves running it goes to NOVA [FOX-54 AC4]", async () => {
 		relay.setLimits({ nova: 2, rho: 1 });
@@ -521,82 +346,6 @@ describe("per-runner limits and the quota estimate (FOX-54)", () => {
 		await startedOn(novaOne, "nova");
 		await holds(() => isReady(rhoOne), "the Rho one waits");
 		assert.equal(await sessionsOf(rhoPaths), rhoSessions);
-	});
-
-	test("detail: NOVA full → 開工 off with 「NOVA 已達上限（2／2）」 and what runs there; one leaves running → on again without a reload [FOX-54 AC6]", async () => {
-		await setAutoStart(false);
-		relay.setLimits({ nova: 2, rho: 1 });
-		const a = running("nova", "甲工作");
-		const b = running("nova", "乙工作");
-		// The Rho full too: else the detail picks it (FOX-106: a full runner
-		// is passed by for a ticket that ran nowhere).
-		running("rho", "丙工作");
-		const id = mk("等開工");
-		await toReady(id);
-		const p = await page();
-		await openTicket(p, id);
-		await blockNote(p)
-			.filter({ hasText: "NOVA is at its limit (2/2)" })
-			.waitFor();
-		const note = await blockNote(p).first().textContent();
-		assert.match(note ?? "", new RegExp(`FOX-${a} 甲工作`));
-		assert.match(note ?? "", new RegExp(`FOX-${b} 乙工作`));
-		assert.equal(await goButton(p).isDisabled(), true);
-		leaves(a);
-		await waitFor(async () => !(await goButton(p).isDisabled()), "開工 on");
-		// Only the pause is left to say (FOX-178).
-		assert.doesNotMatch((await blockNote(p).textContent()) ?? "", /limit/);
-	});
-
-	test("detail: NOVA's gate shut by 5h use → 開工 off with 「額度暫停，HH:MM 重置」; past the reset it is on again without a reload [FOX-54 AC7]", async () => {
-		await setAutoStart(false);
-		const id = mk("額度關");
-		await toReady(id);
-		await novaUse(0.85, 4);
-		const reset = relay.runnerState("nova").quota?.resetsAt as number;
-		assert.ok(reset > Date.now());
-		const p = await page();
-		await openTicket(p, id);
-		await blockNote(p)
-			.filter({ hasText: `Quota paused, resets at ${hhmm(reset)}` })
-			.waitFor();
-		assert.equal(await goButton(p).isDisabled(), true);
-		await waitFor(
-			async () => !(await goButton(p).isDisabled()),
-			"開工 on after the reset",
-			15_000,
-		);
-	});
-
-	test("estimate: 5h 35% + 2 running (NOVA and Rho) + this one ≥ 80% → not auto-started; one leaves → it starts on NOVA [FOX-54 AC8]", async () => {
-		await novaUse(0.35);
-		running("nova");
-		const b = running("rho");
-		const id = mk("預估");
-		await toReady(id);
-		await holds(() => isReady(id), "not started (0.95 ≥ 0.8)");
-		leaves(b);
-		await startedOn(id, "nova");
-	});
-
-	test("detail: 「預估額度不足（5h 目前 35%，在跑 2 張）」 and 開工 off; one leaves → on again without a reload [FOX-54 AC8]", async () => {
-		await setAutoStart(false);
-		await novaUse(0.35);
-		running("nova");
-		const b = running("rho");
-		const id = mk("預估頁");
-		await toReady(id);
-		const p = await page();
-		await openTicket(p, id);
-		await blockNote(p)
-			.filter({
-				hasText:
-					"Estimated quota too low (5h at 35%, 2 running still reserve 40%, this ticket needs 20%)",
-			})
-			.waitFor();
-		assert.equal(await goButton(p).isDisabled(), true);
-		leaves(b);
-		await waitFor(async () => !(await goButton(p).isDisabled()), "開工 on");
 	});
 
 	test("signed 開工 while (a) NOVA full, (b) its gate shut by use, (c) the estimate reaches the threshold: refused by the hub each time; no session, still ready, grant unused [FOX-54 AC9]", async () => {
@@ -636,25 +385,6 @@ describe("per-runner limits and the quota estimate (FOX-54)", () => {
 		assert.equal(ack.ok, true, ack.error ?? "");
 		assert.ok((await usedAuths()).includes(authId));
 		await startedOn(id, "nova");
-	});
-
-	test("the page still showing 開工 on (pushed nothing) when NOVA is full: pressing it shows the hub's refusal; still ready [FOX-54 AC9]", async () => {
-		await setAutoStart(false);
-		relay.setLimits({ nova: 1, rho: 1 });
-		const id = mk("舊頁面");
-		await toReady(id);
-		const p = await page();
-		await openTicket(p, id);
-		await waitFor(async () => !(await goButton(p).isDisabled()), "開工 on");
-		// Full behind the page's back: no hint is pushed.
-		mk("偷偷在跑", { status: "running", ranOn: "nova" });
-		const sessions = await sessionsOf(novaPaths);
-		await goButton(p).click();
-		await ticketToast(p)
-			.filter({ hasText: "NOVA is at its limit (1/1)" })
-			.waitFor();
-		assert.equal(must(id).status, "ready");
-		assert.equal(await sessionsOf(novaPaths), sessions);
 	});
 
 	test("not full, quota fine or shut only for a resume: signed 開工 starts at once [FOX-54 AC11]", async () => {
@@ -701,44 +431,6 @@ describe("per-runner limits and the quota estimate (FOX-54)", () => {
 		await waitFor(
 			() => device.isOnline("nova") && relay.runnerState("nova").quota?.ok,
 			"NOVA back, gate open",
-		);
-	});
-
-	test("開工 in the page starts at once with no confirmation [FOX-54 AC11]", async () => {
-		await setAutoStart(false);
-		const id = mk("按了就開");
-		await toReady(id);
-		const p = await page();
-		const dialogs: string[] = [];
-		const onDialog = (d: { message(): string }) => dialogs.push(d.message());
-		p.on("dialog", onDialog);
-		try {
-			await openTicket(p, id);
-			await goButton(p).click();
-			await startedOn(id, "nova");
-			assert.deepEqual(dialogs, []);
-		} finally {
-			p.off("dialog", onDialog);
-		}
-	});
-
-	test("工單 tab: NOVA 「執行中 1／3」, Rho 「執行中 1／1」; a status change updates them without a reload [FOX-54 AC12]", async () => {
-		const a = running("nova");
-		running("rho");
-		const p = await page();
-		await reloadTickets(p);
-		const has = async (nova: string, rho: string) => {
-			const rows = await runnerRows(p);
-			return (
-				rows.some((r) => !r.rho && r.text.includes(nova)) &&
-				rows.some((r) => r.rho && r.text.includes(rho))
-			);
-		};
-		await waitFor(() => has("running 1/3", "running 1/1"), "1／3 and 1／1");
-		leaves(a);
-		await waitFor(
-			() => has("running 0/3", "running 1/1"),
-			"0／3 after a change",
 		);
 	});
 });

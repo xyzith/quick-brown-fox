@@ -88,6 +88,25 @@ describe("RunnerStore capabilities (FOX-121)", () => {
 	});
 });
 
+describe("RunnerStore limits (FOX-54)", () => {
+	test("each runner's limit is kept in hub.db", () => {
+		const dir = mkdtempSync(join(tmpdir(), "fox-limits-"));
+		try {
+			const file = join(dir, "hub.db");
+			const s = new RunnerStore(file);
+			s.add("pubN", "NOVA", "nova");
+			s.add("pubP", "Rho", "rho");
+			s.setLimits({ nova: 2, rho: 3 });
+			s.close();
+			const again = new RunnerStore(file);
+			assert.deepEqual(again.limits(), { nova: 2, rho: 3 });
+			again.close();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
 describe("RunnerStore repos a runner does not handle (FOX-149)", () => {
 	test("only the pairs turned off are stored; kept in hub.db; a revoked runner is not listed", () => {
 		const dir = mkdtempSync(join(tmpdir(), "fox-repo-off-"));

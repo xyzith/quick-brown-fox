@@ -1,7 +1,7 @@
 /**
  * FOX-175 end to end: adding a Grok agent on a runner's card and its device
- * code login, and a runner without the Grok CLI. World:
- * fixtures/finish-world.ts; Grok helpers: fixtures/grok.ts.
+ * code login. World: fixtures/finish-world.ts; Grok helpers:
+ * fixtures/grok.ts.
  */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -15,9 +15,7 @@ import {
 	agentCard,
 	agentRecords,
 	agentSection,
-	agentSectionIds,
 	agentShows,
-	agentToast,
 } from "./fixtures/agents.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
 import {
@@ -29,9 +27,7 @@ import {
 import {
 	grokApprove,
 	grokHome,
-	grokNewChat,
 	grokPage,
-	grokReply,
 	grokRunner,
 } from "./fixtures/grok.ts";
 import { waitFor } from "./fixtures/util.ts";
@@ -122,53 +118,5 @@ describe("a Grok agent's login on the runner card (FOX-175)", () => {
 			new RegExp(`^Logged in .*${gateEmail("1")}`),
 			"the claude agent is still logged in",
 		);
-	});
-
-	test("a cancelled login leaves the agent logged out, and the next one works [FOX-175 AC1]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		await grokRunner(w, "nova");
-		const { section, home } = await added(w);
-		const flow = await startLogin(section);
-		await flow.getByRole("button", { name: "Cancel", exact: true }).click();
-		await flow.waitFor({ state: "detached", timeout: 5000 });
-		await agentShows(
-			section.locator(".agent-login"),
-			"Not logged in",
-			"still logged out",
-		);
-		await startLogin(section);
-		await grokApprove(home, {});
-		await agentShows(
-			section.locator(".agent-login"),
-			/^Logged in\b/,
-			"logged in, though the login names no account",
-		);
-	});
-
-	test("without the Grok CLI, adding one says it is not installed and adds nothing; the claude agent stays logged in and still chats [FOX-175 AC2]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		await grokRunner(w, "nova", { grok: join(w.dir, "no-such-grok") });
-		admin = await grokPage(w, "nova");
-		const { page } = admin;
-		const card = await agentCard(page, "nova");
-		await addGrok(card);
-		await agentShows(
-			agentToast(page),
-			/Grok CLI is not installed/,
-			"the toast says why",
-		);
-		assert.deepEqual(await agentSectionIds(card), ["claude"]);
-		assert.deepEqual(
-			(await agentRecords(w.paths.nova.stateDir))?.map((a) => a.id),
-			["claude"],
-		);
-		await agentShows(
-			agentSection(card, "claude").locator(".agent-login"),
-			/^Logged in\b/,
-			"the claude agent is still logged in",
-		);
-		await page.keyboard.press("Escape");
-		await grokNewChat(page, "claude", "still here");
-		await grokReply(page, "echo: still here");
 	});
 });

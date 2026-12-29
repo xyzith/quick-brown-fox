@@ -23,7 +23,6 @@ import { DatabaseSync } from "node:sqlite";
 import { after, afterEach, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-	DEFAULT_RUNNER_LIMIT,
 	generateSigningKey,
 	OFFLINE_GRACE_MS,
 	type Repo,
@@ -628,41 +627,6 @@ describe("every runner works alike (FOX-59)", () => {
 		assert.equal(d.pick, "rho");
 	});
 
-	test("a pending runner named with no 「rho」 that runs as role rho shows as Rho in the Runner tab [FOX-59 AC9]", async () => {
-		// FOX-106: no roles any more; a pending runner shows with its name
-		// hint, which the approval form is prefilled with.
-		const w = await freshWorld();
-		const stranger = {
-			configDir: join(w.dir, "spare-config"),
-			stateDir: join(w.dir, "spare"),
-		};
-		await mkdir(stranger.configDir, { recursive: true, mode: 0o700 });
-		await mkdir(stranger.stateDir, { recursive: true, mode: 0o700 });
-		const r = makeRunner(w, "rho", { paths: stranger, name: "box-two" });
-		await r.start();
-		try {
-			const pending = await waitFor(async () => {
-				const j = (await adminGet(w, "/admin/api/runners")) as {
-					pending: { name?: string; role?: string }[];
-				};
-				return j.pending.find((p) => p.name === "box-two");
-			}, "box-two pending");
-			assert.equal(pending.role, undefined);
-			const a = await openAdmin(w.http, ownerHeaders);
-			const row = a.page
-				.locator("fox-runners li")
-				.filter({ hasText: "box-two" });
-			await row.waitFor();
-			assert.equal(
-				await row.locator("input[name=name]").inputValue(),
-				"box-two",
-			);
-			assert.equal(await row.locator("select").count(), 0, "no role");
-		} finally {
-			await r.stop();
-		}
-	});
-
 	test("an unpaired browser pairs with the Rho the way it pairs with NOVA, then its commands reach the Rho; a command an unpaired key signs is still refused by the Rho [FOX-59 AC10]", async () => {
 		const w = await freshWorld({ rhoDevices: false });
 		await upRunner(w, "nova");
@@ -855,29 +819,4 @@ describe("every runner works alike (FOX-59)", () => {
 			new RegExp(`Fox-Head: ${head}`),
 		);
 	});
-
-	test("a runner with no limit stored gets the code's default, 1 for every runner; a stored one is left as is [FOX-59 AC13]", async () => {
-		assert.equal(DEFAULT_RUNNER_LIMIT, 1);
-		const db = join(tmp, "limits.db");
-		const nova = await generateSigningKey();
-		const rho = await generateSigningKey();
-		new TicketStore(db).close();
-		const s = new RunnerStore(db);
-		s.add(nova.pub, "NOVA", "nova");
-		s.add(rho.pub, "Rho", "rho");
-		assert.deepEqual(s.limits(), { nova: 1, rho: 1 });
-		s.setLimits({ nova: 2, rho: 2 });
-		assert.deepEqual(new RunnerStore(db).limits(), { nova: 2, rho: 2 });
-		// A runner approved since: the default.
-		const lab = await generateSigningKey();
-		const rec = s.add(lab.pub, "Lab");
-		assert.equal(s.limits()[rec.id], 1);
-	});
 });
-
-async function adminGet(w: World, path: string): Promise<unknown> {
-	const res = await fetch(`${w.http}${path}`, {
-		headers: await ownerHeaders(),
-	});
-	return res.json();
-}

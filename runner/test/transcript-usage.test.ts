@@ -1,12 +1,11 @@
 /**
- * FOX-114 end to end: the local analysis script
+ * The local analysis script (FOX-114)
  * .claude/scripts/analyze/transcript-usage/transcript-usage.mjs on
  * transcripts written into a temp dir (~/.claude/projects format, and a
  * stream-json out.jsonl): characters of tool_result per kind (the tool it
  * answers; a Bash call running `ticket test` is its own kind), each
  * turn's input / cache write / cache read / output, and per-session and
- * overall turns and peak context; several files in one run are summed
- * (AC5 per its D3: the tool that makes the numbers, not the decision).
+ * overall turns and peak context; several files in one run are summed.
  */
 
 import assert from "node:assert/strict";
@@ -188,7 +187,7 @@ function turnRows(file: string, lines: object[]) {
 }
 
 describe("transcript usage analysis script (FOX-114)", () => {
-	test("one transcript with Bash, Read, Grep, a ticket test run (array content), a sidechain's and an orphan tool_result: characters per kind, and each turn's input, cache write, cache read and output [FOX-114 AC4]", async () => {
+	test("one transcript with Bash, Read, Grep, a ticket test run (array content), a sidechain's and an orphan tool_result: characters per kind, and each turn's input, cache write, cache read and output", async () => {
 		const file = join(tmp, "one.jsonl");
 		await writeFile(file, jsonl(ONE));
 		const r = await report([file]);
@@ -222,7 +221,7 @@ describe("transcript usage analysis script (FOX-114)", () => {
 			assert.ok(h.stdout.includes(k), `${k} in ${h.stdout}`);
 	});
 
-	test("several transcripts in one run (a projects transcript found by session id, and a stream-json out.jsonl): characters per kind and turns, peak context and token totals are summed over all files [FOX-114 AC5]", async () => {
+	test("several transcripts in one run (a projects transcript found by session id, and a stream-json out.jsonl): characters per kind and turns, peak context and token totals are summed over all files", async () => {
 		const projects = join(tmp, "projects");
 		const proj = join(projects, "-srv-work-fox");
 		await mkdir(proj, { recursive: true });

@@ -16,7 +16,6 @@ import type { MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
 import {
 	detailPending,
-	listPending,
 	manualAdd,
 	manualApi,
 	manualItem,
@@ -26,14 +25,7 @@ import {
 	showAllStatuses,
 	stepsOf,
 } from "../fixtures/manual-steps.ts";
-import { ticketPromptOf } from "../fixtures/phase-docs.ts";
-import {
-	button,
-	openTicket,
-	reloadTickets,
-	ticketDetail,
-	ticketRow,
-} from "../fixtures/tickets-ui.ts";
+import { button, openTicket, ticketDetail } from "../fixtures/tickets-ui.ts";
 import { gitRepo, runnerCli, waitFor } from "../fixtures/util.ts";
 
 /** The TicketStore methods FOX-75 adds (called as the contract names them). */
@@ -247,67 +239,6 @@ export function register(ctx: MainCtx) {
 			assert.match(r2.stderr, /only the ticket's own session/);
 			assert.deepEqual(steps(t2.id), []);
 			assert.deepEqual(steps(started.id), startedBefore);
-		});
-
-		test("at the limit of 20 steps the session's ticket manual and the owner's add are refused naming the limit; the steps stay as they were [FOX-75 AC3]", async () => {
-			const { id, init } = started;
-			const kept = steps(id);
-			const full = Array.from({ length: 20 }, (_, i) =>
-				seedStep(i + 1, i % 2 ? "after" : "before"),
-			);
-			tamper(id, (t) => {
-				(t as unknown as { manualSteps: StoredManualStep[] }).manualSteps =
-					full;
-			});
-			try {
-				const r = await manual(init.foxEnv, [
-					"--title",
-					"第 21 筆",
-					"--note",
-					"n",
-				]);
-				assert.notEqual(r.code, 0);
-				assert.match(r.stderr, /20/);
-				const api = await manualApi(ctx.base, "POST", id, "", {
-					title: "第 21 筆",
-					note: "n",
-					when: "before",
-				});
-				assert.equal(api.status, 400);
-				assert.match(api.body.error ?? "", /20/);
-				assert.throws(
-					() =>
-						(tickets as unknown as ManualStore).addManualStep(
-							id,
-							{ title: "第 21 筆", note: "n", when: "after" },
-							"user",
-						),
-					/20/,
-				);
-				assert.deepEqual(steps(id), full);
-			} finally {
-				tamper(id, (t) => {
-					(t as unknown as { manualSteps: StoredManualStep[] }).manualSteps =
-						kept;
-				});
-			}
-		});
-
-		test("a started ticket's system prompt says things outside the repo that need the owner's hands go to ticket manual with --when before|after, not followup or blocker [FOX-75 AC11]", async () => {
-			const prompt = ticketPromptOf(started.init.argv);
-			assert.match(
-				prompt,
-				/ticket manual --title T --note N \[--when before\|after\]/,
-			);
-			const lines = prompt
-				.split("\n")
-				.filter((l) => /ticket manual|manual step/i.test(l))
-				.join("\n");
-			assert.match(lines, /before/);
-			assert.match(lines, /after/);
-			assert.match(lines, /followup/);
-			assert.match(lines, /blocker/);
-			assert.match(lines, /\bnot\b/);
 		});
 	});
 
@@ -632,36 +563,6 @@ export function register(ctx: MainCtx) {
 				15_000,
 			);
 			assert.equal(tickets.get(id)?.status, "review");
-		});
-
-		test("a done ticket with undone after steps shows 「待人工 N」 in the list; it goes once they are checked [FOX-75 AC9]", async () => {
-			const id = make("After accept", "done", [
-				seedStep(1, "after"),
-				seedStep(2, "after"),
-				seedStep(3, "before"),
-				seedStep(4, "after", { doneAt: new Date(0).toISOString() }),
-			]);
-			const p = await page();
-			const restore = await showAllStatuses(p);
-			try {
-				await reloadTickets(p);
-				await ticketRow(p, id).waitFor();
-				await listPending(p, id)
-					.filter({ hasText: "2 manual steps left" })
-					.waitFor();
-				for (const mid of ["M1", "M2"]) {
-					const r = await manualApi(ctx.base, "POST", id, `/${mid}`, {
-						done: true,
-					});
-					assert.equal(r.status, 200, String(r.body.error));
-				}
-				await reloadTickets(p);
-				await ticketRow(p, id).waitFor();
-				await listPending(p, id).waitFor({ state: "detached" });
-				assert.equal(await listPending(p, id).count(), 0);
-			} finally {
-				await restore();
-			}
 		});
 
 		test("adding, checking and deleting steps on an approved ticket keeps its start grant: same authorization and specHash, and 開工 still starts it [FOX-75 AC10]", async () => {

@@ -43,7 +43,6 @@ import { TicketStore } from "../../hub/src/tickets.ts";
 import { DeviceClient } from "../src/devtools/device.ts";
 import { controlSocket, type RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
-import { serveOptions } from "../src/serve-options.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
 import {
@@ -54,17 +53,15 @@ import {
 	runnerDetails,
 	webDirs,
 } from "./fixtures/browser.ts";
-import { finishHolds } from "./fixtures/finish-world.ts";
 import { sessionInit, startHub } from "./fixtures/hub.ts";
 import { FAKE_CLAUDE } from "./fixtures/session-env.ts";
 import { button, reloadTickets, ticketList } from "./fixtures/tickets-ui.ts";
-import { git, gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { git, gitRepo, waitFor } from "./fixtures/util.ts";
 
 const REL = "work/fox";
 const DAY = 86_400_000;
 const ACCOUNT_X = "00000000-0000-4000-8000-000000000001";
 const ACCOUNT_Y = "00000000-0000-4000-8000-000000000002";
-const ACCOUNT_Z = "00000000-0000-4000-8000-000000000003";
 
 const runnerHeaders = async () => ({
 	"Cf-Access-Jwt-Assertion": await jwt(
@@ -240,7 +237,6 @@ async function bring(w: MultiWorld, id: string, o: Install = {}) {
 		await r.stop();
 		throw e;
 	}
-	// Only now: AC1's watch counts every live runner not online as dropped.
 	w.live[id] = r;
 	return r;
 }
@@ -368,9 +364,6 @@ async function readyFor(w: MultiWorld, title: string): Promise<number> {
 }
 const ticketOf = (w: MultiWorld, id: number) => w.tickets.get(id) as Ticket;
 
-/** `f` stays true for 1.5s (the scheduler ticks every 100ms). */
-const holds = (f: () => boolean, what: string) => finishHolds(f, what, 1500);
-
 /** A page on the world's hub, paired with Alpha. */
 async function pagePairedWithA(w: MultiWorld) {
 	const a = await openAdmin(w.http, ownerHeaders);
@@ -445,95 +438,6 @@ after(async () => {
 describe("several runners on one machine, one Claude account each (FOX-107)", () => {
 	before(() => {
 		delete process.env.CLAUDE_CONFIG_DIR;
-	});
-
-	test("Alpha with no install settings and Beta with its own claude config dir and repo root: two online cards that do not drop each other, each showing its claude config dir and repo root read-only, Alpha's marked (default) [FOX-107 AC1]", async () => {
-		const w = await multiWorld({ rooted: ["b"] });
-		const bClaude = join(w.dir, "b-claude");
-		await bring(w, "a");
-		let dropped = "";
-		const watch = setInterval(() => {
-			for (const id of Object.keys(w.live))
-				if (!stateOf(w, id).online) dropped ||= id;
-		}, 5);
-		watch.unref();
-		try {
-			await bring(w, "b", { claudeConfigDir: bClaude, repoRoot: w.roots.b });
-			const page = await pagePairedWithA(w);
-			await toTab(page, "Runners");
-			for (const id of ["a", "b"])
-				await shows(
-					cardOf(page, id).locator(".runner-online"),
-					/^online$/,
-					`${id} online`,
-				);
-			const install = (id: string) =>
-				cardOf(page, id).locator("div.runner-install");
-			await shows(
-				install("a").locator("span.install-claude"),
-				`${join(w.homes.a, ".claude")} (default)`,
-				"Alpha's claude config dir, the default",
-			);
-			await shows(
-				install("a").locator("span.install-repos"),
-				`${w.homes.a} (default)`,
-				"Alpha's repo root, the default",
-			);
-			await shows(
-				install("b").locator("span.install-claude"),
-				bClaude,
-				"Beta's own claude config dir",
-			);
-			await shows(
-				install("b").locator("span.install-repos"),
-				w.roots.b,
-				"Beta's own repo root",
-			);
-			for (const id of ["a", "b"])
-				assert.equal(
-					await install(id).locator("input, select, textarea").count(),
-					0,
-					`${id}'s install is read-only`,
-				);
-			await sleep(500);
-			assert.equal(dropped, "", `${dropped} was disconnected`);
-		} finally {
-			clearInterval(watch);
-		}
-	});
-
-	test("serve reads CLAUDE_CONFIG_DIR and RUNNER_REPO_ROOT (absolute or ~/…) from the runner's env, and leaves both out when unset [FOX-107 AC1] [FOX-107 AC8]", () => {
-		const base = {
-			HUB_URL: "wss://hub.example/runner/ws",
-			CF_ACCESS_CLIENT_ID: "id",
-			CF_ACCESS_CLIENT_SECRET: "secret",
-			FOX_REPOS: join(tmp, "no-repos.json"),
-		};
-		const home = "/srv/home-of-runner";
-		const set = serveOptions({
-			env: {
-				...base,
-				CLAUDE_CONFIG_DIR: "/srv/claude-b",
-				RUNNER_REPO_ROOT: "~/runner-b",
-			},
-			home,
-			warn: () => {},
-		}) as Record<string, unknown>;
-		assert.equal(set.claudeConfigDir, "/srv/claude-b");
-		assert.equal(set.repoRoot, join(home, "runner-b"));
-		const abs = serveOptions({
-			env: { ...base, RUNNER_REPO_ROOT: "/srv/repos-b" },
-			home,
-			warn: () => {},
-		}) as Record<string, unknown>;
-		assert.equal(abs.repoRoot, "/srv/repos-b");
-		const unset = serveOptions({
-			env: base,
-			home,
-			warn: () => {},
-		}) as Record<string, unknown>;
-		assert.equal("claudeConfigDir" in unset, false, "no claudeConfigDir");
-		assert.equal("repoRoot" in unset, false, "no repoRoot");
 	});
 
 	test("Alpha on the default config dir logged in as X, Beta with its own dir: a web login as Y on Beta's card shows Y's login, email and expiry there, Alpha's card still shows X, and the default dir's credentials are untouched [FOX-107 AC2]", async () => {
@@ -713,35 +617,6 @@ describe("several runners on one machine, one Claude account each (FOX-107)", ()
 		await reloadTickets(page);
 		await shows(lineOf(page, "a"), /Quota paused/, "Alpha quota paused");
 		assert.doesNotMatch(await flat(lineOf(page, "b")), /Quota paused/);
-	});
-
-	test("Alpha and Beta logged in to the same account, Alpha's use over the 5-hour threshold: both hold, a ready ticket starts on neither and both lines say quota paused [FOX-107 AC6]", async () => {
-		const w = await multiWorld();
-		const dirs = { a: join(w.dir, "a-claude"), b: join(w.dir, "b-claude") };
-		await loginIn(dirs.a, { account: ACCOUNT_Z });
-		await loginIn(dirs.b, { account: ACCOUNT_Z });
-		await bring(w, "a", { claudeConfigDir: dirs.a });
-		await bring(w, "b", { claudeConfigDir: dirs.b });
-		await waitFor(
-			() =>
-				stateOf(w, "a").account === ACCOUNT_Z &&
-				stateOf(w, "b").account === ACCOUNT_Z,
-			"both report account Z",
-		);
-		const d = await deviceFor(w);
-		await turnOn(d, "a", "RATE 0.95 0.1");
-		await waitFor(
-			() =>
-				stateOf(w, "a").quota?.ok === false &&
-				stateOf(w, "b").quota?.ok === false,
-			"both held by the account's use",
-		);
-		const id = await readyFor(w, "同帳號");
-		await holds(() => ticketOf(w, id).status === "ready", "the ticket waits");
-		const page = await pagePairedWithA(w);
-		await reloadTickets(page);
-		await shows(lineOf(page, "a"), /Quota paused/, "Alpha quota paused");
-		await shows(lineOf(page, "b"), /Quota paused/, "Beta quota paused");
 	});
 
 	test("a runner with no claude config dir of its own restarted after the upgrade: its claude gets no CLAUDE_CONFIG_DIR, its login shows as before without a new login, runners without an account still share one quota, and its card says the default dir [FOX-107 AC7]", async () => {

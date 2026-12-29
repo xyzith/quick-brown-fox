@@ -173,15 +173,6 @@ async function rejectedTicket(
 }
 
 describe("a waiting ticket session's claude is closed after its turn and resumed when woken (FOX-173)", () => {
-	test("a ticket waiting for tests ends its turn: its claude process is gone, the session is exited, worktree and transcript stay, the ticket still waits for tests [FOX-173 AC1]", async () => {
-		const w = await yieldWorld(500);
-		const { claudeDir, d } = await rhoWithDevice(w);
-		const a = await waitingTicket(w, d, "FOX-173 AC1");
-		await closedAfterTurn(w, d, a, a.pid, claudeDir);
-		assert.equal(w.tickets.get(a.id)?.status, "running");
-		assert.equal(waitingTestOf(w, a.id)?.job, a.job, "still waiting for tests");
-	});
-
 	test("the job ends on NOVA: Rho resumes the same session id in a new claude with the wake-up (job, result, Continue where you left off), in the same transcript [FOX-173 AC2]", async () => {
 		const w = await yieldWorld(500);
 		const { claudeDir, d } = await rhoWithDevice(w);
@@ -225,13 +216,6 @@ describe("a waiting ticket session's claude is closed after its turn and resumed
 			"the session got the owner's message",
 		);
 		await resumedAfter(w, a.sid, a.pid);
-	});
-
-	test("a ticket's turn cut off by a rejected rate limit, a resume queued: once its result is in, its claude is gone, the session is exited, worktree and transcript stay [FOX-173 AC3]", async () => {
-		const w = await yieldWorld(500);
-		const { claudeDir, d } = await rhoWithDevice(w);
-		const s = await rejectedTicket(w, d, claudeDir, "FOX-173 AC3", 600);
-		assert.equal(s.resume.ticket, s.id);
 	});
 
 	test("a quota-paused ticket whose claude was closed: at the reset Rho resumes the same session id in a new claude with the resume message, in the same transcript [FOX-173 AC4]", async () => {

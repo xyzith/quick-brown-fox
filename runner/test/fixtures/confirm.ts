@@ -6,28 +6,6 @@
  */
 import type { Locator, Page, Request, Route } from "playwright";
 
-/** The element that has the focus, as the user sees it. */
-export interface Focused {
-	tag: string;
-	text: string;
-	/** Whether it carries the `danger` class. */
-	danger: boolean;
-}
-
-/** The focused element, looking into open shadow roots; null for none (body). */
-export const focusedButton = (page: Page): Promise<Focused | null> =>
-	page.evaluate(() => {
-		let a: Element | null = document.activeElement;
-		while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-		if (!a || a === document.body || a === document.documentElement)
-			return null;
-		return {
-			tag: a.tagName.toLowerCase(),
-			text: (a.textContent ?? "").trim(),
-			danger: a.classList.contains("danger"),
-		};
-	});
-
 /** Whether `button` carries the `danger` class. */
 export const isDanger = (button: Locator) =>
 	button.evaluate((b) => b.classList.contains("danger"));

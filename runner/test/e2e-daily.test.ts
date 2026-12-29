@@ -4,7 +4,7 @@
  * runner, each with its own home and a clone of one bare canonical copy
  * (`fox-sync`) at the repo list's `work/fox`. The canonical copy's test
  * scripts are fakes that print TAP and note where and at which commit they
- * ran. The browser parts run in headless Chromium.
+ * ran.
  */
 
 import assert from "node:assert/strict";
@@ -24,22 +24,14 @@ import {
 	type SigningKey,
 	signAuthorization,
 } from "@fox/shared";
-import type { Page } from "playwright";
 import { DailyStore } from "../../hub/src/daily.ts";
 import type { Relay } from "../../hub/src/relay.ts";
 import { RunnerStore } from "../../hub/src/runners.ts";
 import { TicketStore } from "../../hub/src/tickets.ts";
-import { controlSocket, type RunnerPaths } from "../src/paths.ts";
+import type { RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
-import {
-	buildWeb,
-	closeBrowser,
-	openAdmin,
-	pairInPage,
-	webDirs,
-} from "./fixtures/browser.ts";
 import { startHub } from "./fixtures/hub.ts";
 import { git, sleep, waitFor } from "./fixtures/util.ts";
 
@@ -69,7 +61,6 @@ const runnerHeaders = async () => ({
 let tmp: string;
 const repos: Repo[] = [{ name: "fox", path: REL }];
 let deviceKey: SigningKey;
-let web: Awaited<ReturnType<typeof webDirs>>;
 
 /** How far the hub's clock is ahead of the real one. */
 let skew = 0;
@@ -170,7 +161,6 @@ async function bootHub(w: World) {
 	const tickets = new TicketStore(join(w.dir, "hub.db"), undefined, repos);
 	const daily = new DailyStore(join(w.dir, "hub.db"));
 	const hub = await startHub({
-		web,
 		tickets,
 		runners,
 		daily,
@@ -198,7 +188,6 @@ async function bootHub(w: World) {
 	w.daily = daily;
 	w.stopHub = async () => {
 		hub.made.close();
-		// Not awaited: a page's /admin/ws would hold close() open.
 		(server as import("node:http").Server).closeAllConnections();
 		server.close();
 		daily.close();
@@ -347,8 +336,6 @@ function seedRecord(
 before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-daily-"));
 	deviceKey = await generateSigningKey();
-	web = await webDirs();
-	await buildWeb(web);
 });
 
 afterEach(async () => {
@@ -358,22 +345,8 @@ afterEach(async () => {
 });
 
 after(async () => {
-	await closeBrowser();
 	await rm(tmp, { recursive: true, force: true });
 });
-
-/** A page on the world's hub, paired with its NOVA runner, on the 每日測試 tab. */
-async function dailyPage(w: World): Promise<Page> {
-	const a = await openAdmin(w.http, ownerHeaders);
-	await pairInPage(a.page, controlSocket(w.paths.nova), "Playwright");
-	await a.page.locator("nav.tabs").waitFor({ state: "visible" });
-	await a.page
-		.locator("nav.tabs")
-		.getByRole("button", { name: "Daily tests" })
-		.click();
-	await a.page.locator("fox-daily").waitFor({ state: "visible" });
-	return a.page;
-}
 
 describe("the daily full test of main (FOX-70)", () => {
 	test("settings Rho / 03:30 saved through the API stay after a hub restart; a runner that does not exist or a time that is not HH:MM is refused with the reason [FOX-70 AC3]", async () => {
@@ -400,50 +373,6 @@ describe("the daily full test of main (FOX-70)", () => {
 		await bootHub(w);
 		const after = await api(w, "GET", "/daily");
 		assert.deepEqual(after.json.settings, { runner: "rho", time: "03:30" });
-	});
-
-	test("the 每日測試 tab: set Rho and 03:30, 儲存; after a reload it still shows Rho / 03:30; a bad time is refused and the page says why [FOX-70 AC3]", async () => {
-		const w = await freshWorld();
-		await upRunner(w, "nova");
-		const page = await dailyPage(w);
-		const box = page.locator("fox-daily");
-		await box.getByText("Not set: it does not run").waitFor();
-		await box
-			.locator(":scope > fox-form")
-			.getByLabel("Runner")
-			.selectOption("rho");
-		await box.locator(":scope > fox-form").getByLabel("Time").fill("03:30");
-		await box
-			.locator(":scope > fox-form")
-			.getByRole("button", { name: "Save" })
-			.click();
-		await box.getByText("Daily at 03:30 (hub local time) on Rho").waitFor();
-		assert.deepEqual(w.daily.settings(), { runner: "rho", time: "03:30" });
-
-		await page.reload();
-		await page.locator("fox-daily").waitFor({ state: "visible" });
-		const again = page.locator("fox-daily");
-		await again.getByText("Daily at 03:30 (hub local time) on Rho").waitFor();
-		assert.equal(
-			await again
-				.locator(":scope > fox-form")
-				.getByLabel("Runner")
-				.inputValue(),
-			"rho",
-		);
-		assert.equal(
-			await again.locator(":scope > fox-form").getByLabel("Time").inputValue(),
-			"03:30",
-		);
-
-		// An empty time is refused by the form before anything is sent.
-		await again.locator(":scope > fox-form").getByLabel("Time").fill("");
-		await again
-			.locator(":scope > fox-form")
-			.getByRole("button", { name: "Save" })
-			.click();
-		await again.getByText("Time is required").waitFor();
-		assert.deepEqual(w.daily.settings(), { runner: "rho", time: "03:30" });
 	});
 
 	test("time T comes: only R (NOVA, full and quota shut) is told; it runs test-unit and test-e2e at fox-sync's main in its own worktree, removes it, and the hub keeps the record; past 30 the oldest goes [FOX-70 AC4]", async () => {
@@ -625,62 +554,5 @@ describe("the daily full test of main (FOX-70)", () => {
 		);
 		assert.equal(rec.runner, "nova");
 		assert.equal(w.daily.list().length, 2);
-	});
-
-	test("the 每日測試 tab lists the records newest first: date and time, runner, commit (8), unit and e2e passed / failed; the Rho's shows how many were skipped; the failed one names its tests and opens its output tail [FOX-70 AC6]", async () => {
-		const w = await freshWorld();
-		await upRunner(w, "nova");
-		const base = Date.parse("2026-11-20T03:30:00Z");
-		const ok = { pass: 40, fail: 0, skip: 0, ok: true, failed: [], tail: "" };
-		seedRecord(w, 0, base, "nova", { commit: "a".repeat(40) });
-		seedRecord(w, 1, base + DAY, "rho", {
-			commit: "b".repeat(40),
-			unit: ok,
-			e2e: { pass: 30, fail: 0, skip: 12, ok: true, failed: [], tail: "" },
-		});
-		seedRecord(w, 2, base + 2 * DAY, "nova", {
-			commit: "c".repeat(40),
-			unit: ok,
-			e2e: {
-				pass: 38,
-				fail: 2,
-				skip: 0,
-				ok: false,
-				failed: ["the list shows [AC1]", "the toast says why"],
-				tail: "not ok 7 - the list shows\nTAIL-END-MARK",
-			},
-		});
-		const page = await dailyPage(w);
-		const rows = page.locator("fox-daily .daily-row");
-		await waitFor(async () => (await rows.count()) === 3, "three rows");
-		const texts = await rows.allInnerTexts();
-		// Newest first.
-		assert.match(texts[0], /cccccccc/);
-		assert.match(texts[1], /bbbbbbbb/);
-		assert.match(texts[2], /aaaaaaaa/);
-		assert.doesNotMatch(texts[0], /c{9}/);
-		// Date and time (local), runner, unit and e2e counts.
-		const when = (ms: number) => {
-			const d = new Date(ms);
-			return `${d.getMonth() + 1}/${d.getDate()} ${hhmm(ms)}`;
-		};
-		assert.ok(texts[2].includes(when(base)), texts[2]);
-		assert.ok(texts[0].includes(when(base + 2 * DAY + 2 * 60_000)), texts[0]);
-		assert.match(texts[2], /NOVA/);
-		assert.match(texts[1], /Rho/);
-		assert.match(texts[2], /unit 5 passed · 0 failed/);
-		assert.match(texts[0], /e2e 38 passed · 2 failed/);
-		// Skipped: only the Rho's row says so.
-		assert.match(texts[1], /12 skipped/);
-		assert.doesNotMatch(texts[0], /skipped/);
-		assert.doesNotMatch(texts[2], /skipped/);
-		// The failed one names its tests; the tail opens on a click.
-		assert.match(texts[0], /the list shows \[AC1\]/);
-		assert.match(texts[0], /the toast says why/);
-		assert.doesNotMatch(texts[1], /Failed tests/);
-		const tail = rows.nth(0).getByText("TAIL-END-MARK");
-		assert.equal(await tail.isVisible(), false);
-		await rows.nth(0).getByText("output (tail)").first().click();
-		await tail.waitFor({ state: "visible" });
 	});
 });

@@ -6,6 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runDaily } from "../src/daily.ts";
+import {
+	DAILY_TEST_TIMEOUT_MS,
+	TICKET_TEST_TIMEOUT_MS,
+} from "../src/ticket-run.ts";
 
 const git = (cwd: string, ...args: string[]) =>
 	execFileSync(
@@ -63,4 +67,9 @@ test("runDaily removes what an earlier run killed with the runner left behind, t
 		git(up, "rev-parse", "main"),
 	);
 	assert.equal(again.ran, false);
+});
+
+test("the daily suites get 60 min each, a ticket session's ticket test 28 (FOX-124)", () => {
+	assert.equal(DAILY_TEST_TIMEOUT_MS, 60 * 60_000);
+	assert.equal(TICKET_TEST_TIMEOUT_MS, 28 * 60_000);
 });

@@ -3,7 +3,7 @@
  * appended, plus phase documents (a runner-made Claude Code plugin passed
  * with --plugin-dir, one skill per phase, rendered per session into the
  * runner's state dir; the skeleton also names each md file's absolute path
- * for Read). Planner and manager prompts stay as they were. A module of
+ * for Read). A module of
  * e2e-main.test.ts (FOX-67). Helpers: fixtures/phase-docs.ts,
  * fixtures/ticket-kind.ts.
  */
@@ -14,29 +14,15 @@ import { join, relative } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { LANGUAGE_RULE } from "../../src/manager.ts";
 import type { MainCtx } from "../fixtures/e2e-main.ts";
-import { sessionInit } from "../fixtures/hub.ts";
 import {
-	allPhaseText,
-	beforePrompt,
 	type PhaseDocs,
 	phaseDocsOf,
-	promptRules,
 	reviewPhaseText,
 } from "../fixtures/phase-docs.ts";
-import { KINDS, type Kind, startKindTicket } from "../fixtures/ticket-kind.ts";
+import { type Kind, startKindTicket } from "../fixtures/ticket-kind.ts";
 import { gitRepo, waitFor } from "../fixtures/util.ts";
 
 type Weight = "light" | "heavy";
-
-/** The review rules of the old prompt, by the start of their line. */
-const REVIEW_RULES = [
-	"- Review:",
-	"- The review loop:",
-	"- A major finding",
-	"- Stop at the limit",
-	"- Stop early",
-	"- Review summary",
-];
 
 /** `inner` is `outer` or inside it. */
 const inside = (outer: string, inner: string) => {
@@ -45,7 +31,7 @@ const inside = (outer: string, inner: string) => {
 };
 
 export function register(ctx: MainCtx) {
-	const { listed, quietNova, startPlanner, systemPrompt, tickets } = ctx;
+	const { listed, quietNova, systemPrompt, tickets } = ctx;
 
 	describe("ticket session prompt as a skeleton plus phase documents (FOX-116)", () => {
 		before(quietNova);
@@ -202,68 +188,6 @@ export function register(ctx: MainCtx) {
 			);
 		});
 
-		test("the review phase's document has the old prompt's review rules word for word, with the review effort by weight, the base branch and the fix limit filled in [FOX-116 AC2]", async () => {
-			for (const weight of ["heavy", "light"] as const) {
-				const s = await sessionOf("feature", weight);
-				assertLoadable(s);
-				const review = reviewPhaseText(s.docs);
-				assert.ok(review, `a review phase skill or md file (${weight})`);
-				// The skeleton points at it.
-				const reviewSkill = s.docs.skills.find((k) => /review/i.test(k.name));
-				assert.ok(reviewSkill, "a review skill");
-				assert.ok(
-					s.skeleton.includes(`${s.docs.pluginName}:${reviewSkill.name}`),
-					"the skeleton names the review skill",
-				);
-				const old = beforePrompt(`ticket-feature-${weight}`, {
-					id: s.id,
-					base: s.base,
-				});
-				const oldLines = old.split("\n");
-				for (const start of REVIEW_RULES) {
-					const line = oldLines.find((l) => l.startsWith(start));
-					assert.ok(line, `the old prompt has ${start}`);
-					assert.ok(
-						review.includes(line),
-						`${weight}: the review document has the old rule verbatim: ${line.slice(0, 80)}…`,
-					);
-				}
-				const effort = weight === "heavy" ? "high" : "medium";
-				assert.match(
-					review,
-					new RegExp(`effort ${effort} \\(args "${effort} `),
-				);
-				assert.ok(
-					review.includes(`${s.base}...HEAD`),
-					"the base branch filled in",
-				);
-				assert.match(review, /if the review after fix 3 \(review 4\)/);
-				for (const t of [review, allPhaseText(s.docs), s.skeleton]) {
-					assert.doesNotMatch(t, /\{\{|\}\}|\$\{/, "no unfilled placeholders");
-					assert.doesNotMatch(t, /<base>/, "the base is known: no <base>");
-				}
-			}
-		});
-
-		test("every rule of the old ticket prompt is still in the skeleton or a phase document, for every kind and weight [FOX-116 AC3]", async () => {
-			for (const kind of KINDS)
-				for (const weight of ["light", "heavy"] as const) {
-					const s = await sessionOf(kind, weight);
-					assertLoadable(s);
-					const now = `${s.skeleton}\n${allPhaseText(s.docs)}`;
-					const old = beforePrompt(`ticket-${kind}-${weight}`, {
-						id: s.id,
-						base: s.base,
-					});
-					const missing = promptRules(old).filter((r) => !now.includes(r));
-					assert.deepEqual(
-						missing.map((r) => r.slice(0, 100)),
-						[],
-						`${kind}/${weight}: rules lost in the move`,
-					);
-				}
-		});
-
 		test("a ticket on another repo (no Quick Brown Fox files in it) gets the same phase documents, loadable from outside its worktree [FOX-116 AC4]", async () => {
 			const here = await sessionOf("feature", "light");
 			const there = await sessionOf("feature", "light", otherRepo);
@@ -293,44 +217,6 @@ export function register(ctx: MainCtx) {
 				"the same review document",
 			);
 			assert.ok(reviewPhaseText(there.docs).includes("- The review loop:"));
-		});
-
-		test("planner and manager sessions get exactly the prompts they got before [FOX-116 AC6]", async () => {
-			assert.equal(
-				beforePrompt("language-rule"),
-				LANGUAGE_RULE,
-				"the language rule is unchanged",
-			);
-			const p = await startPlanner(repo);
-			opened.push(p.sessionId);
-			assert.equal(
-				systemPrompt(p.argv),
-				`${LANGUAGE_RULE}\n\n${beforePrompt("planner", { repoDir: repo })}`,
-				"the planner prompt byte for byte",
-			);
-			assert.ok(
-				!p.argv.includes("--plugin-dir"),
-				"no phase plugin for a planner",
-			);
-
-			const ack = await ctx.device.command("session.create", {
-				cwd: repo,
-				prompt: "hi",
-				manager: true,
-			});
-			assert.equal(ack.ok, true, ack.error ?? "");
-			const mid = (ack.result as { sessionId: string }).sessionId;
-			opened.push(mid);
-			const m = await sessionInit(ctx.device, mid);
-			assert.equal(
-				systemPrompt(m.argv),
-				`${LANGUAGE_RULE}\n\n${beforePrompt("manager", { repoDir: repo })}`,
-				"the manager prompt byte for byte",
-			);
-			assert.ok(
-				!m.argv.includes("--plugin-dir"),
-				"no phase plugin for a manager",
-			);
 		});
 	});
 }

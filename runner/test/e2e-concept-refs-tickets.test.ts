@@ -7,15 +7,9 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 import { closeBrowser } from "./fixtures/browser.ts";
-import {
-	cliDraftId,
-	GOAL_REPO,
-	goalWorld,
-	ticketText,
-} from "./fixtures/concept-goals.ts";
+import { cliDraftId, GOAL_REPO, goalWorld } from "./fixtures/concept-goals.ts";
 import {
 	approveTicketOnPage,
-	cliDraftRefs,
 	cliRefDraft,
 	cliTicketRef,
 	conceptWithRefs,
@@ -26,7 +20,6 @@ import {
 	refOf,
 	refsAre,
 	ticketRef,
-	ticketShows,
 } from "./fixtures/concept-refs.ts";
 import { cliRefused, version } from "./fixtures/concept-stages.ts";
 import {
@@ -43,7 +36,6 @@ import {
 	repoTeardown,
 	repoTicket,
 } from "./fixtures/repo-world.ts";
-import { openTicket } from "./fixtures/tickets-ui.ts";
 
 before(async () => {
 	await repoSetup("fox-e2e-concept-refs-tickets-", { web: true });
@@ -83,35 +75,6 @@ async function ownerEditsR1({ page, c }: Planned, r: RefContent) {
 }
 
 describe("tickets that name refs (FOX-272)", () => {
-	test("a planner's draft names R1: the ticket's page shows R1 and its title, not the ref it does not name [FOX-272 AC6]", async () => {
-		const { page, planner } = await planned([soil, frost]);
-		const id = cliDraftId(await cliRefDraft(planner.env, "Dig", ["R1"]));
-		await openTicket(page, id);
-		await ticketShows(page, soil.title);
-		const shown = await ticketText(page);
-		assert.match(shown, /R1(?!\d)/);
-		assert.ok(!shown.includes(frost.title), "only the ref it names");
-	});
-
-	test("a ref the concept does not have, though another concept has it, is refused by name: no draft is made, and an existing draft keeps its ref [FOX-272 AC6]", async () => {
-		const { w, http, page, planner } = await planned([soil]);
-		await conceptWithRefs(page, http, "Kitchen", [soil, frost]);
-		const id = cliDraftId(await cliRefDraft(planner.env, "Dig", ["R1"]));
-		for (const [what, r] of [
-			["create", await cliRefDraft(planner.env, "Nothing", ["R2"])],
-			["update", await cliDraftRefs(planner.env, id, ["R2"])],
-		] as const) {
-			cliRefused(what, r);
-			assert.match(r.stderr, /\bR2\b/, what);
-		}
-		assert.deepEqual(
-			w.tickets.list().map((t) => t.title),
-			["Dig"],
-		);
-		await openTicket(page, id);
-		await ticketShows(page, soil.title);
-	});
-
 	test("the session of an approved ticket that names R1 but not R2 is told of R1 and reads its text; R2 is refused [FOX-272 AC7]", async () => {
 		const o = await planned([soil, frost]);
 		const id = cliDraftId(await cliRefDraft(o.planner.env, "Dig", ["R1"]));

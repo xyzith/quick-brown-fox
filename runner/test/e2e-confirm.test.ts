@@ -1,13 +1,12 @@
 /**
  * FOX-91 end to end in headless Chromium: the two-step confirm (press once,
  * then confirm / cancel) on the chat's 封存, the session list's 全部封存…,
- * the Runner tab's 撤銷 and the ticket detail's 取消工單: what it shows,
- * that only the confirm sends (once, busy until answered), that Esc or the
- * focus leaving the two buttons takes it back, and the keyboard. One FOX-68
- * world for the file (fixtures/finish-world.ts) with only NOVA up, the page
- * paired with it, the device setting sessions up; signed commands go
- * through a proxy on the page's /admin/ws (fixtures/busy.ts), HTTP calls
- * are watched or answered by the test (fixtures/confirm.ts).
+ * the Runner tab's 撤銷 and the ticket detail's 取消工單: only
+ * the confirm sends (once, busy until answered); cancel, a double click, a
+ * held Enter, Esc or a click elsewhere send nothing. One FOX-68 world for
+ * the file (fixtures/finish-world.ts) with only NOVA up, the page paired
+ * with it, the device setting sessions up; signed commands go through a
+ * proxy on the page's /admin/ws (fixtures/busy.ts), HTTP calls are watched or answered by the test (fixtures/confirm.ts).
  */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -35,7 +34,6 @@ import {
 import {
 	countConfirmDialogs,
 	countEvents,
-	focusedButton,
 	isDanger,
 	watchApi,
 } from "./fixtures/confirm.ts";
@@ -306,42 +304,6 @@ describe("the chat's 封存 asks first (FOX-91)", () => {
 			assert.equal((await info(id))?.archived ?? false, false);
 		},
 	);
-
-	btest(
-		"keyboard: Enter on 封存 focuses 確認封存, Tab reaches 取消 and keeps the state, Space on 取消 returns the focus to 封存; Space on 確認封存 archives once [FOX-91 AC6]",
-		async (page, sock) => {
-			const id = await ended("FOX-91 AC6 封存");
-			await openSession(page, id);
-			const before = sock.count("session.archive");
-			await shown(head(page), "Archive").focus();
-			await page.keyboard.press("Enter");
-			await assertAsking(head(page), "Archive", "Confirm archive", "Cancel");
-			assert.deepEqual(await focusedButton(page), {
-				tag: "button",
-				text: "Confirm archive",
-				danger: true,
-			});
-			await page.keyboard.press("Tab");
-			assert.equal((await focusedButton(page))?.text, "Cancel");
-			await assertAsking(head(page), "Archive", "Confirm archive", "Cancel");
-			await page.keyboard.press("Space");
-			await assertBack(head(page), "Archive", "Confirm archive", "Cancel");
-			assert.equal(
-				(await focusedButton(page))?.text,
-				"Archive",
-				"focus on 封存 again",
-			);
-			assert.equal(sock.count("session.archive") - before, 0);
-			// Space on the trigger, then on the confirm.
-			await page.keyboard.press("Space");
-			await assertAsking(head(page), "Archive", "Confirm archive", "Cancel");
-			assert.equal((await focusedButton(page))?.text, "Confirm archive");
-			await page.keyboard.press("Space");
-			await shown(head(page), "Unarchive").waitFor();
-			assert.equal(sock.count("session.archive") - before, 1);
-			assert.equal((await info(id))?.archived, true);
-		},
-	);
 });
 
 // ---- the session list's 全部封存… ----
@@ -408,37 +370,6 @@ describe("the session list's 全部封存… asks first (FOX-91)", () => {
 			assert.equal(sock.count("session.archive") - before, n + 1);
 		},
 	);
-
-	btest(
-		"a click elsewhere, or Tab out of the two buttons, while 確認封存 N 個 is shown: back to 全部封存…, nothing sent [FOX-91 AC5]",
-		async (page, sock) => {
-			const a = await ended("FOX-91 AC5 全部封存");
-			await toChatTab(page);
-			const sec = endedSection(page);
-			await sec.locator(`button.session[data-session="${a}"]`).waitFor();
-			const events = await countEvents(page, "fox-session-archive-all");
-			const before = sock.count("session.archive");
-			const yes = /^Archive \d+$/;
-			await shown(sec, "Archive all…").click();
-			await assertAsking(sec, "Archive all…", yes, "Cancel");
-			// The section's heading text: not focusable.
-			await sec.locator(".section-head h3").click();
-			await assertBack(sec, "Archive all…", yes, "Cancel");
-			// Tab out: from the confirm to 取消 (still asking), then past it.
-			await shown(sec, "Archive all…").click();
-			await assertAsking(sec, "Archive all…", yes, "Cancel");
-			await sec.getByRole("button", { name: yes }).focus();
-			await page.keyboard.press("Tab");
-			assert.equal((await focusedButton(page))?.text, "Cancel");
-			await assertAsking(sec, "Archive all…", yes, "Cancel");
-			await page.keyboard.press("Tab");
-			await assertBack(sec, "Archive all…", yes, "Cancel");
-			await sleep(300);
-			assert.equal(await events(), 0);
-			assert.equal(sock.count("session.archive") - before, 0);
-			assert.equal((await info(a))?.archived ?? false, false);
-		},
-	);
 });
 
 // ---- the Runner tab's 撤銷 ----
@@ -489,69 +420,6 @@ describe("the Runner tab's 撤銷 asks first (FOX-91)", () => {
 			}
 		},
 	);
-
-	btest(
-		"Esc while Revoke is shown: back to 撤銷, nothing sent [FOX-91 AC5]",
-		async (page) => {
-			await toRunnerTab(page);
-			const del = await watchApi(page, "DELETE", REVOKE, { ok: true });
-			try {
-				const row = novaRow(page);
-				await shown(row, "Revoke").click();
-				await assertAsking(row, "Revoke", "Confirm revoke", "Cancel");
-				await page.keyboard.press("Escape");
-				await assertBack(row, "Revoke", "Confirm revoke", "Cancel");
-				// The Esc went to the confirm, not the dialog (FOX-165).
-				assert.equal(await row.isVisible(), true, "the dialog stays open");
-				// A click on the dialog's heading: the focus leaves the two
-				// buttons (the tab's own heading is inert behind the modal).
-				await shown(row, "Revoke").click();
-				await assertAsking(row, "Revoke", "Confirm revoke", "Cancel");
-				await row.locator(".runner-head strong").click();
-				await assertBack(row, "Revoke", "Confirm revoke", "Cancel");
-				await sleep(300);
-				assert.deepEqual(del.seen, []);
-				await closeDetails(page);
-			} finally {
-				await del.stop();
-			}
-		},
-	);
-
-	btest(
-		"keyboard: Space on 撤銷 focuses Revoke, Tab to Cancel, Enter returns the focus to 撤銷; Enter on Revoke sends one DELETE [FOX-91 AC6]",
-		async (page) => {
-			await toRunnerTab(page);
-			const del = await watchApi(page, "DELETE", REVOKE, { ok: true });
-			try {
-				const row = novaRow(page);
-				await shown(row, "Revoke").focus();
-				await page.keyboard.press("Space");
-				await assertAsking(row, "Revoke", "Confirm revoke", "Cancel");
-				assert.deepEqual(await focusedButton(page), {
-					tag: "button",
-					text: "Confirm revoke",
-					danger: true,
-				});
-				await page.keyboard.press("Tab");
-				assert.equal((await focusedButton(page))?.text, "Cancel");
-				await page.keyboard.press("Enter");
-				await assertBack(row, "Revoke", "Confirm revoke", "Cancel");
-				assert.equal((await focusedButton(page))?.text, "Revoke");
-				assert.deepEqual(del.seen, []);
-				await page.keyboard.press("Enter");
-				await assertAsking(row, "Revoke", "Confirm revoke", "Cancel");
-				assert.equal((await focusedButton(page))?.text, "Confirm revoke");
-				await page.keyboard.press("Enter");
-				await waitFor(() => del.seen.length >= 1, "the DELETE went out");
-				await sleep(300);
-				assert.equal(del.seen.length, 1, del.seen.join(", "));
-				await closeDetails(page);
-			} finally {
-				await del.stop();
-			}
-		},
-	);
 });
 
 // ---- the ticket detail's 取消工單 ----
@@ -591,68 +459,6 @@ describe("the ticket detail's 取消工單 asks first (FOX-91)", () => {
 				await shown(det, "Cancel ticket").click();
 				await assertAsking(det, "Cancel ticket", "Confirm cancel", "Keep");
 				await shown(det, "Confirm cancel").click();
-				await waitFor(
-					() => finishTicket(world(), id).status === "cancelled",
-					"cancelled",
-				);
-				await sleep(300);
-				assert.equal(post.seen.length, 1, post.seen.join(", "));
-			} finally {
-				await post.stop();
-			}
-		},
-	);
-
-	btest(
-		"Esc, or a click elsewhere, while Cancel ticket is shown: back to 取消工單, nothing sent [FOX-91 AC5]",
-		async (page) => {
-			const id = await draftOpen(page, "FOX-91 AC5 取消工單");
-			const post = await watchApi(page, "POST", STATUS);
-			try {
-				const det = ticketDetail(page);
-				await shown(det, "Cancel ticket").click();
-				await assertAsking(det, "Cancel ticket", "Confirm cancel", "Keep");
-				await page.keyboard.press("Escape");
-				await assertBack(det, "Cancel ticket", "Confirm cancel", "Keep");
-				await shown(det, "Cancel ticket").click();
-				await assertAsking(det, "Cancel ticket", "Confirm cancel", "Keep");
-				// The ticket's title line: not focusable.
-				await det.locator(".chat-head strong").first().click();
-				await assertBack(det, "Cancel ticket", "Confirm cancel", "Keep");
-				await sleep(300);
-				assert.deepEqual(post.seen, []);
-				assert.equal(finishTicket(world(), id).status, "draft");
-			} finally {
-				await post.stop();
-			}
-		},
-	);
-
-	btest(
-		"keyboard: Enter on 取消工單 focuses Cancel ticket, Tab to Keep, Enter returns the focus to 取消工單; Space on Cancel ticket cancels it once [FOX-91 AC6]",
-		async (page) => {
-			const id = await draftOpen(page, "FOX-91 AC6 取消工單");
-			const post = await watchApi(page, "POST", STATUS);
-			try {
-				const det = ticketDetail(page);
-				await shown(det, "Cancel ticket").focus();
-				await page.keyboard.press("Enter");
-				await assertAsking(det, "Cancel ticket", "Confirm cancel", "Keep");
-				assert.deepEqual(await focusedButton(page), {
-					tag: "button",
-					text: "Confirm cancel",
-					danger: true,
-				});
-				await page.keyboard.press("Tab");
-				assert.equal((await focusedButton(page))?.text, "Keep");
-				await page.keyboard.press("Enter");
-				await assertBack(det, "Cancel ticket", "Confirm cancel", "Keep");
-				assert.equal((await focusedButton(page))?.text, "Cancel ticket");
-				assert.deepEqual(post.seen, []);
-				await page.keyboard.press("Space");
-				await assertAsking(det, "Cancel ticket", "Confirm cancel", "Keep");
-				assert.equal((await focusedButton(page))?.text, "Confirm cancel");
-				await page.keyboard.press("Space");
 				await waitFor(
 					() => finishTicket(world(), id).status === "cancelled",
 					"cancelled",

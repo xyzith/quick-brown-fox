@@ -81,19 +81,16 @@ export interface AdminPage {
 /**
  * A fresh browser profile (new context: empty IndexedDB and localStorage)
  * on `${http}/admin`. `headers` is called now; call `refreshHeaders` when a
- * test runs long enough for the JWT to expire. `timezoneId`: the browser's
- * time zone (the machine's by default).
+ * test runs long enough for the JWT to expire.
  */
 export async function openAdmin(
 	http: string,
 	headers: () => Promise<Record<string, string>>,
-	o: { timezoneId?: string } = {},
 ): Promise<AdminPage & { refreshHeaders(): Promise<void> }> {
 	const browser = await launchBrowser();
 	const context = await browser.newContext({
 		baseURL: http,
 		extraHTTPHeaders: await headers(),
-		...o,
 	});
 	const page = await context.newPage();
 	const errors = watchErrors(page);
@@ -109,7 +106,7 @@ export async function openAdmin(
 }
 
 /** Collects console errors (Chromium logs CSP violations there) and page errors. */
-export function watchErrors(page: Page): string[] {
+function watchErrors(page: Page): string[] {
 	const errors: string[] = [];
 	page.on("console", (m: ConsoleMessage) => {
 		if (m.type() === "error") errors.push(`console: ${m.text()}`);
@@ -205,22 +202,4 @@ export async function runnerDetails(card: Locator): Promise<Locator> {
 			.click({ timeout: 10_000 });
 	await dialog.waitFor({ state: "visible", timeout: 5000 });
 	return dialog;
-}
-
-/**
- * Drags a runner card by its grip with the mouse onto the top of the `to`
- * card (FOX-165), so it lands just before it.
- */
-export async function dragGrip(page: Page, from: Locator, to: Locator) {
-	const grip = from.locator(".grip");
-	await grip.scrollIntoViewIfNeeded({ timeout: 5000 });
-	const g = await grip.boundingBox();
-	if (!g) throw new Error("dragGrip: the grip is not shown");
-	await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
-	await page.mouse.down();
-	await to.scrollIntoViewIfNeeded();
-	const t = await to.boundingBox();
-	if (!t) throw new Error("dragGrip: the target card is not shown");
-	await page.mouse.move(t.x + t.width / 2, t.y + 4, { steps: 12 });
-	await page.mouse.up();
 }

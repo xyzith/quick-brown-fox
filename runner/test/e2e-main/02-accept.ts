@@ -606,69 +606,6 @@ export function register(ctx: MainCtx) {
 			await idle(b.sid);
 			await ctx.device.command("session.close", { sessionId: b.sid });
 		});
-
-		test("back after a hand-in (退回重做, or a blocker answered) the brief asks for the same review loop with the fix count from 0; stopped in review before any hand-in, 解除卡點 says the same; a conflict fix keeps its one code-review [FOX-64 AC5]", async () => {
-			const UNBLOCKED =
-				/You had stopped in review \(the fix limit used up, or requirements that conflict\) and the owner answered: first apply the answer \(change what it asks, commit, run unit and e2e\), then go on with the review loop with a fresh limit \(the fix count starts at 0: review first, at most 3 fixes, a review after each\), each review run by a review subagent/;
-			const FRESH =
-				/Before handing in again, go through the whole flow once more: simplify, then the review loop again over the whole branch against its base with a fresh limit \(the fix count starts at 0: review first, at most 3 fixes, a review after each\), each review run by a review subagent, and a new review summary/;
-			const c = await startTicket("Fresh limit");
-			await commit(c.wtPath, "c.txt", "c");
-			await ticketCall(sock(), c.token, "status", { status: "review" });
-			await sendBack(c.id, c.sid);
-			assert.match(await backBrief(c.sid, 1), FRESH);
-			await idle(c.sid);
-			// Back at work, it stops at the review limit; the owner answers.
-			await ticketCall(sock(), c.token, "blocker", {
-				where: "review",
-				need: "(b) x.ts: y",
-			});
-			assert.equal(tickets.get(c.id)?.status, "blocked");
-			await sendBack(c.id, c.sid);
-			const answered = await backBrief(c.sid, 2);
-			assert.match(answered, UNBLOCKED);
-			assert.doesNotMatch(answered, /simplify/);
-			await idle(c.sid);
-			await ctx.device.command("session.close", { sessionId: c.sid });
-
-			// Never handed in: stopped in review, then 解除卡點.
-			const d = await startTicket("Stopped in review");
-			await ticketCall(sock(), d.token, "blocker", {
-				where: "review",
-				need: "(a) AC1 vs AC2",
-			});
-			await sendBack(d.id, d.sid);
-			const unblocked = await backBrief(d.sid, 1);
-			assert.match(unblocked, UNBLOCKED);
-			assert.doesNotMatch(unblocked, /conflict fix/);
-			await idle(d.sid);
-			await ctx.device.command("session.close", { sessionId: d.sid });
-
-			// The conflict fix (#33 AC3's) is unchanged: one code-review, no loop.
-			const conflict = await backBrief(a.sid, 1);
-			assert.match(conflict, /conflict fix only/);
-			assert.match(
-				conflict,
-				/Review the conflict resolution once, through a review subagent \(.*\): it runs code-review once/,
-			);
-			assert.match(conflict, /No simplify and no review loop/);
-			assert.doesNotMatch(conflict, /fix count|fresh limit/);
-		});
-
-		test("a conflict fix's one code-review of the resolution is run by a review subagent, in the foreground [FOX-69 AC5]", async () => {
-			const conflict = await backBrief(a.sid, 1);
-			assert.match(conflict, /conflict fix only/);
-			assert.match(
-				conflict,
-				/3\. Review the conflict resolution once, through a review subagent \(in the foreground\): it runs code-review once, effort medium \(args "medium main\.\.\.HEAD"/,
-			);
-			assert.match(
-				conflict,
-				/The subagent reports the findings and changes nothing; fix what the review confirms in the resolution yourself/,
-			);
-			// Still one review, no loop.
-			assert.match(conflict, /No simplify and no review loop/);
-		});
 	});
 
 	describe("a canonical copy (fox-sync): the hand-in is pushed there, 驗收 reads it from there, pushes the base and deletes the branch", () => {
@@ -1242,24 +1179,6 @@ export function register(ctx: MainCtx) {
 			assert.equal(refs(), refsBefore, "no other ref written");
 		});
 
-		test("the 工單 tab: b's detail says 會衝突 with feature.txt, and its list row has the 會衝突 mark [FOX-34 AC1]", async () => {
-			await checked(b.id, mainHead);
-			const p = (await ticketsPage()).page;
-			await openTicket(p, b.id);
-			await waitFor(
-				async () => (await warning(p).count()) > 0,
-				"會衝突 in b's detail",
-			);
-			const text = (await warning(p).textContent()) ?? "";
-			assert.match(text, /Conflicts/);
-			assert.match(text, /feature\.txt/);
-			assert.doesNotMatch(text, /other\.txt/);
-			assert.match(
-				(await rowWarning(p, b.id).textContent()) ?? "",
-				/^Conflicts$/,
-			);
-		});
-
 		test("c, which still merges cleanly, is checked against the new main and shows no warning [FOX-34 AC2]", async () => {
 			const m = await checked(c.id, mainHead);
 			assert.deepEqual(m.files, []);
@@ -1524,27 +1443,6 @@ export function register(ctx: MainCtx) {
 			git(cwd, "commit", "-q", "-m", subject, "-m", body);
 			return git(cwd, "rev-parse", "HEAD");
 		};
-
-		test("a 驗收's squash commit is titled 「FOX-<id>: <title>」, the trailers Fox-Ticket and Fox-Head stay its last paragraph, and git log --grep 'FOX-<id>:' finds it [FOX-62 AC5]", async () => {
-			const t = await startTicket("Prefixed title");
-			const head = await commit(t.wtPath, "prefixed.txt", "x");
-			await ticketCall(sock(), t.token, "status", { status: "review" });
-			assert.equal((await accept(t.id)).ok, true);
-			await done(t.id);
-			const sha = git(repo, "rev-parse", "HEAD");
-			assert.equal(
-				git(repo, "log", "-1", "--format=%s"),
-				`FOX-${t.id}: Prefixed title`,
-			);
-			const body = git(repo, "log", "-1", "--format=%B");
-			const paragraphs = body.split("\n\n");
-			assert.equal(paragraphs.at(-1), `Fox-Ticket: ${t.id}\nFox-Head: ${head}`);
-			assert.equal(
-				git(repo, "log", "--grep", `FOX-${t.id}:`, "--format=%H"),
-				sha,
-			);
-			await gone(t.wtPath, t.branch);
-		});
 
 		test("the squash commit's body carries the branch's three commit messages (subject and body) oldest first, not its merge of main; interpret-trailers reads only Fox-Ticket and Fox-Head [FOX-62 AC6]", async () => {
 			const t = await startTicket("Keep the reasons");

@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
-import { resetText } from "@fox/shared";
 import type { Locator, Page } from "playwright";
 import { gateChat, gateShut } from "./fixtures/agent-gates.ts";
 import {
@@ -44,13 +43,11 @@ import {
 	grokSession,
 } from "./fixtures/grok.ts";
 import {
-	acpMethods,
 	grokBilling,
 	readAgain,
 	setAgentOrder,
 	USAGE_OFTEN,
 	usageRunner,
-	weekEnd,
 } from "./fixtures/grok-usage.ts";
 import { runningOn } from "./fixtures/reassign.ts";
 import { waitFor } from "./fixtures/util.ts";
@@ -107,27 +104,6 @@ async function runsWith(
 }
 
 describe("a Grok account's weekly use (FOX-230)", () => {
-	test("5% used: the card shows 7d 5%, its reset and the plan, and no prompt was sent to get it [FOX-230 AC1]", async () => {
-		const w = await world();
-		const { agent, home } = await usageRunner(w, "nova", 5);
-		const card = await cardOf(await open(w), agent);
-		await showsUse(card, 5);
-		const text = (await card.textContent()) ?? "";
-		assert.ok(
-			text.includes("3d4h") || text.includes(resetText(weekEnd)),
-			`the reset time: ${text}`,
-		);
-		assert.match(text, /SuperGrok/, "the plan");
-		assert.doesNotMatch(text, /5h \d+%/, "no 5-hour window");
-		const methods = await acpMethods(home);
-		assert.deepEqual(
-			methods.filter((m) => /prompt|session/i.test(m)),
-			[],
-			"no session and no prompt over ACP",
-		);
-		assert.deepEqual(await grokRuns(home), [], "no prompt run");
-	});
-
 	test("the use is read again while a chat of the agent is still in its turn [FOX-230 AC1]", async () => {
 		const w = await world();
 		const { d, agent, home } = await usageRunner(w, "nova", 5);

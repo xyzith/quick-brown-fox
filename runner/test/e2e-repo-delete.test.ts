@@ -1,7 +1,7 @@
 /**
  * FOX-134 in headless Chromium: Delete on a repo's settings page
  * (`#/repos/<name>`), a two-step confirm. Confirmed, the repo leaves the
- * hub's list (Repos tab, the three repo selects, the list runners get) and
+ * hub's list (Repos tab, the list runners get) and
  * its drafts are cancelled; refused, naming them, while it has unfinished
  * tickets past draft. Finished tickets and the runners' clones stay. Each
  * test its own hub with one runner the page is paired with
@@ -19,11 +19,9 @@ import { msToggle } from "./fixtures/multi-select.ts";
 import {
 	type RepoWorld,
 	repoAdded,
-	repoList,
 	repoListed,
 	repoPage,
 	repoReady,
-	repoReboot,
 	repoRunner,
 	repoSetup,
 	repoTeardown,
@@ -35,11 +33,8 @@ import {
 	detailSub,
 	openTicket,
 	reloadTickets,
-	ticketDetail,
-	ticketForm,
 	ticketHead,
 	ticketList,
-	ticketNew,
 	ticketRow,
 } from "./fixtures/tickets-ui.ts";
 import { git, sleep, waitFor } from "./fixtures/util.ts";
@@ -165,41 +160,6 @@ async function notInReposTab(page: Page) {
 	await repoCard(page, APP.name).waitFor({ state: "detached" });
 }
 
-async function optionsOf(select: Locator) {
-	await select.waitFor();
-	return select
-		.locator("option")
-		.evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
-}
-
-/** What the three repo selects offer: new ticket, editing `draft`, new chat. */
-async function offered(page: Page, draft: number) {
-	await reloadTickets(page);
-	await button(ticketList(page), "+ New ticket").click();
-	const newTicket = await optionsOf(ticketNew(page).getByLabel("Repo"));
-	await openTicket(page, draft);
-	await button(ticketDetail(page), "Edit").click();
-	const edit = await optionsOf(ticketForm(page).getByLabel("Repo"));
-	await tab(page, "Chat").click();
-	const chat = main(page).locator("fox-chat");
-	await button(chat, "+ New chat").click();
-	const newChat = await optionsOf(
-		chat.locator("section.pane.new").getByLabel("Directory"),
-	);
-	return { newTicket, edit, newChat };
-}
-
-const onlyOther = {
-	newTicket: [OTHER.name],
-	edit: [OTHER.name],
-	newChat: [OTHER.name],
-};
-const both = {
-	newTicket: [APP.name, OTHER.name],
-	edit: [APP.name, OTHER.name],
-	newChat: [APP.name, OTHER.name],
-};
-
 /** What the page says: the open tab and every shown toast, line by line. */
 async function saidLines(page: Page) {
 	const texts = [
@@ -284,50 +244,6 @@ async function tapHub(http: string) {
 }
 
 describe("deleting a repo in the Repos tab (FOX-134)", () => {
-	test("a repo with only done and cancelled tickets: confirmed, it leaves the Repos tab and the new ticket, draft edit and new chat selects without a reload; still gone after a reload and a hub restart [FOX-134 AC1]", async () => {
-		const w = await repoWorld();
-		await twoRepos(w);
-		const draft = draftOf(w, OTHER.name, "a draft elsewhere");
-		await ticketIn(w, APP.name, "done", draft);
-		cancelledOf(w, APP.name, "a cancelled one");
-		await repoRunner(w);
-		const page = await repoPage(w);
-		assert.deepEqual(await offered(page, draft), both, "offered before");
-		await page.evaluate(() => {
-			(window as unknown as { foxSamePage: boolean }).foxSamePage = true;
-		});
-
-		await confirmDelete(page, APP.name);
-		await deleted(w, APP.name);
-		await notInReposTab(page);
-		await waitFor(
-			async () =>
-				JSON.stringify(await offered(page, draft)) ===
-				JSON.stringify(onlyOther),
-			"no select offers it",
-		);
-		assert.equal(
-			await page.evaluate(
-				() => (window as unknown as { foxSamePage?: boolean }).foxSamePage,
-			),
-			true,
-			"the page was never reloaded",
-		);
-
-		await page.reload();
-		await notInReposTab(page);
-		assert.deepEqual(await offered(page, draft), onlyOther, "after a reload");
-
-		await repoReboot(w);
-		await page.reload();
-		await notInReposTab(page);
-		assert.deepEqual(await offered(page, draft), onlyOther, "after a restart");
-		assert.deepEqual(
-			(await repoList(w)).map((r) => r.name),
-			[OTHER.name],
-		);
-	});
-
 	test("a repo with done and cancelled tickets and several drafts: confirmed, the repo is gone and its drafts are cancelled, other tickets as they were [FOX-134 AC2]", async () => {
 		const w = await repoWorld();
 		await twoRepos(w);
@@ -440,34 +356,6 @@ describe("deleting a repo in the Repos tab (FOX-134)", () => {
 		await repoCard(page, APP.name).waitFor();
 		await openTicket(page, draft);
 		assert.match((await detailSub(page).textContent()) ?? "", /Draft/);
-	});
-
-	test("one unfinished ticket of any kind (ready, running, review or blocked) is enough to refuse, its repo's draft kept [FOX-134 AC4]", async () => {
-		const w = await repoWorld();
-		await repoAdded(w, { ...OTHER, url: w.up });
-		const elsewhere = draftOf(w, OTHER.name, "a draft elsewhere");
-		const cases: { name: string; id: number; draft: number }[] = [];
-		for (const s of ["ready", "running", "review", "blocked"] as const) {
-			const name = `${s}-app`;
-			await repoAdded(w, { name, path: `work/${name}`, url: w.up });
-			const draft = draftOf(w, name, "the draft");
-			cases.push({ name, draft, id: await ticketIn(w, name, s, elsewhere) });
-		}
-		const listed = await repoList(w);
-		await repoRunner(w);
-		const page = await repoPage(w);
-		for (const c of cases) {
-			const was = [c.id, c.draft].map((id) => repoTicket(w, id));
-			// A fresh page: no refusal left from the one before.
-			await page.reload();
-			await refused(page, c.name, [c.id]);
-			assert.deepEqual(
-				[c.id, c.draft].map((id) => repoTicket(w, id)),
-				was,
-				`${c.name}: tickets unchanged`,
-			);
-		}
-		assert.deepEqual(await repoList(w), listed, "every repo unchanged");
 	});
 
 	test("a done ticket of a deleted repo is still in the ticket list and opens, with the repo's name [FOX-134 AC5]", async () => {

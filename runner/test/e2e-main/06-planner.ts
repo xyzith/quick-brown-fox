@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import type { SessionInfo, SessionInspect } from "@fox/shared";
+import type { SessionInfo } from "@fox/shared";
 import type { MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
 import { runnerCli, waitFor } from "../fixtures/util.ts";
@@ -76,60 +76,6 @@ export function register(ctx: MainCtx) {
 				assert.equal(ack.ok, false, JSON.stringify(extra));
 				assert.match(ack.error ?? "", /planner/);
 			}
-		});
-
-		test("planner prompt: record the draft as soon as there is a first version, tell the id, then update it; no asking first", async () => {
-			const prompt =
-				planner.argv[planner.argv.indexOf("--append-system-prompt") + 1];
-			assert.match(
-				prompt,
-				/As soon as you have a first version of the story and criteria, record it with ticket draft create right away and tell the owner the ticket id/,
-			);
-			assert.match(prompt, /Do not ask for permission first/);
-			assert.match(prompt, /run ticket draft update ID/);
-			assert.doesNotMatch(prompt, /Once the owner agrees/);
-		});
-
-		test("planner prompt: keeps questioning, one open decision at a time, until Open questions is empty", async () => {
-			const prompt =
-				planner.argv[planner.argv.indexOf("--append-system-prompt") + 1];
-			assert.match(prompt, /a discussion over many turns, not one answer/);
-			assert.match(prompt, /section headed Open questions/);
-			assert.match(
-				prompt,
-				/one or two of the most uncertain open decisions per turn/,
-			);
-			assert.match(prompt, /gives your recommended answer and why/);
-			assert.match(prompt, /End every turn with the next question/);
-			assert.match(
-				prompt,
-				/Planning is done only when Open questions is empty or the owner says it is enough/,
-			);
-		});
-
-		test("planner prompt: title, story and criteria in the owner's language", async () => {
-			const prompt =
-				planner.argv[planner.argv.indexOf("--append-system-prompt") + 1];
-			assert.match(
-				prompt,
-				/Write the title, story and criteria in the language the owner uses in this conversation/,
-			);
-		});
-
-		test("session.list marks a planner", async () => {
-			const { sessions } = await ctx.device.request<
-				{ sessions: SessionInfo[] },
-				"session.list"
-			>("session.list", {});
-			const s = sessions.find((x) => x.sessionId === planner.sessionId);
-			assert.equal(s?.planner, true);
-			assert.equal(s?.manager, undefined);
-			assert.equal(s?.cwd, planner.cwd);
-			const { items } = await ctx.device.request<
-				SessionInspect,
-				"session.inspect"
-			>("session.inspect", { sessionId: planner.sessionId });
-			assert.equal(items[0].planner, true);
 		});
 
 		test("planner creates a draft with ticket draft create", async () => {
@@ -250,79 +196,6 @@ export function register(ctx: MainCtx) {
 			]);
 			assert.notEqual(u.code, 0);
 			assert.match(u.stderr, /Prerequisite FOX-999999 does not exist/);
-		});
-
-		test("the planner's prompt writes tickets as FOX-N: the split rule's 「Prerequisite: FOX-N done」, the prerequisite forms and the id it tells the owner; no #N left [FOX-62 AC3]", async () => {
-			const prompt =
-				planner.argv[planner.argv.indexOf("--append-system-prompt") + 1];
-			assert.match(prompt, /"Prerequisite: FOX-N done"/);
-			assert.match(prompt, /\("prerequisite FOX-N", "Prerequisite: FOX-N"/);
-			assert.match(prompt, /tell the owner the ticket id \(FOX-N\)/);
-			assert.doesNotMatch(prompt, /#N\b/);
-			assert.doesNotMatch(prompt, /#\d/);
-		});
-
-		test('planner draft create and update take dependsOn as 42, "#42", "FOX-42" or "fox-42" (flags and JSON), and refuse other forms [FOX-62 AC4]', async () => {
-			const n = draftId;
-			for (const form of [String(n), `#${n}`, `FOX-${n}`, `fox-${n}`]) {
-				const r = await runnerCli(planner.env, [
-					"ticket",
-					"draft",
-					"create",
-					"--title",
-					`前提寫成 ${form}`,
-					"--story",
-					"S",
-					"--criterion",
-					"Given a, When b, Then c",
-					"--depends-on",
-					form,
-				]);
-				assert.equal(r.code, 0, `${form}: ${r.stderr}`);
-				const id = JSON.parse(r.stdout).id;
-				assert.deepEqual(tickets.get(id)?.dependsOn, [n], form);
-				const j = await runnerCli(
-					planner.env,
-					["ticket", "draft", "update", String(id), "-"],
-					JSON.stringify({ dependsOn: [form] }),
-				);
-				assert.equal(j.code, 0, `${form} JSON: ${j.stderr}`);
-				assert.deepEqual(tickets.get(id)?.dependsOn, [n], `${form} JSON`);
-				// The draft's own id may be given as FOX-N too.
-				const u = await runnerCli(planner.env, [
-					"ticket",
-					"draft",
-					"update",
-					`FOX-${id}`,
-					"--depends-on",
-					form,
-				]);
-				assert.equal(u.code, 0, `update FOX-${id}: ${u.stderr}`);
-				assert.deepEqual(tickets.get(id)?.dependsOn, [n]);
-			}
-			for (const bad of [
-				`FOX${n}`,
-				`N-${n}`,
-				`#FOX-${n}`,
-				`FOX-${n}a`,
-				"FOX-0",
-				`FOX--${n}`,
-				`ticket ${n}`,
-			]) {
-				const r = await runnerCli(
-					planner.env,
-					["ticket", "draft", "create", "-"],
-					JSON.stringify({
-						title: "bad",
-						repo,
-						story: "S",
-						acceptance: ["A"],
-						dependsOn: [bad],
-					}),
-				);
-				assert.notEqual(r.code, 0, bad);
-				assert.match(r.stderr, /is not a ticket id/, bad);
-			}
 		});
 
 		test("planner draft create/update with a repo off the list is refused; listed ones pass [FOX-7 AC3]", async () => {

@@ -6,28 +6,21 @@
  * The page: the Goals part lists the open goals and has the done ones under
  * a 「Done (N)」 line (`doneLine` in `concept-goals.ts`), closed until
  * pressed. Start planning's box 「What to do this time」 is `planConcept`'s, in
- * `concepts.ts`. A line named like
- * 「Earlier versions (N)」 opens a list with the same name, one item per
- * version, newest first; pressing an item's control shows that version's
- * title and full text.
+ * `concepts.ts`.
  *
  * The CLI: a planner opened from a concept uses the same `concept show`,
  * `concept update` and `concept goal` as a discussion does.
  */
 import assert from "node:assert/strict";
-import type { Locator, Page } from "playwright";
+import type { Page } from "playwright";
 import {
 	CONCEPT_STEP,
 	conceptPress,
 	conceptShown,
-	conceptsTab,
 	conceptTextBox,
 	conceptTitleBox,
 } from "./concepts.ts";
 import type { RunResult } from "./util.ts";
-import { waitFor } from "./util.ts";
-
-const seen = { visible: true } as const;
 
 // Edit and the earlier versions
 
@@ -44,7 +37,6 @@ export async function ownerSaves(page: Page, title: string, text: string) {
 	});
 }
 
-const VERSIONS = /\b(earlier|previous|older|old|past) versions?\b/i;
 export const PRESSABLE = "summary, button, a";
 
 /** A version's title and text; `lines` = each of its lines as rendered. */
@@ -65,68 +57,6 @@ export function version(title: string, what: string): Version {
 	const [h, open, item, close] = lines;
 	return { title, text: `# ${h}\n\n${open}\n\n- ${item}\n\n${close}`, lines };
 }
-
-/**
- * The open concept, or the open ref whose item is `scope`, has exactly
- * `versions`, newest first; each can be read.
- */
-export async function versionsAre(
-	page: Page,
-	versions: Version[],
-	scope: Locator = conceptsTab(page),
-) {
-	await scope
-		.locator(PRESSABLE)
-		.filter({ hasText: VERSIONS, ...seen })
-		.first()
-		.click({ timeout: CONCEPT_STEP });
-	// Direct children only: an old text may have lists of its own.
-	const rows = scope.getByRole("list", { name: VERSIONS }).locator("> li");
-	await waitFor(
-		async () => (await rows.count()) === versions.length,
-		`${versions.length} earlier versions`,
-		CONCEPT_STEP,
-	);
-	for (const [i, v] of versions.entries()) {
-		const row = rows.nth(i);
-		await row.locator(PRESSABLE).first().click({ timeout: CONCEPT_STEP });
-		await row
-			.getByText(v.title)
-			.filter(seen)
-			.first()
-			.waitFor({ timeout: CONCEPT_STEP });
-		for (const line of v.lines)
-			await row
-				.getByText(line, { exact: true })
-				.filter(seen)
-				.first()
-				.waitFor({ timeout: CONCEPT_STEP });
-	}
-}
-
-// The done goals
-
-/** The goals the open detail shows now, by their text. */
-export const goalSeen = (page: Page, text: string) =>
-	conceptsTab(page).getByText(text, { exact: true }).filter(seen);
-
-/** The checkbox of the goal shown with `text`. */
-export const goalBox = (page: Page, text: string) =>
-	conceptsTab(page)
-		.getByRole("listitem")
-		.filter({ hasText: text })
-		.getByRole("checkbox");
-
-/** Of `all`, the page shows exactly the goals `shown`. */
-export const goalsSeen = (page: Page, all: string[], shown: string[]) =>
-	waitFor(
-		async () => {
-			const n = await Promise.all(all.map((t) => goalSeen(page, t).count()));
-			return all.every((t, i) => n[i] === (shown.includes(t) ? 1 : 0));
-		},
-		`of the goals only ${shown.join(", ")} shown`,
-		CONCEPT_STEP,
-	);
 
 // Refusals and rules
 

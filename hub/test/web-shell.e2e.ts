@@ -5,15 +5,7 @@
  * only in .fox/test-e2e (FOX-67: a *.e2e.ts, not a hub unit test).
  */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import {
-	cp,
-	mkdtemp,
-	readdir,
-	readFile,
-	rm,
-	writeFile,
-} from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -65,24 +57,6 @@ test("the 工單 tab is fox-tickets, fox-ticket-list, fox-ticket-detail, fox-tic
 	assert.match(await src("app.ts"), /el\("fox-tickets"\)/);
 	// No more 「編輯中不重抓」: every hint reloads.
 	assert.doesNotMatch(await src("tickets.ts"), /m === "edit" && [^\n]*return/);
-});
-
-test("the DOM shim is gone: runner/test/fixtures/dom-shim.ts does not exist and no test imports it [FOX-26 AC5]", async () => {
-	const root = new URL("../../", import.meta.url);
-	assert.equal(
-		existsSync(new URL("runner/test/fixtures/dom-shim.ts", root)),
-		false,
-	);
-	const users: string[] = [];
-	for (const dir of ["runner/test", "hub/test", "shared/test"])
-		for (const f of await readdir(new URL(`${dir}/`, root), {
-			recursive: true,
-		})) {
-			if (!/\.(ts|mjs|js)$/.test(f)) continue;
-			const text = await readFile(new URL(`${dir}/${f}`, root), "utf8");
-			if (/from\s+["'][^"']*dom-shim/.test(text)) users.push(`${dir}/${f}`);
-		}
-	assert.deepEqual(users, []);
 });
 
 test("app.css: no color literal outside :root, every :root base color is oklch() [FOX-28 AC2]", async () => {

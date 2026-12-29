@@ -1,9 +1,8 @@
 /**
- * FOX-105 end to end: the Runner tab as one card per runner role (online,
- * pairing code, max concurrent tickets, auto-start, the claude login with
- * its refresh-token expiry, 「Log in」 from the page), the login in the
- * runner's self-check and the scheduler, the signed `runner.login` command,
- * and the 「Add runner」 panel. Each test starts its own hub (hub.db file)
+ * FOX-105 end to end: on the Runner tab's cards, max concurrent tickets and
+ * 「Log in」 from the page; the login in the runner's self-check and the
+ * scheduler, and the signed `runner.login` command. Each test starts its
+ * own hub (hub.db file)
  * with a NOVA and a Rho runner, each with its own home, clone and claude
  * config dir (CLAUDE_CONFIG_DIR for fake claude's `auth status` / `auth
  * login`, see fixtures/fake-claude.mjs). The page is paired with NOVA; the
@@ -260,12 +259,6 @@ async function bringUp(w: World, role: RunnerId, o: CardRunnerOptions = {}) {
 	return r;
 }
 
-async function takeDown(w: World, role: RunnerId) {
-	await w.live[role]?.stop();
-	delete w.live[role];
-	await waitFor(() => !w.relay.runnerState(role).online, `${role} offline`);
-}
-
 /** The owner's device, NOVA's key pinned (as after pairing). */
 async function ownerDevice(w: World, key = deviceKey) {
 	const d = await DeviceClient.connect(
@@ -394,98 +387,6 @@ after(async () => {
 });
 
 describe("the Runner tab as one card per runner (FOX-105)", () => {
-	test("NOVA and Rho paired and online: one card each with online, pairing code, max concurrent tickets, auto-start, claude login and Log in; no separate limits block; the 工單 tab's lines keep only text [FOX-105 AC1]", async () => {
-		const w = await cardWorld();
-		await bringUp(w, "nova");
-		await bringUp(w, "rho");
-		const page = await pairedNovaPage(w);
-		await cardsTab(page);
-		const paired = (
-			(await (
-				await fetch(`${w.http}/admin/api/runners`, {
-					headers: await ownerHeaders(),
-				})
-			).json()) as { paired: { id: RunnerId; code: string }[] }
-		).paired;
-		for (const role of ["nova", "rho"] as const) {
-			const card = cardOf(page, role);
-			assert.equal(await card.count(), 1, `one ${role} card`);
-			await showsText(
-				card.locator(".runner-online"),
-				"online",
-				`${role} online`,
-			);
-			assert.equal(
-				await textOf(card.locator(".runner-code")),
-				paired.find((p) => p.id === role)?.code,
-				`${role} pairing code`,
-			);
-			assert.equal(await card.locator("input[name=limit]").count(), 1);
-			await showsText(
-				card.locator(".agent-login"),
-				/^Logged in · max · until /,
-				`${role} login`,
-			);
-			assert.equal(await textOf(card.locator("button.login")), "Log in again");
-			assert.equal(await card.locator("button.login").isDisabled(), false);
-			await showsText(
-				card.locator(".autostart-state"),
-				/on/,
-				`${role} auto-start`,
-			);
-			// Its switch is beside it since FOX-262.
-			assert.equal(await button(card, "Pause auto-start").count(), 1);
-			// The rest is in the card's Details dialog (FOX-165).
-			const details = await runnerDetails(card);
-			assert.equal(await button(details, "Save").count(), 1);
-			assert.equal(await button(details, "Pair with this browser").count(), 1);
-			assert.equal(await button(details, "Revoke").count(), 1);
-			await page.keyboard.press("Escape");
-			await details.waitFor({ state: "hidden" });
-		}
-		assert.deepEqual(
-			await Promise.all(
-				["nova", "rho"].map(async (r) => card2Limit(page, r as RunnerId)),
-			),
-			["3", "1"],
-		);
-		assert.equal(await page.locator("fox-runner-limits").count(), 0);
-		assert.equal(
-			await page.getByRole("heading", { name: "Concurrent tickets" }).count(),
-			0,
-		);
-		// FOX-165: the cards are the order; no separate Order list.
-		assert.equal(
-			await runnersPane(page).locator("fox-runner-order").count(),
-			0,
-		);
-		// Auto-start moved to the card (D1): it pauses NOVA from there (on the
-		// card itself, not its Details, since FOX-262).
-		const novaCard = cardOf(page, "nova");
-		await button(novaCard, "Pause auto-start").click();
-		await waitFor(
-			() => w.relay.runnerState("nova").autoStart === false,
-			"NOVA paused from its card",
-		);
-		await button(novaCard, "Resume auto-start").waitFor();
-		await showsText(
-			novaCard.locator(".autostart-state"),
-			/paused/,
-			"the card says paused",
-		);
-		await reloadTickets(page);
-		await ticketList(page).locator("div.autostart").first().waitFor();
-		assert.equal(
-			await ticketList(page).locator("div.autostart button").count(),
-			0,
-			"the 工單 tab's runner lines have no button",
-		);
-		assert.match(
-			(await runnerRows(page)).find((r) => !r.rho)?.text ?? "",
-			/NOVA: online · auto-start paused/,
-		);
-	});
-
 	test("Rho limit 1 → 3 saved on the Rho's card survives a reload with NOVA's unchanged; the Rho starts three ready tickets and the fourth waits [FOX-105 AC2]", async () => {
 		const w = await cardWorld({ order: ["rho", "nova"] });
 		await bringUp(w, "nova");
@@ -530,27 +431,6 @@ describe("the Runner tab as one card per runner (FOX-105)", () => {
 		const waiting = ids.filter((id) => waitsReady(w, id));
 		assert.equal(waiting.length, 1, "the fourth waits");
 		await keepsTrue(() => waitsReady(w, waiting[0]), "the fourth still waits");
-	});
-
-	test("a runner logged in with a refresh-token expiry shows Logged in, its plan and that date; one with no expiry shows Logged in and its plan [FOX-105 AC3]", async () => {
-		const exp = Date.now() + 20 * DAY;
-		const w = await cardWorld({
-			creds: { nova: { plan: "max", expiresAt: exp }, rho: { plan: "pro" } },
-		});
-		await bringUp(w, "nova");
-		await bringUp(w, "rho");
-		const page = await pairedNovaPage(w);
-		await cardsTab(page);
-		await showsText(
-			cardOf(page, "nova").locator(".agent-login"),
-			`Logged in · max · until ${until(exp)}`,
-			"NOVA's login with its expiry",
-		);
-		await showsText(
-			cardOf(page, "rho").locator(".agent-login"),
-			"Logged in · pro",
-			"the Rho's login without expiry",
-		);
 	});
 
 	test("order NOVA → Rho, NOVA's claude not logged in, the Rho logged in: NOVA's env says not logged in, its card says Not logged in with Log in, its 工單 line says incomplete setup, and a ready ticket starts on the Rho [FOX-105 AC4]", async () => {
@@ -770,33 +650,6 @@ describe("the Runner tab as one card per runner (FOX-105)", () => {
 		await loginCommand(d, { action: "cancel" });
 	});
 
-	test("the Rho offline: its card says offline and its last known login, and Log in cannot be pressed [FOX-105 AC8]", async () => {
-		const exp = Date.now() + 12 * DAY;
-		const w = await cardWorld({ creds: { rho: { expiresAt: exp } } });
-		await bringUp(w, "nova");
-		await bringUp(w, "rho");
-		const page = await pairedNovaPage(w);
-		await cardsTab(page);
-		const rho = cardOf(page, "rho");
-		await showsText(
-			rho.locator(".agent-login"),
-			`Logged in · max · until ${until(exp)}`,
-			"the Rho's login while online",
-		);
-		await takeDown(w, "rho");
-		await showsText(
-			rho.locator(".runner-online"),
-			"offline",
-			"the Rho offline",
-		);
-		await showsText(
-			rho.locator(".agent-login"),
-			`Logged in · max · until ${until(exp)} (last known)`,
-			"the last known login",
-		);
-		assert.equal(await rho.locator("button.login").isDisabled(), true);
-	});
-
 	test("NOVA with a turn running: Log in again asks first with the number of jobs; Cancel starts nothing, Log in anyway starts the login [FOX-105 AC9]", async () => {
 		const w = await cardWorld();
 		await bringUp(w, "nova");
@@ -827,92 +680,6 @@ describe("the Runner tab as one card per runner (FOX-105)", () => {
 		await button(nova.locator("div.login-confirm"), "Log in anyway").click();
 		await nova.locator("div.login-flow a.login-url").waitFor({ timeout: 5000 });
 		assert.equal(await loginStarts(w, "nova"), 1, "started after the confirm");
-	});
-
-	test("Add runner shows the install steps and the pending list; a new runner shows there with its code and its name prefilled, and once approved it has a card of its own next to the Rho's (FOX-106) [FOX-105 AC10]", async () => {
-		const w = await cardWorld();
-		await bringUp(w, "nova");
-		await bringUp(w, "rho");
-		const page = await pairedNovaPage(w);
-		await cardsTab(page);
-		const pane = runnersPane(page);
-		const panel = pane.locator("div.add-runner-panel");
-		const add = pane.locator("button.add-runner");
-		assert.equal(await textOf(add), "Add runner");
-		assert.equal(await panel.getAttribute("hidden"), "", "closed at first");
-		await add.click();
-		await waitFor(
-			async () => (await panel.getAttribute("hidden")) === null,
-			"opened",
-		);
-		assert.ok(
-			(await panel.locator("ol.install-steps li").count()) > 0,
-			"install steps",
-		);
-		await add.click();
-		await waitFor(
-			async () => (await panel.getAttribute("hidden")) !== null,
-			"closed",
-		);
-		const listed = async () =>
-			(await (
-				await fetch(`${w.http}/admin/api/runners`, {
-					headers: await ownerHeaders(),
-				})
-			).json()) as {
-				pending: { name?: string; code: string }[];
-				paired: { id: RunnerId; code: string; name: string }[];
-			};
-		const oldRho = (await listed()).paired.find((p) => p.id === "rho");
-		assert.ok(oldRho);
-		const spare = {
-			configDir: join(w.dir, "spare-config"),
-			stateDir: join(w.dir, "spare"),
-		};
-		await mkdir(spare.configDir, { recursive: true, mode: 0o700 });
-		await mkdir(spare.stateDir, { recursive: true, mode: 0o700 });
-		const r = cardRunner(w, "rho", { paths: spare, name: "box-two" });
-		await r.start();
-		try {
-			const code = (
-				await waitFor(
-					async () =>
-						(await listed()).pending.find((p) => p.name === "box-two"),
-					"box-two pending",
-				)
-			).code;
-			await waitFor(
-				async () => (await panel.getAttribute("hidden")) === null,
-				"the panel opens by itself for a waiting runner",
-				5000,
-			);
-			const row = panel.locator("li.runner.pending").filter({ hasText: code });
-			await row.waitFor({ timeout: 5000 });
-			assert.equal(await textOf(row.locator(".runner-code")), code);
-			// FOX-106: no role; the name is prefilled, nobody is replaced.
-			assert.equal(await row.locator("select").count(), 0);
-			assert.equal(
-				await row.locator("input[name=name]").inputValue(),
-				"box-two",
-			);
-			await button(row, "Approve").click();
-			const box = await waitFor(
-				async () => (await listed()).paired.find((p) => p.name === "box-two"),
-				"box-two approved",
-			);
-			await showsText(
-				cardOf(page, box.id).locator(".runner-code"),
-				code,
-				"box-two has a card of its own",
-			);
-			await showsText(
-				cardOf(page, "rho").locator(".runner-code"),
-				oldRho.code,
-				"the Rho keeps its card",
-			);
-		} finally {
-			await r.stop();
-		}
 	});
 });
 

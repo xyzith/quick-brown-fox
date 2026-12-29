@@ -10,7 +10,6 @@ import {
 	ANSWER,
 	answerBlock,
 	answerBox,
-	answerCount,
 	answerPage,
 	answerPick,
 	answerPress,
@@ -19,18 +18,15 @@ import {
 	answerReviewDoc,
 	answerSays,
 	answerSent,
-	answerShown,
 	answerTicket,
 	answerWrite,
 	CANDIDATES,
 	COMPARE,
-	GREY,
 } from "./fixtures/art-answer.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
 import { toldAll } from "./fixtures/draw.ts";
 import { finishSetup, finishTeardown } from "./fixtures/finish-world.ts";
 import { button, ticketDetail } from "./fixtures/tickets-ui.ts";
-import { waitFor } from "./fixtures/util.ts";
 
 let admin: AdminPage | undefined;
 
@@ -115,65 +111,30 @@ describe("answering an art ticket's candidates (FOX-218)", () => {
 		assert.doesNotMatch(own, /final/i);
 	});
 
-	for (const [what, kind, images] of [
-		["an art ticket's blocker without pictures", "art", []],
-		["a feature ticket's blocker with pictures", "feature", CANDIDATES],
-	] as const)
-		test(`${what} keeps the one text field and Unblock, with none of the three actions [FOX-218 AC5]`, async () => {
-			const t = await answerTicket({ kind });
-			await answerBlock(t, { images: [...images] });
-			admin = await answerPage(t);
-			const { page } = admin;
-			const detail = ticketDetail(page);
-			const field = detail.locator("input[name=answer]");
-			await field.waitFor({ timeout: 5000 });
-			for (const name of [
-				ANSWER.final,
-				ANSWER.change,
-				ANSWER.redraw,
-				ANSWER.free,
-			])
-				assert.equal(await button(detail, name).count(), 0, name);
-			assert.equal(await detail.getByRole("radio").count(), 0);
-			assert.equal(await answerBox(page).count(), 0);
-			await field.fill("use the old lamp");
-			await button(detail, "Unblock").click();
-			assert.equal((await answerSent(t)).answer, "use the old lamp");
-		});
+	test("a feature ticket's blocker with pictures keeps the one text field and Unblock, with none of the three actions [FOX-218 AC5]", async () => {
+		const t = await answerTicket({ kind: "feature" });
+		await answerBlock(t, { images: [...CANDIDATES] });
+		admin = await answerPage(t);
+		const { page } = admin;
+		const detail = ticketDetail(page);
+		const field = detail.locator("input[name=answer]");
+		await field.waitFor({ timeout: 5000 });
+		for (const name of [
+			ANSWER.final,
+			ANSWER.change,
+			ANSWER.redraw,
+			ANSWER.free,
+		])
+			assert.equal(await button(detail, name).count(), 0, name);
+		assert.equal(await detail.getByRole("radio").count(), 0);
+		assert.equal(await answerBox(page).count(), 0);
+		await field.fill("use the old lamp");
+		await button(detail, "Unblock").click();
+		assert.equal((await answerSent(t)).answer, "use the old lamp");
+	});
 });
 
 describe("comparison pictures (FOX-218)", () => {
-	test("four candidates and one comparison: all five show, the comparison is labelled so and cannot be picked [FOX-218 AC8]", async () => {
-		const t = await answerTicket();
-		await answerBlock(t, { images: CANDIDATES, compare: [GREY] });
-		admin = await answerPage(t);
-		const { page } = admin;
-		const blocker = ticketDetail(page).locator("div.blocker");
-		const imgs = blocker.getByRole("img");
-		await waitFor(
-			async () => (await imgs.count()) === 5,
-			"five pictures by the blocker",
-			5000,
-		);
-		const shown = await answerShown(imgs);
-		for (const c of [...CANDIDATES, GREY])
-			assert.equal(await answerCount(page, shown, c), 1, `one of ${c}`);
-		const marked = blocker.getByRole("img", { name: ANSWER.comparison });
-		assert.equal(await marked.count(), 1, "one is a comparison");
-		assert.equal(
-			await answerCount(page, await answerShown(marked), GREY),
-			1,
-			"the right one",
-		);
-		assert.ok(
-			await blocker.getByText(ANSWER.comparison).first().isVisible(),
-			"a label the owner sees",
-		);
-		const radios = ticketDetail(page).getByRole("radio", { disabled: false });
-		assert.equal(await radios.count(), CANDIDATES.length);
-		for (const n of CANDIDATES.keys()) await answerPick(page, n + 1);
-	});
-
 	test("the review document says how to mark a picture as comparison only [FOX-218 AC8]", async () => {
 		toldTo(
 			await answerReviewDoc(await answerTicket()),

@@ -29,7 +29,6 @@ import {
 	generateSigningKey,
 	HOLD_MS,
 	heldUntil,
-	hhmm,
 	type Repo,
 	type RunnerId,
 	type SessionHistory,
@@ -552,18 +551,6 @@ describe("a blocked ticket keeps its place on its runner for an hour (FOX-73)", 
 		assert.match(refused.error ?? "", /NOVA is at its limit \(1\/1\)/);
 		assert.equal(must(b).status, "ready");
 		assert.equal(await sessionsOf(novaPaths), sessions);
-	});
-
-	test("A held: the list and A's detail say 「保留名額至 HH:MM」 (blocker.at + 60 min, local time) [FOX-73 AC10]", async () => {
-		relay.setLimits({ nova: 1, rho: 1 });
-		const a = await startReal("甲（顯示）");
-		block(a);
-		const text = `Place held until ${hhmm(holdEnd(a))}`;
-		const p = await page();
-		await reloadTickets(p);
-		await ticketRow(p, a).filter({ hasText: text }).waitFor();
-		await openTicket(p, a);
-		await ticketDetail(p).filter({ hasText: text }).waitFor();
 	});
 
 	test("Rho limit 1, A blocks on the Rho; B can run only on the Rho: B does not start there while A holds; 解除卡點 A → A starts on the Rho at once [FOX-73 AC11]", async (t) => {

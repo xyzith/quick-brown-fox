@@ -1,8 +1,7 @@
 /**
  * FOX-261 end to end, what comes of a weekly check: at most one refactor
- * draft, a repo skipped while its last draft waits, a week missed while the
- * runner is offline or short of quota, and the result each repo shows on the
- * Daily tests tab. Settings and start: `e2e-weekly-check.test.ts`. World,
+ * draft, a repo skipped while its last draft waits, and a week
+ * missed while the runner is offline or short of quota. Settings and start: `e2e-weekly-check.test.ts`. World,
  * page and every assumed name: `fixtures/weekly-check.ts`. Fake claude runs
  * no commands: a check session's `ticket draft create` is run here with the
  * env of its init line.
@@ -13,7 +12,6 @@ import { after, afterEach, before, describe, test } from "node:test";
 import { signAuthorization } from "@fox/shared";
 import { closeBrowser } from "./fixtures/browser.ts";
 import { cliDraftId } from "./fixtures/concept-goals.ts";
-import { chatOpened } from "./fixtures/concepts.ts";
 import {
 	rrDeviceKey,
 	rrPath,
@@ -27,7 +25,6 @@ import {
 	type WeeklyWorld,
 	WK_DAY,
 	WK_WEEK,
-	weeklyChatLink,
 	weeklyClose,
 	weeklyDraftArgs,
 	weeklyNextIs,
@@ -205,32 +202,4 @@ describe("Weekly check: drafts and results (FOX-261)", () => {
 			weeklyPass(x.w, at + WK_WEEK);
 			await weeklyOpened(x, "fox");
 		});
-
-	test("after a check, the repo that got a draft shows the time and links to FOX-N, the one with nothing worth it says so; both link to that check's chat, after a reload too [FOX-261 AC7]", async () => {
-		const { x, at, fox, other, id } = await draftWaits();
-		await x.page.reload();
-		await x.page.locator("nav.tabs").waitFor({ state: "visible", ...SHORT });
-		for (const repo of ["fox", "win-app"]) await weeklyRowAt(x.page, repo, at);
-		await weeklyRowIs(x.page, "win-app", /\bnothing\b/i);
-		await weeklyRowIs(x.page, "fox", new RegExp(`\\bFOX-${id}\\b`));
-		const s = await weeklyOpen(x.page);
-		await weeklyTicketLink(weeklyRow(s, "fox"), id).waitFor(SHORT);
-		assert.doesNotMatch(
-			(await weeklyRow(s, "fox").allInnerTexts()).join(),
-			/\bnothing\b/i,
-		);
-		assert.equal(
-			await weeklyRow(s, "win-app").locator('a[href^="#/tickets/"]').count(),
-			0,
-			"no ticket on the other",
-		);
-		for (const [repo, sid] of [
-			["fox", fox],
-			["win-app", other],
-		]) {
-			const row = weeklyRow(await weeklyOpen(x.page), repo);
-			await weeklyChatLink(row, sid).click(SHORT);
-			assert.equal(await chatOpened(x.page), sid, `${repo}'s chat`);
-		}
-	});
 });

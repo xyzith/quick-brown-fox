@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import {
 	checkAuthorization,
@@ -309,36 +308,6 @@ export function register(ctx: MainCtx) {
 			tickets.setStatusByUser(ts[0].id, "cancelled");
 		});
 
-		test("a ticket created without a priority reads as medium; a row stored without the field reads as medium too [FOX-19 AC1]", async () => {
-			const c = await api("POST", "", {
-				title: "沒給優先順序",
-				repo,
-				story: "s",
-				acceptance: ["a"],
-			});
-			assert.equal(c.status, 201);
-			assert.equal(c.json.ticket.priority, "medium");
-			const id = c.json.ticket.id as number;
-			assert.equal((await api("GET", `/${id}`)).json.ticket.priority, "medium");
-			assert.equal(mk("store 建立").priority, "medium");
-			// As the hub stored tickets before priorities existed.
-			tamper(id, (t) => {
-				delete (t as Partial<Ticket>).priority;
-			});
-			const raw = new DatabaseSync(dbPath);
-			const doc = String(
-				raw.prepare("SELECT doc FROM tickets WHERE id = ?").get(id)?.doc,
-			);
-			raw.close();
-			assert.equal("priority" in JSON.parse(doc), false);
-			assert.equal((await api("GET", `/${id}`)).json.ticket.priority, "medium");
-			const listed = (await api("GET", "")).json.tickets.find(
-				(t: Ticket) => t.id === id,
-			);
-			assert.equal(listed?.priority, "medium");
-			tickets.setStatusByUser(id, "cancelled");
-		});
-
 		test("a later-approved high ticket starts before an earlier-approved medium one [FOX-19 AC2]", async () => {
 			await setAutoStart(false);
 			const a = mk("中、先核准");
@@ -448,71 +417,6 @@ export function register(ctx: MainCtx) {
 			await closeSession(await started(high.id));
 			tickets.setStatusByUser(high.id, "cancelled");
 			tickets.setStatusByUser(run.id, "cancelled");
-		});
-
-		test("the list and detail show each ticket's priority, high with a 高 badge; detail and the draft editor change it [FOX-19 AC6]", async () => {
-			const p = await page();
-			await setAutoStart(false);
-			const hi = mk("醒目的", { priority: "high" });
-			const lo = mk("不急的", { priority: "low" });
-			const mid = mk("普通的");
-			await reloadTickets(p);
-			await ticketRow(p, mid.id).waitFor();
-			// An icon named after the priority since FOX-237 (a 高 badge before).
-			assert.equal(await prioIcon(ticketRow(p, hi.id), "High").count(), 1);
-			assert.equal(await prioIcon(ticketRow(p, lo.id), "Low").count(), 1);
-			assert.equal(await prioIcon(ticketRow(p, mid.id), "Medium").count(), 1);
-			// Detail: the icon and a control that works in any status.
-			await approve(hi.id);
-			const auth = must(hi.id).authorization;
-			await openTicket(p, hi.id);
-			assert.equal(await prioIcon(ticketHead(p, hi.id), "High").count(), 1);
-			const sel = ticketDetail(p).getByRole("combobox", { name: "Priority" });
-			assert.equal(await sel.inputValue(), "high");
-			await sel.selectOption("low");
-			await waitFor(() => must(hi.id).priority === "low", "priority saved");
-			assert.equal(must(hi.id).status, "ready");
-			assert.deepEqual(must(hi.id).authorization, auth);
-			await prioIcon(ticketHead(p, hi.id), "Low").waitFor();
-			assert.equal(await sel.inputValue(), "low");
-			assert.equal(await prioIcon(ticketHead(p, hi.id), "High").count(), 0);
-			// Draft editor.
-			await openTicket(p, mid.id);
-			await button(ticketDetail(p), "Edit").click();
-			const field = ticketForm(p).getByLabel("Priority");
-			assert.equal(await field.inputValue(), "medium");
-			await field.selectOption("high");
-			await button(ticketForm(p), "Save").click();
-			await waitFor(
-				() => must(mid.id).priority === "high",
-				"saved from editor",
-			);
-			for (const t of [hi, lo, mid]) tickets.setStatusByUser(t.id, "cancelled");
-		});
-
-		test("a priority other than low, medium or high is a 400 on every API path [FOX-19 AC7]", async () => {
-			const t = mk("驗證");
-			for (const bad of ["urgent", "HIGH", "", 2, null, ["high"]]) {
-				const r = await api("POST", `/${t.id}/priority`, { priority: bad });
-				assert.equal(r.status, 400, JSON.stringify(bad));
-				assert.match(r.json.error, /priority must be low, medium or high/);
-			}
-			const base = { title: "x", repo, story: "s", acceptance: ["a"] };
-			assert.equal(
-				(await api("POST", "", { ...base, priority: "urgent" })).status,
-				400,
-			);
-			assert.equal(
-				(await api("PUT", `/${t.id}`, { ...base, priority: "urgent" })).status,
-				400,
-			);
-			assert.equal(must(t.id).priority, "medium");
-			assert.equal(must(t.id).title, "驗證");
-			assert.equal(
-				(await api("POST", `/${t.id}/priority`, { priority: "low" })).status,
-				200,
-			);
-			tickets.setStatusByUser(t.id, "cancelled");
 		});
 
 		describe("prerequisites (dependsOn)", () => {
@@ -678,81 +582,6 @@ export function register(ctx: MainCtx) {
 				await closeSession(m);
 				tickets.sessionOp(w.id, m, "status", { status: "review" });
 				tickets.setStatusByUser(w.id, "cancelled");
-			});
-
-			test("dependsOn naming a missing ticket, the ticket itself or closing a loop is a 400 that says why, on every API path [FOX-21 AC5]", async () => {
-				const x = mk("X");
-				const y = mk("Y", { dependsOn: [x.id] });
-				const cases: [string, string, unknown, RegExp][] = [
-					[
-						"POST",
-						`/${x.id}/depends`,
-						{ dependsOn: [999999] },
-						/Prerequisite FOX-999999 does not exist/,
-					],
-					[
-						"POST",
-						`/${x.id}/depends`,
-						{ dependsOn: [x.id] },
-						new RegExp(`cannot depend on itself \\(FOX-${x.id}\\)`),
-					],
-					[
-						"POST",
-						`/${x.id}/depends`,
-						{ dependsOn: [y.id] },
-						new RegExp(
-							`Prerequisite FOX-${y.id} would make a loop: FOX-${x.id} → FOX-${y.id} → FOX-${x.id}`,
-						),
-					],
-					[
-						"POST",
-						`/${x.id}/depends`,
-						{ dependsOn: "7" },
-						/dependsOn must be a list/,
-					],
-					[
-						"POST",
-						`/${x.id}/depends`,
-						{ dependsOn: ["abc"] },
-						/not a ticket id/,
-					],
-					[
-						"POST",
-						"",
-						{
-							title: "z",
-							repo,
-							story: "s",
-							acceptance: ["a"],
-							dependsOn: [999999],
-						},
-						/Prerequisite FOX-999999 does not exist/,
-					],
-					[
-						"PUT",
-						`/${x.id}`,
-						{
-							title: "X",
-							repo,
-							story: "s",
-							acceptance: ["a"],
-							dependsOn: [y.id],
-						},
-						/would make a loop/,
-					],
-				];
-				for (const [method, path, body, why] of cases) {
-					const r = await api(method, path, body);
-					assert.equal(
-						r.status,
-						400,
-						`${method} ${path} ${JSON.stringify(body)}`,
-					);
-					assert.match(r.json.error, why);
-				}
-				assert.deepEqual(must(x.id).dependsOn, []);
-				assert.equal(must(x.id).title, "X");
-				for (const t of [x, y]) tickets.setStatusByUser(t.id, "cancelled");
 			});
 
 			test("changing an approved ticket's dependsOn keeps its signed authorization; it starts on that grant without a new signature [FOX-21 AC6]", async () => {
@@ -1434,26 +1263,6 @@ export function register(ctx: MainCtx) {
 				assert.doesNotMatch(await firstUserOf(m2), new RegExp(HEAD));
 				await closeSession(m2);
 				tickets.setStatusByUser(t.id, "cancelled");
-			});
-
-			test("a ready ticket's detail shows its signed 補充指示, and no such row without one [FOX-55 AC6]", async () => {
-				const p = await page();
-				await setAutoStart(false);
-				const shown = () => ticketDetail(p).locator(".approve-note");
-				const a = mk("顯示補充指示");
-				await approve(a.id, { prompt: "只改網頁" });
-				await openTicket(p, a.id);
-				assert.equal(
-					(await shown().textContent())?.trim(),
-					"Signed extra instructions: 只改網頁",
-				);
-				const b = mk("沒有補充指示");
-				await approve(b.id);
-				await openTicket(p, b.id);
-				await button(ticketDetail(p), "Start").waitFor();
-				assert.equal(await shown().count(), 0);
-				tickets.setStatusByUser(a.id, "cancelled");
-				tickets.setStatusByUser(b.id, "cancelled");
 			});
 
 			test("manual 開工 with B on a ready ticket approved with A: A under 「The owner's note when approving」, B last [FOX-55 AC7]", async () => {

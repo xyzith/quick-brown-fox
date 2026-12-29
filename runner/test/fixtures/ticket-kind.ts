@@ -21,7 +21,7 @@ import { sessionInit } from "./hub.ts";
 import { ticketDetail } from "./tickets-ui.ts";
 import { git, runnerCli, tamperTicket, waitFor } from "./util.ts";
 
-export const KINDS = ["feature", "bug", "refactor", "docs"] as const;
+const KINDS = ["feature", "bug", "refactor", "docs"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** A ticket's kind as the hub gives it (undefined: none). */

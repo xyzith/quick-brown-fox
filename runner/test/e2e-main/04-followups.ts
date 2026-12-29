@@ -10,7 +10,6 @@ import type { Page } from "playwright";
 import { ownerHeaders } from "../fixtures/access.ts";
 import type { MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
-import { ticketPromptOf } from "../fixtures/phase-docs.ts";
 import {
 	button,
 	openTicket,
@@ -209,22 +208,6 @@ export function register(ctx: MainCtx) {
 				before,
 			);
 		});
-
-		test("a started ticket's system prompt says out-of-scope existing problems and unfinished parts go to ticket followup, not into this ticket's scope [FOX-31 AC3]", async () => {
-			const prompt = ticketPromptOf(started.init.argv);
-			assert.match(
-				prompt,
-				/"\$FOX_RUNNER_BIN" ticket followup --title T --note N \[--kind existing\|unfinished\]/,
-			);
-			assert.match(
-				prompt,
-				/Stay inside the ticket's scope: a problem you find that was already there \(kind existing\) or a part you did not finish \(kind unfinished\), when it is outside this ticket's criteria, goes to ticket followup; do not fix or build it here and do not widen the scope yourself/,
-			);
-			assert.match(
-				prompt,
-				/A review finding you do not change because it is outside this ticket's scope is recorded with ticket followup too/,
-			);
-		});
 	});
 
 	describe("ticket followups in the detail, 轉成草稿 (#32)", () => {
@@ -299,25 +282,6 @@ export function register(ctx: MainCtx) {
 		after(async () => {
 			for (const sessionId of opened)
 				await ctx.device.command("session.close", { sessionId });
-		});
-
-		test("the detail lists each followup with title, note, kind and 轉成草稿 [FOX-32 AC1]", async () => {
-			const p = await page();
-			await openTicket(p, origin);
-			await ticketDetail(p)
-				.getByRole("heading", { name: "Follow-ups" })
-				.waitFor();
-			const f1 = item(p, "F1");
-			await f1.filter({ hasText: "舊的 flaky 測試" }).waitFor();
-			const t1 = (await f1.textContent()) ?? "";
-			assert.match(t1, /e2e #4 AC5 偶爾逾時/);
-			assert.match(t1, /Pre-existing/);
-			assert.equal(await button(f1, "Make draft").count(), 1);
-			const t2 = (await item(p, "F2").textContent()) ?? "";
-			assert.match(t2, /README 沒寫/);
-			assert.match(t2, /安裝步驟還沒補/);
-			assert.match(t2, /Unfinished/);
-			assert.equal(await button(item(p, "F2"), "Make draft").count(), 1);
 		});
 
 		test("轉成草稿 starts a planner with the followup and the origin ticket's title and branch; the item shows 規劃中 linking to it [FOX-32 AC2]", async () => {

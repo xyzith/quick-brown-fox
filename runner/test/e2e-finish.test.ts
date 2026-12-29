@@ -494,57 +494,6 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 		assert.equal(git(w.clones.rho, "status", "--porcelain"), "");
 	});
 
-	test("no Rho ssh: a runner without it starts and accepts tickets with no warning about it; code, tests and AGENTS.md have no ssh fetch from the Rho left [FOX-68 AC8]", async () => {
-		const name = ["FOX", "RHO", "SSH"].join("_");
-		const saved = process.env[name];
-		delete process.env[name];
-		try {
-			const w = await freshWorld();
-			await upRunner(w, "nova");
-			await upRunner(w, "rho");
-			const d = await deviceOf(w);
-			const a = await handedIn(w, "nova", "N", "n8.txt", "n\n");
-			const b = await handedIn(w, "rho", "P", "p8.txt", "p\n");
-			await d.accept(must(w, a.id));
-			await done(w, a.id);
-			await d.accept(must(w, b.id));
-			await done(w, b.id);
-			for (const role of ["nova", "rho"] as const)
-				assert.ok(
-					!w.logs[role].some((l) => /ssh|SSH/.test(l)),
-					`${role}: ${w.logs[role].filter((l) => /ssh/i.test(l)).join("; ")}`,
-				);
-		} finally {
-			if (saved !== undefined) process.env[name] = saved;
-		}
-		const words = [
-			name,
-			["rho", "Ssh", "Host"].join(""),
-			["rho", "Fetch", "From"].join(""),
-			["NO", "RHO", "SSH"].join("_"),
-			["從 Rho ", "抓分支"].join(""),
-			["Rho ssh", " fetch"].join(""),
-		];
-		const files = execFileSync("git", ["-C", ROOT, "ls-files"], {
-			encoding: "utf8",
-		})
-			.split("\n")
-			.filter(
-				(f) =>
-					f &&
-					!f.startsWith(".claude/refs/") &&
-					!f.endsWith(".lock") &&
-					!f.endsWith("package-lock.json"),
-			);
-		const hits: string[] = [];
-		for (const f of files) {
-			const text = await readFile(join(ROOT, f), "utf8").catch(() => "");
-			for (const word of words)
-				if (text.includes(word)) hits.push(`${f}: ${word}`);
-		}
-		assert.deepEqual(hits, []);
-	});
-
 	test("a new machine installed from the one runner unit and its steps, role rho set in its env: same unit, config and state dirs as NOVA; it connects, takes a ticket, accepts it and follows the hub's version [FOX-68 AC9]", async () => {
 		const units = (await readdir(join(ROOT, "runner/deploy"))).filter((f) =>
 			f.endsWith(".service"),

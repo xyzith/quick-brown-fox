@@ -2,8 +2,8 @@
  * FOX-198 end to end: `ticket draft create|update` tells a planner how big the
  * draft's booking is against one 5-hour total: the biggest among the accounts
  * that can take the repo. A real hub, real runners with fake claude, the real
- * CLI with the planner's env; no browser. What the prompts say about it:
- * e2e-main/ticket-size-prompts.ts.
+ * CLI with the planner's env; no browser. What the planner's
+ * prompt says about it: manager.test.ts.
  */
 
 import assert from "node:assert/strict";

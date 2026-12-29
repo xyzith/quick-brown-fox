@@ -19,7 +19,7 @@ export const USAGE_OFTEN: Partial<RunnerOptions> = { quotaProbeIdleMs: 300 };
 
 const HOUR = 3_600_000;
 /** The week ends in 3 days, 4 hours and a half: "3d4h" for the whole test. */
-export const weekEnd = Date.now() + (3 * 24 + 4) * HOUR + HOUR / 2;
+const weekEnd = Date.now() + (3 * 24 + 4) * HOUR + HOUR / 2;
 
 /**
  * What the CLI under `home` answers from now on: a week's use in percent, a
@@ -45,7 +45,7 @@ export async function grokBilling(
 }
 
 /** The ACP methods the CLI under `home` was sent, in order. */
-export async function acpMethods(home: string): Promise<string[]> {
+async function acpMethods(home: string): Promise<string[]> {
 	const raw = await readFile(join(home, "fake-acp.jsonl"), "utf8").catch(
 		() => "",
 	);

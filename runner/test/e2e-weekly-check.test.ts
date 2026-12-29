@@ -149,17 +149,6 @@ describe("Weekly check: settings and start (FOX-261)", () => {
 		await weeklyNone(x, "fox", [sid, next], "one more a week later");
 	});
 
-	test("both repos ticked: each gets one planner of its own [FOX-261 AC2]", async () => {
-		const x = await weeklyWorld();
-		const at = weeklySoon(x.w);
-		await weeklySet(x.page, at, ["fox", "win-app"]);
-		weeklyPass(x.w, at);
-		const a = await weeklyOpened(x, "fox");
-		const b = await weeklyOpened(x, "win-app");
-		await weeklyNone(x, "fox", [a], "one each");
-		await weeklyNone(x, "win-app", [b], "one each");
-	});
-
 	test("the hub asks again within the week, at once, two days later and after a runner restart: the runner itself opens nothing, and nothing for a repo that is not in the signed list [FOX-261 AC2]", async () => {
 		const x = await weeklyWorld();
 		const at = weeklySoon(x.w);

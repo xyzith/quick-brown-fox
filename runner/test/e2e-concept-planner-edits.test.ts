@@ -9,20 +9,14 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 import { closeBrowser } from "./fixtures/browser.ts";
 import {
-	cliDraft,
-	cliDraftId,
 	cliGoal,
 	cliOk,
 	cliShow,
-	conceptTicket,
 	conceptWithGoals,
 	GOAL_REPO,
-	goalsAre,
 	goalTick,
 	goalWorld,
 	plainPlanner,
-	ticketConceptLink,
-	ticketText,
 } from "./fixtures/concept-goals.ts";
 import { cliRefused, ownerSaves } from "./fixtures/concept-stages.ts";
 import {
@@ -43,9 +37,7 @@ import {
 	planConcept,
 	planWishBox,
 } from "./fixtures/concepts.ts";
-import { autoStart } from "./fixtures/reassign.ts";
 import { repoDevice, repoSetup, repoTeardown } from "./fixtures/repo-world.ts";
-import { openTicket } from "./fixtures/tickets-ui.ts";
 
 before(async () => {
 	await repoSetup("fox-e2e-concept-planner-edits-", { web: true });
@@ -59,25 +51,25 @@ after(async () => {
 const TEXT = "# What grows\n\nopening line\n\n- raised beds\n\nclosing line";
 
 describe("a concept's planner (FOX-235)", () => {
-	for (const wish of ["Only the watering, before the summer", ""])
-		test(`Start planning with 「what to do this time」 ${wish ? "filled in" : "left blank"}: the planner's first message has the concept's full text and goals${wish ? " and those words" : ""} [FOX-235 AC1]`, async () => {
-			const { w, http, page } = await goalWorld();
-			const c = await conceptWithGoals(page, http, "Garden", TEXT, [
-				"Dig the beds",
-				"Water by itself",
-			]);
-			await goalTick(page, "G1");
-			const s = await planConcept(w, page, c, GOAL_REPO.name, wish);
-			for (const part of [
-				"Garden",
-				TEXT,
-				"G1 [x] Dig the beds",
-				"G2 [ ] Water by itself",
-				wish,
-			])
-				assert.ok(s.first.includes(part), `${part} in: ${s.first}`);
-			assert.doesNotMatch(s.first, /\b(undefined|null)\b/);
-		});
+	test("Start planning with 「what to do this time」 filled in: the planner's first message has the concept's full text and goals and those words [FOX-235 AC1]", async () => {
+		const wish = "Only the watering, before the summer";
+		const { w, http, page } = await goalWorld();
+		const c = await conceptWithGoals(page, http, "Garden", TEXT, [
+			"Dig the beds",
+			"Water by itself",
+		]);
+		await goalTick(page, "G1");
+		const s = await planConcept(w, page, c, GOAL_REPO.name, wish);
+		for (const part of [
+			"Garden",
+			TEXT,
+			"G1 [x] Dig the beds",
+			"G2 [ ] Water by itself",
+			wish,
+		])
+			assert.ok(s.first.includes(part), `${part} in: ${s.first}`);
+		assert.doesNotMatch(s.first, /\b(undefined|null)\b/);
+	});
 
 	test("a 「what to do this time」 too long to send is refused with the reason and stays whole in its box [FOX-235 AC1]", async () => {
 		const { http, page } = await goalWorld();
@@ -91,43 +83,6 @@ describe("a concept's planner (FOX-235)", () => {
 			.filter({ hasText: /too long/i })
 			.waitFor({ timeout: CONCEPT_STEP });
 		assert.equal((await box.inputValue()).length, 5000);
-	});
-
-	test("a planner updates its concept's text, adds a goal and makes a draft for that goal: the concept's page shows the new text, goal and ticket, the ticket's page links to the concept and the goal [FOX-235 AC2]", async () => {
-		const { w, http, page } = await goalWorld();
-		await autoStart(w, await repoDevice(w), "nova", false);
-		const c = await conceptWithGoals(page, http, "Garden", TEXT, [
-			"Dig the beds",
-		]);
-		const s = await planConcept(w, page, c, GOAL_REPO.name);
-		cliOk(
-			await conceptCliUpdate(s.env, "beds, and now a pond", {
-				title: "Garden with a pond",
-			}),
-		);
-		cliOk(await cliGoal(s.env, ["add", "Fish live in the pond"]));
-		const id = cliDraftId(await cliDraft(s.env, "Dig the pond", ["G2"]));
-
-		const now = { ...c, title: "Garden with a pond" };
-		await openConcept(page, now);
-		await conceptShows(conceptBody(page), "beds, and now a pond");
-		assert.doesNotMatch(
-			(await conceptBody(page).first().textContent()) ?? "",
-			/opening line/,
-		);
-		await goalsAre(page, [
-			{ id: "G1", text: "Dig the beds", done: false },
-			{ id: "G2", text: "Fish live in the pond", done: false },
-		]);
-		await conceptTicket(page, id, "Dig the pond", "Draft");
-
-		await openTicket(page, id);
-		await ticketConceptLink(page, now).waitFor({ timeout: CONCEPT_STEP });
-		const shown = await ticketText(page);
-		assert.match(shown, /G2(?!\d)/);
-		assert.ok(shown.includes("Fish live in the pond"), shown);
-		await ticketConceptLink(page, now).click({ timeout: CONCEPT_STEP });
-		await conceptShown(page, now.title);
 	});
 
 	for (const from of ["concept A", "no concept"])

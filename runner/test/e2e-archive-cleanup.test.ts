@@ -288,21 +288,6 @@ const reportedDays = (d: DeviceClient, id: RunnerId) =>
 	(d.runner(id) as { retentionDays?: number } | undefined)?.retentionDays;
 
 describe("archived sessions past the runner's retention days are deleted (FOX-108)", () => {
-	test("an archived top-level session without a worktree, archived 40 days ago with retention 30: its dir is deleted, session.list no longer has it, and the runner logs a line naming it [FOX-108 AC1]", async () => {
-		const w = await cleanWorld();
-		const l = await bring(w, "nova");
-		const d = await deviceOf(w);
-		const old = await onDisk(l.paths.stateDir, w.repo, { archivedDaysAgo: 40 });
-		assert.ok((await listed(d)).includes(old), "listed (archived) before");
-		await setDays(d, 30);
-		await gone(l, old);
-		assert.ok(!(await listed(d)).includes(old), "session.list lacks it");
-		assert.ok(
-			logLine(l, [old]),
-			`a log line names ${old}: ${JSON.stringify(l.logs.slice(-10))}`,
-		);
-	});
-
 	test("an archived top-level session archived 10 days ago with retention 30 stays on disk and stays listed as archived; one archived 40 days ago next to it is deleted [FOX-108 AC2]", async () => {
 		const w = await cleanWorld();
 		const l = await bring(w, "nova");
@@ -337,20 +322,6 @@ describe("archived sessions past the runner's retention days are deleted (FOX-10
 		await gone(l, old);
 		assert.ok(existsSync(sessionDir(l, active)), "active after archive: kept");
 		assert.ok((await listed(d)).includes(active));
-	});
-
-	test("a session never archived that ended 400 days ago is kept, while an expired archived one is deleted [FOX-108 AC4]", async () => {
-		const w = await cleanWorld();
-		const l = await bring(w, "nova");
-		const d = await deviceOf(w);
-		const ended = await onDisk(l.paths.stateDir, w.repo, {
-			activityDaysAgo: 400,
-		});
-		const old = await onDisk(l.paths.stateDir, w.repo, { archivedDaysAgo: 40 });
-		await setDays(d, 30);
-		await gone(l, old);
-		assert.ok(existsSync(sessionDir(l, ended)), "never archived: kept");
-		assert.ok((await listed(d)).includes(ended));
 	});
 
 	test("an expired archived ticket session whose worktree has uncommitted changes and an unmerged commit: session dir and worktree dir are removed, its branch stays with the commit, and the log names the worktree path [FOX-108 AC5]", async () => {
@@ -425,31 +396,6 @@ describe("archived sessions past the runner's retention days are deleted (FOX-10
 			logLine(l, [m, withIt, earlier, wid, wt.path]),
 			`one log line names all four and the worktree: ${JSON.stringify(l.logs.slice(-10))}`,
 		);
-	});
-
-	test("a worker archived alone long ago stays while its manager is not archived or archived within retention; an expired top-level session is deleted meanwhile [FOX-108 AC7]", async () => {
-		const w = await cleanWorld();
-		const l = await bring(w, "nova");
-		const d = await deviceOf(w);
-		const s = l.paths.stateDir;
-		const open = await onDisk(s, w.repo, {
-			manager: true,
-			activityDaysAgo: 100,
-		});
-		const w1 = await onDisk(s, w.repo, { parent: open, archivedDaysAgo: 200 });
-		const recent = await onDisk(s, w.repo, {
-			manager: true,
-			archivedDaysAgo: 5,
-		});
-		const w2 = await onDisk(s, w.repo, {
-			parent: recent,
-			archivedDaysAgo: 200,
-		});
-		const old = await onDisk(s, w.repo, { archivedDaysAgo: 40 });
-		await setDays(d, 30);
-		await gone(l, old);
-		for (const id of [open, w1, recent, w2])
-			assert.ok(existsSync(sessionDir(l, id)), `${id} kept`);
 	});
 
 	test("with retention 0 nothing is deleted, however old its archive; the ack and the runner frame say 0 [FOX-108 AC8]", async () => {

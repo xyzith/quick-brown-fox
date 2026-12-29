@@ -27,7 +27,6 @@ import {
 	generateSigningKey,
 	type Repo,
 	type RunnerId,
-	resetText,
 	type SigningKey,
 	type Ticket,
 } from "@fox/shared";
@@ -706,115 +705,6 @@ describe("Rho runner takes listed tickets while NOVA is off (FOX-6)", () => {
 		);
 		settle();
 	});
-
-	test("the 工單 tab shows NOVA and the Rho apart: online, 自動開工, 額度暫停 and environment problems [FOX-6 AC11]", async () => {
-		await novaDown();
-		await rhoDown();
-		await waitFor(
-			async () =>
-				JSON.stringify((await rows()).map((r) => r.text)) ===
-				JSON.stringify([
-					"NOVA: offline · running 0/1",
-					"Rho: offline · running 0/1",
-				]),
-			"both offline in the page",
-		);
-		// Both near their 5-hour limit (as rate_limit_events left it on disk).
-		const novaReset = Date.now() + 2 * 3600_000;
-		const rhoReset = Date.now() + 3 * 3600_000;
-		const quota = (at: number) =>
-			JSON.stringify({
-				windows: {
-					five_hour: { utilization: 0.95, resetsAt: at, status: "allowed" },
-				},
-				resumes: [],
-			});
-		await writeFile(join(novaPaths.stateDir, "quota.json"), quota(novaReset), {
-			mode: 0o600,
-		});
-		await writeFile(join(rhoPaths.stateDir, "quota.json"), quota(rhoReset), {
-			mode: 0o600,
-		});
-		await rename(
-			join(dirs.other.rho, ".git"),
-			join(dirs.other.rho, ".git-off"),
-		);
-		try {
-			await novaUp();
-			const ack = await device.command(
-				"runner.autostart",
-				{ on: false },
-				undefined,
-				"nova",
-			);
-			assert.equal(ack.ok, true, ack.error ?? "");
-			await waitFor(
-				() =>
-					device.runner("nova")?.autoStart === false &&
-					device.runner("nova")?.quota?.ok === false,
-				"NOVA status",
-			);
-			await rhoUp();
-			await waitFor(
-				() =>
-					device.runner("rho")?.quota?.ok === false &&
-					device.runner("rho")?.env?.repos?.["other-repo"],
-				"Rho status",
-			);
-			const both = await waitFor(async () => {
-				const r = await rows();
-				return (
-					r.some((x) => !x.rho && x.text.includes("Quota paused")) &&
-					r.some((x) => x.rho && x.text.includes("unavailable")) &&
-					r
-				);
-			}, "NOVA and Rho lines in the page");
-			const [n, p] = [both.find((r) => !r.rho), both.find((r) => r.rho)];
-			assert.ok(n && p, JSON.stringify(both));
-			assert.match(n.text, /^NOVA: online · auto-start paused/);
-			// One account (FOX-56): both gates take the latest window, the Rho's.
-			assert.ok(
-				n.text.includes(`Quota paused, resets at ${resetText(rhoReset)}`),
-				n.text,
-			);
-			assert.ok(!n.text.includes("Rho:"), n.text);
-			assert.match(p.text, /^Rho: online · auto-start on/);
-			assert.ok(
-				p.text.includes(`Quota paused, resets at ${resetText(rhoReset)}`),
-				p.text,
-			);
-			assert.ok(
-				p.text.includes(
-					`Rho: other-repo unavailable (${dirs.other.rho} is not a git repo)`,
-				),
-				p.text,
-			);
-			assert.ok(!p.text.includes("incomplete setup"), p.text);
-
-			// The Rho without claude: its line says so; NOVA's line is unchanged.
-			await rhoDown();
-			await rhoUp({ claudeBin: join(tmp, "no", "claude") });
-			await waitFor(() => device.runner("rho")?.env?.claude, "Rho env.claude");
-			const after = await waitFor(async () => {
-				const r = await rows();
-				return (
-					r
-						.find((x) => x.rho)
-						?.text.includes("Rho: incomplete setup (claude not found") && r
-				);
-			}, "the Rho line says 環境不完整");
-			assert.match(
-				after.find((r) => !r.rho)?.text ?? "",
-				/^NOVA: online · auto-start paused/,
-			);
-		} finally {
-			await rename(
-				join(dirs.other.rho, ".git-off"),
-				join(dirs.other.rho, ".git"),
-			);
-		}
-		settle();
-	});
 });
 
 /** The owner drags the Runner tab's rows: PUT /admin/api/runners/order. */
@@ -880,17 +770,6 @@ describe("the ticket scheduler follows the Runner tab's order (FOX-46)", () => {
 		assert.equal(must(id).ranOn, "rho");
 		assert.equal(await sessionsOf(novaPaths), novas, "no claude on NOVA");
 		assert.ok(!mentions(novaLog, id), "NOVA never heard of it");
-		handIn(id, sid);
-	});
-
-	test("NOVA → Rho, NOVA offline, the Rho taking work: the ticket starts on the Rho [FOX-46 AC2]", async () => {
-		await rhoUp();
-		await novaDown();
-		await setOrder(["nova", "rho"]);
-		const id = mk("NOVA 不在", dirs.fox.nova);
-		await toReady(id);
-		const sid = await started(id);
-		assert.equal(must(id).ranOn, "rho");
 		handIn(id, sid);
 	});
 

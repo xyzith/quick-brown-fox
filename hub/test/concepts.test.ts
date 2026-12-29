@@ -207,6 +207,12 @@ describe("goals (FOX-215)", () => {
 			() => s.changeGoal(id, { action: "check", goal: "G9" }),
 			refused(400, /no goal G9 \(it has G1\)/),
 		);
+		// What a ticket draft that links to the concept goes through.
+		assert.throws(
+			() => s.checkGoals(id, ["G1", "G9"]),
+			refused(400, /no goal G9 \(it has G1\)/),
+		);
+		s.checkGoals(id, ["G1"]);
 		for (const text of [" ", "two\nlines", "x".repeat(201)])
 			assert.throws(
 				() => s.changeGoal(id, { action: "add", text }),

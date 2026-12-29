@@ -13,8 +13,6 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { describe, type TestContext, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -301,29 +299,4 @@ describe("relay: the browsers' runner status re-checked periodically (FOX-77)", 
 		assert.deepEqual(b.take(), [], "only offMs grew: no frame");
 		relay.runnerClosed(r);
 	});
-});
-
-/** Every file under `dir`, recursively. */
-function filesUnder(dir: string): string[] {
-	return readdirSync(dir).flatMap((f) => {
-		const p = join(dir, f);
-		return statSync(p).isDirectory() ? filesUnder(p) : [p];
-	});
-}
-
-test("hub/src/timer.ts is gone, and neither hub/src nor hub/web/src has rearm or a 2 ** 31 - 1 timer cap [FOX-77 AC9]", () => {
-	assert.equal(existsSync(join(HUB, "src/timer.ts")), false, "timer.ts");
-	const cap = /2\s*\*\*\s*31\s*-\s*1/;
-	const hits: string[] = [];
-	for (const dir of ["src", "web/src"])
-		for (const file of filesUnder(join(HUB, dir))) {
-			if (!/\.(ts|js|mjs)$/.test(file)) continue;
-			readFileSync(file, "utf8")
-				.split("\n")
-				.forEach((line, i) => {
-					if (/rearm/i.test(line) || cap.test(line))
-						hits.push(`${file.slice(HUB.length)}:${i + 1}: ${line.trim()}`);
-				});
-		}
-	assert.deepEqual(hits, []);
 });

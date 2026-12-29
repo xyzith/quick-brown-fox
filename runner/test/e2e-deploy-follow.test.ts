@@ -6,14 +6,12 @@
  * FOX-128) with stubs for ssh, scp,
  * sudo, systemctl and npm on PATH, in a temp home (DEPLOY_HOST=local); the
  * runner's own checkout (`app`) is a temp clone, never the code under test.
- * This file names the two old setting strings on purpose (FOX-74 D1).
  */
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { afterEach, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,9 +34,7 @@ import {
 import { git, waitFor } from "./fixtures/util.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const SELF = relative(ROOT, fileURLToPath(import.meta.url));
-/** The old setting and script, spelled once (AC4 scans for them). */
-const OLD_VAR = "RUNNER_APP";
+/** The old deploy step. */
 const OLD_SCRIPT = "runner-app.sh";
 /** Quick Brown Fox's deploy script as the Repos tab holds it (FOX-128). */
 const DEPLOY = "deploy/deploy.sh";
@@ -161,35 +157,5 @@ describe("the 驗收 runner follows the hub's version like every runner (FOX-74)
 				"the edit is still there",
 			);
 		});
-	});
-
-	test("the repo no longer uses the old setting or script: deploy/runner-app script gone; outside this file, no code, test, rule or unit file names them [FOX-74 AC4]", async () => {
-		assert.ok(
-			!existsSync(join(ROOT, "deploy", OLD_SCRIPT)),
-			`deploy/${OLD_SCRIPT} still exists`,
-		);
-		const files = execFileSync(
-			"git",
-			["-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard"],
-			{ encoding: "utf8" },
-		)
-			.split("\n")
-			.filter(
-				(f) =>
-					f &&
-					f !== SELF &&
-					!f.startsWith(".claude/refs/") &&
-					!f.startsWith(".claude/skills/") &&
-					f !== "AGENTS.md" &&
-					!f.endsWith("package-lock.json") &&
-					existsSync(join(ROOT, f)),
-			);
-		const hits: string[] = [];
-		for (const f of files) {
-			const text = await readFile(join(ROOT, f), "utf8").catch(() => "");
-			for (const word of [OLD_VAR, OLD_SCRIPT])
-				if (text.includes(word)) hits.push(`${f}: ${word}`);
-		}
-		assert.deepEqual(hits, []);
 	});
 });

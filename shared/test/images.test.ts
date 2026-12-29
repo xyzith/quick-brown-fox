@@ -12,7 +12,11 @@ import {
 	isBase64,
 	sniffImage,
 } from "../src/images.ts";
-import { parseCommandBody } from "../src/protocol.ts";
+import {
+	parseCommandBody,
+	SLASH_WITH_IMAGES,
+	sendProblem,
+} from "../src/protocol.ts";
 
 const SID = "0b5c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 const b64 = (bytes: number[], pad = 0) =>
@@ -89,6 +93,17 @@ describe("images (FOX-15)", () => {
 		assert.match(
 			imageTypeProblem({ mediaType: "image/png", data: b64(JPEG, 8) }) ?? "",
 			/File header does not match the type/,
+		);
+	});
+
+	test("sendProblem: a / message cannot carry images, whatever the images; without images it can go (FOX-15, FOX-95)", () => {
+		const png = { mediaType: "image/png", data: b64(PNG, 100) };
+		assert.equal(sendProblem("/help", [png]), SLASH_WITH_IMAGES);
+		assert.equal(sendProblem("/help"), undefined);
+		assert.equal(sendProblem("look", [png]), undefined);
+		assert.match(
+			sendProblem("look", [{ ...png, mediaType: "image/svg+xml" }]) ?? "",
+			/Unsupported image type/,
 		);
 	});
 

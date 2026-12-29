@@ -1,8 +1,8 @@
 /**
  * FOX-168 end to end: the built-in message a ticket session gets when the
- * test job it yielded on (FOX-161) is lost or done is English: no CJK
- * characters, and it still names the job, the kind, the result (or for a
- * lost job the `ticket test <kind>` to rerun) and `ticket test wait <job>`.
+ * test job it yielded on (FOX-161) is done is English: no CJK characters,
+ * and it names the job, the kind, the result and `ticket test wait <job>`.
+ * (The lost job's message: e2e-test-yield.test.ts, FOX-161 AC8.)
  * World: `runner/test/fixtures/test-yield.ts` (sessions on Rho, NOVA the only
  * e2e runner, started only when a test wants it).
  */
@@ -13,7 +13,6 @@ import {
 	testUntilYield,
 	wakeUps,
 	type YieldWorld,
-	yieldHubReboot,
 	yieldRunner,
 	yieldSession,
 	yieldSetup,
@@ -61,15 +60,4 @@ test("the job is done on NOVA: the wake-up is English (no CJK) and names the job
 	assert.match(m, /\be2e\b/, `the kind: ${m}`);
 	assert.match(m, /passed/i, `the result: ${m}`);
 	assert.ok(m.includes(`ticket test wait ${a.job}`), `the wait command: ${m}`);
-});
-
-test("the hub restarts and forgets the job: the wake-up is English (no CJK) and names the job, e2e and ticket test e2e to rerun [FOX-168 AC1]", async () => {
-	const w = await yieldWorld(500);
-	await yieldRunner(w, "rho");
-	const a = await yielded(w, "FOX-168 AC1 lost");
-	await yieldHubReboot(w);
-	const m = await wokeWith(w, a.sid, a.job);
-	assert.doesNotMatch(m, CJK, `no CJK: ${m}`);
-	assert.ok(m.includes(a.job), `the job id: ${m}`);
-	assert.ok(m.includes("ticket test e2e"), `the rerun command: ${m}`);
 });

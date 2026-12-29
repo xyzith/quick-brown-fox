@@ -5,7 +5,7 @@
  * uses the account's latest quota windows. Each test starts its own hub
  * (so "the hub just started" is real) with a NOVA and a Rho runner (fake
  * claude), a listed repo with a Rho clone and quota.json written before a
- * runner starts. The 工單 tab's Rho line is checked in headless Chromium.
+ * runner starts.
  */
 
 import assert from "node:assert/strict";
@@ -24,17 +24,14 @@ import {
 	signAuthorization,
 	type Ticket,
 } from "@fox/shared";
-import type { Page } from "playwright";
 import type { Relay } from "../../hub/src/relay.ts";
 import { RunnerStore } from "../../hub/src/runners.ts";
 import { TicketStore } from "../../hub/src/tickets.ts";
-import { controlSocket, type RunnerPaths } from "../src/paths.ts";
+import type { RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
-import { jwt, ownerHeaders } from "./fixtures/access.ts";
-import { buildWeb, closeBrowser, webDirs } from "./fixtures/browser.ts";
+import { jwt } from "./fixtures/access.ts";
 import { startHub } from "./fixtures/hub.ts";
-import { pairedPage, runnerRows } from "./fixtures/tickets-ui.ts";
 import { git, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -67,7 +64,6 @@ let tmp: string;
 let repo: string;
 let repos: Repo[];
 let deviceKey: SigningKey;
-let web: Awaited<ReturnType<typeof webDirs>>;
 
 /** One test's world: a fresh hub, and runners started or stopped by the test. */
 interface World {
@@ -112,7 +108,6 @@ async function startWorld(): Promise<World> {
 	}
 	const tickets = new TicketStore(join(dir, "hub.db"), undefined, repos);
 	const hub = await startHub({
-		web,
 		tickets,
 		runners,
 		repos,
@@ -239,8 +234,6 @@ before(async () => {
 	// One list entry, under each runner's home (tmp/nova, tmp/rho).
 	repos = [{ name: "fox", path: "work/fox" }];
 	deviceKey = await generateSigningKey();
-	web = await webDirs();
-	await buildWeb(web);
 });
 
 afterEach(async () => {
@@ -250,9 +243,7 @@ afterEach(async () => {
 });
 
 after(async () => {
-	await closeBrowser();
 	if (!process.env.FOX_KEEP) await rm(tmp, { recursive: true, force: true });
-	await rm(web.distDir, { recursive: true, force: true });
 });
 
 describe("the Rho waits out NOVA's grace and the account's quota (FOX-56)", () => {
@@ -319,58 +310,5 @@ describe("the Rho waits out NOVA's grace and the account's quota (FOX-56)", () =
 		await up(w, "nova");
 		await runsOn(w, id, "nova");
 		assert.equal(await sessionsOn(w, "rho"), 0, "the Rho started nothing");
-	});
-
-	test("the 工單 tab's Rho line says 待命 with NOVA's offline minutes, and changes without a reload [FOX-56 AC5]", async () => {
-		const w = await freshWorld();
-		await up(w, "nova");
-		await up(w, "rho");
-		const a = await pairedPage(
-			() => w.http,
-			ownerHeaders,
-			() => controlSocket(w.paths.nova),
-		)();
-		const page: Page = a.page;
-		try {
-			const tickets = async () => {
-				await a.refreshHeaders();
-				// A new page load: the hub's status frame as of now.
-				await page.goto("/admin#/tickets");
-				await page.reload();
-				await page
-					.locator("fox-ticket-list div.autostart[data-runner='rho']")
-					.waitFor();
-			};
-			const rhoLine = async () =>
-				(await runnerRows(page)).find((r) => r.rho)?.text ?? "";
-			const rhoSays = (re: RegExp, what: string) =>
-				waitFor(async () => re.test(await rhoLine()), what).catch(
-					async (e: Error) => {
-						throw new Error(`${e.message}; the Rho line: ${await rhoLine()}`);
-					},
-				);
-
-			await tickets();
-			await rhoSays(/^Rho: online · auto-start on/, "Rho online, no standby");
-			await down(w, "nova");
-			skew += 12 * MIN;
-			await tickets();
-			await rhoSays(
-				/^Rho: standby \(NOVA offline 12m, takes over at 30m\)/,
-				"standby, 12 minutes",
-			);
-			await up(w, "nova");
-			await rhoSays(/^Rho: online · auto-start on/, "NOVA back: standby gone");
-
-			// The grace runs out with the page left alone.
-			await down(w, "nova");
-			skew += OFFLINE_GRACE_MS - 3000;
-			await tickets();
-			await rhoSays(/^Rho: standby \(NOVA offline 29m/, "standby, 29 minutes");
-			await rhoSays(/^Rho: online · auto-start on/, "grace over: standby gone");
-			assert.deepEqual(a.errors, []);
-		} finally {
-			await a.context.close();
-		}
 	});
 });

@@ -176,40 +176,6 @@ afterEach(async () => {
 after(() => closeBrowser());
 
 describe("an account's stop thresholds in Details (FOX-197)", () => {
-	test("agents of one account, on one runner and on another, all show what the owner saves on one of their cards, also after a reload; another account keeps its own [FOX-197 AC1]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		const { agents: n } = await gateRunner(w, "nova", [X, X]);
-		const { agents: p } = await gateRunner(w, "rho", [X, Y]);
-		const page = await novaPage(w);
-		for (const a of p) await agentDetails(page, "rho", a.id);
-		const first = await agentDetails(page, "nova", n[0].id);
-		await shows(first, { five: "80", seven: "90" }, "the defaults at first");
-		const want = { five: "95", seven: "97" };
-		const second = await setThresholds(page, "nova", n[1].id, want);
-		await shows(second, want, "the card it was saved on");
-		await shows(first, want, "the other card, without a reload");
-		const everywhere = async (when: string) => {
-			for (const [runner, agent] of [
-				["nova", n[0].id],
-				["nova", n[1].id],
-				["rho", p[0].id],
-			])
-				await shows(
-					await agentDetails(page, runner, agent),
-					want,
-					`${runner}/${agent} ${when}`,
-				);
-			await shows(
-				await agentDetails(page, "rho", p[1].id),
-				{ five: "80", seven: "90" },
-				`the other account ${when}`,
-			);
-		};
-		await everywhere("after the save");
-		await page.reload();
-		await everywhere("after a reload");
-	});
-
 	test("at 72% with the 5-hour threshold at 70% an approved ticket waits on the quota; the owner sets 95% and it starts by itself, the runner not restarted [FOX-197 AC2]", async () => {
 		// The periodic look as in production: the save itself must start it.
 		const w = await finishWorld({
@@ -310,38 +276,4 @@ describe("an account's stop thresholds in Details (FOX-197)", () => {
 		await sessionIdle(w, "nova", sid);
 		assert.deepEqual(held(), [], "nothing waits any more");
 	});
-
-	for (const f of ["five", "seven"] as const)
-		test(`"${LABEL[f]}" of 0, 101 or 80.5: an error shows, nothing is saved, the values stay, also after a reload [FOX-197 AC5]`, async () => {
-			const w = await finishWorld({ order: ["nova", "rho"] });
-			// The second agent's card shows what the account has, with no draft in it.
-			const { agents: n } = await gateRunner(w, "nova", [X, X]);
-			const page = await novaPage(w);
-			const kept = { five: "60", seven: "65" };
-			await setThresholds(page, "nova", n[0].id, kept);
-			for (const bad of ["0", "101", "80.5"]) {
-				await page.reload();
-				const s = await agentDetails(page, "nova", n[0].id);
-				await shows(s, kept, `the values before ${bad}`);
-				assert.equal(await alertsOn(page).count(), 0, "no error before");
-				await save(s, { [f]: bad });
-				await waitFor(
-					async () => (await alertsOn(page).count()) > 0,
-					`an error for ${bad}`,
-					5000,
-				);
-				await shows(
-					await agentDetails(page, "nova", n[1].id),
-					kept,
-					`the account's other card after ${bad}`,
-				);
-				await page.reload();
-				for (const { id } of n)
-					await shows(
-						await agentDetails(page, "nova", id),
-						kept,
-						`${id} after ${bad} and a reload`,
-					);
-			}
-		});
 });

@@ -5,7 +5,7 @@
  */
 import type { Page } from "playwright";
 import { ownerHeaders } from "./access.ts";
-import { ticketDetail, ticketRow } from "./tickets-ui.ts";
+import { ticketDetail } from "./tickets-ui.ts";
 
 /** What the hub stores per step (shared's ManualStep). */
 export interface StoredManualStep {
@@ -82,9 +82,6 @@ export const manualItems = (page: Page) =>
 /** The detail's add form. */
 export const manualAdd = (page: Page) =>
 	ticketDetail(page).locator("form.manual-add");
-/** The 「待人工 N」 / 「還有 N 個…」 mark in the list row or the detail. */
-export const listPending = (page: Page, id: number) =>
-	ticketRow(page, id).locator("span.manual-pending");
 export const detailPending = (page: Page) =>
 	ticketDetail(page).locator("span.manual-pending");
 

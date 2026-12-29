@@ -53,18 +53,13 @@ export const lookOf = (button: Locator): Promise<ButtonLook> =>
 
 /**
  * Clicks `button` in the page and reads, in the same task (no waiting),
- * how it looks; or, with `then`, the first element matching that selector
- * after the click (a button the click redraws), null if none.
+ * how it looks.
  */
-export const clickAndLook = (
-	button: Locator,
-	then?: string,
-): Promise<ButtonLook | null> =>
-	button.evaluate((b, sel) => {
+export const clickAndLook = (button: Locator): Promise<ButtonLook> =>
+	button.evaluate((b) => {
 		(b as HTMLElement).click();
-		const t = sel ? document.querySelector(sel) : b;
-		return t ? (window.foxLook as (b: Element) => ButtonLook)(t) : null;
-	}, then);
+		return (window.foxLook as (b: Element) => ButtonLook)(b);
+	});
 
 const spinner = (l: ButtonLook) =>
 	l.after !== "none" && l.after !== "normal" && l.animation !== "none";

@@ -10,10 +10,6 @@ import type { ClaudeCommand } from "../../src/sessions.ts";
 import { waitFor } from "./util.ts";
 
 const DUMP = fileURLToPath(new URL("./env-dump-claude.mjs", import.meta.url));
-/** The real claude logged out, but `auth …` answered from a login dir (split-auth-claude.mjs). */
-export const SPLIT_AUTH_CLAUDE = fileURLToPath(
-	new URL("./split-auth-claude.mjs", import.meta.url),
-);
 /** The fake claude (fake-claude.mjs). */
 export const FAKE_CLAUDE = fileURLToPath(
 	new URL("./fake-claude.mjs", import.meta.url),

@@ -1,9 +1,8 @@
 /**
  * FOX-283 helpers: a hub, a NOVA runner with the fake claude and paired
  * browser pages, whose chat list and header bar the tests of marked chats
- * drive. Sessions are live ones made by a DeviceClient or ended ones written
- * to the sessions dir (a meta.json and an out.jsonl whose mtime is the last
- * activity). A mark is only ever set with the page's own Mark button.
+ * drive. Sessions are ended ones written to the sessions dir (a meta.json and
+ * an out.jsonl whose mtime is the last activity). A mark is only ever set with the page's own Mark button.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,18 +11,12 @@ import {
 	mkdtemp,
 	readdir,
 	rm,
-	stat,
 	utimes,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	type Ack,
-	generateSigningKey,
-	type SessionHistory,
-	type SessionInfo,
-} from "@fox/shared";
+import { type Ack, generateSigningKey, type SessionInfo } from "@fox/shared";
 import type { Locator, Page } from "playwright";
 import { RunnerStore } from "../../../hub/src/runners.ts";
 import type { DeviceClient } from "../../src/devtools/device.ts";
@@ -42,7 +35,7 @@ import {
 import { connectDevice, restartTo, startHub, type TestHub } from "./hub.ts";
 import { namedRepos } from "./repos.ts";
 import { FAKE_CLAUDE } from "./session-env.ts";
-import { git, gitRepo, sleep, waitFor } from "./util.ts";
+import { git, gitRepo, waitFor } from "./util.ts";
 
 const MINUTE = 60_000;
 /** How long the page may take to show something: short, so a RED run is quick. */
@@ -52,13 +45,11 @@ export const SHOWN = { timeout: 5000 };
 export type MarkSection = "Marked" | "Active" | "Ended" | "Archived";
 
 interface Seed {
-	cwd?: string;
 	/** Last activity, this long before now (default 60). */
 	minutesAgo?: number;
 	/** Archived this long before now; at most `minutesAgo`. */
 	archivedMinutesAgo?: number;
 	parent?: string;
-	planner?: boolean;
 	/** With a real worktree of the repo on disk. */
 	worktree?: boolean;
 }
@@ -72,7 +63,7 @@ export class MarkWorld {
 	readonly #pages: AdminPage[] = [];
 	#runner: Runner;
 	#device!: DeviceClient;
-	/** The git repo sessions run in unless told otherwise. */
+	/** The git repo sessions run in. */
 	readonly repo: string;
 
 	private constructor(o: {
@@ -163,20 +154,9 @@ export class MarkWorld {
 		return a;
 	}
 
-	/** Pages closed, turns stopped, claudes closed, the sessions dir emptied. */
+	/** Pages closed, the sessions dir emptied. */
 	async reset() {
 		for (const a of this.#pages.splice(0)) await a.context.close();
-		for (const s of await this.listed()) {
-			if (!s.running) continue;
-			const { sessionId } = s;
-			if (s.busy || s.waiting)
-				await this.#device.command("session.interrupt", { sessionId });
-			await waitFor(
-				async () =>
-					(await this.#device.command("session.close", { sessionId })).ok,
-				`close ${sessionId}`,
-			);
-		}
 		for (const id of await readdir(this.#sessions()).catch(() => []))
 			await rm(this.sessionDir(id), { recursive: true, force: true });
 	}
@@ -199,13 +179,6 @@ export class MarkWorld {
 	sessionDir = (id: string) => join(this.#sessions(), id);
 	worktreeDir = (id: string) => join(this.#paths.stateDir, "worktrees", id);
 
-	/** The path of a repo on the hub's list: "fox" or "other-repo". */
-	listedRepo(name: string): string {
-		const r = this.#named.repos.find((x) => x.name === name);
-		assert.ok(r, `${name} is on the repo list`);
-		return r.path;
-	}
-
 	async listed(): Promise<SessionInfo[]> {
 		return (
 			await this.#device.request<{ sessions: SessionInfo[] }, "session.list">(
@@ -220,68 +193,10 @@ export class MarkWorld {
 		return s;
 	}
 
-	/** A session whose claude is there, its first turn done (Idle). */
-	async idle(prompt: string, o: { manager?: boolean } = {}): Promise<string> {
-		const { sessionId } = await this.#device.request<
-			{ sessionId: string },
-			"session.create"
-		>("session.create", { cwd: this.repo, prompt, ...o });
-		await waitFor(
-			async () =>
-				(
-					await this.#device.request<SessionHistory, "session.history">(
-						"session.history",
-						{ sessionId, fromSeq: 0 },
-					)
-				).events.some((e) => (e.event as { type?: string }).type === "result"),
-			"first result",
-		);
-		await waitFor(
-			async () => !(await this.info(sessionId)).busy,
-			"the first turn is over",
-		);
-		return sessionId;
-	}
-
-	/** Sends `text`, which starts a turn that does not end by itself, and waits for `state`. */
-	async sendInto(id: string, text: string, state: "busy" | "waiting") {
-		const a = await this.#device.command("session.send", {
-			sessionId: id,
-			text,
-		});
-		assert.equal(a.ok, true, `session.send: ${a.error}`);
-		await waitFor(async () => (await this.info(id))[state], `${id} ${state}`);
-	}
-
-	/** A turn in flight (Running) for longer than any test. */
-	async busy(prompt: string): Promise<string> {
-		const id = await this.idle(prompt);
-		await this.sendInto(id, "SLEEP 600000", "busy");
-		return id;
-	}
-
-	/**
-	 * Makes a live session's last activity `minutesAgo` before now, once its
-	 * claude has written nothing for a while.
-	 */
-	async aged(id: string, minutesAgo: number) {
-		const out = join(this.sessionDir(id), "out.jsonl");
-		let size = -1;
-		await waitFor(async () => {
-			const before = size;
-			size = (await stat(out)).size;
-			if (size > 0 && size === before) return true;
-			await sleep(400);
-			return false;
-		}, "claude is quiet");
-		const at = new Date(Date.now() - minutesAgo * MINUTE);
-		await utimes(out, at, at);
-	}
-
 	/** An ended session, written straight to disk. */
 	async ended(title: string, o: Seed = {}): Promise<string> {
 		const id = randomUUID();
-		const cwd = o.cwd ?? this.repo;
+		const cwd = this.repo;
 		const at = new Date(Date.now() - (o.minutesAgo ?? 60) * MINUTE);
 		let worktree: object | undefined;
 		if (o.worktree) {
@@ -299,7 +214,6 @@ export class MarkWorld {
 				createdAt: new Date(at.getTime() - MINUTE).toISOString(),
 				title,
 				...(o.parent && { parent: o.parent }),
-				...(o.planner && { planner: { repoDir: cwd } }),
 				...(worktree && { worktree }),
 				...(o.archivedMinutesAgo !== undefined && {
 					archivedAt: new Date(
@@ -315,21 +229,6 @@ export class MarkWorld {
 		);
 		await utimes(out, at, at);
 		return id;
-	}
-
-	/** Archives `id` and its workers, its claude closed first if it has one. */
-	async archive(id: string) {
-		if ((await this.info(id)).running) {
-			const c: Ack = await this.#device.command("session.close", {
-				sessionId: id,
-			});
-			assert.equal(c.ok, true, `session.close: ${c.error}`);
-			await waitFor(async () => !(await this.info(id)).running, `${id} ended`);
-		}
-		const a: Ack = await this.#device.command("session.archive", {
-			sessionId: id,
-		});
-		assert.equal(a.ok, true, `session.archive: ${a.error}`);
 	}
 
 	/** Runs the cleanup now: a signed `runner.retention {days}` does it at once. */

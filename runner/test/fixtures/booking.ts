@@ -26,8 +26,6 @@ import { tamperTicket, waitFor } from "./util.ts";
 
 const SAVE_BOOKING = /^save booking$/i;
 const BOOKING_LABEL = /^booking/i;
-const SAVE_TOTAL = /^save (5-hour )?total$/i;
-const TOTAL_LABEL = /^5-hour total/i;
 
 /** `ticket draft update`'s flags for a booking and its reason. */
 export const bookingFlags = (usd: number, reason: string) => [
@@ -51,16 +49,14 @@ export async function bookingPagesClose() {
 	pages = [];
 }
 
-/** The open ticket's page says "Booking … $<usd>", followed by `after`. */
-export const bookingShown = (page: Page, usd: number, after = "") =>
+/** The open ticket's page says "Booking … $<usd>". */
+export const bookingShown = (page: Page, usd: number) =>
 	agentShows(
 		ticketDetail(page),
-		new RegExp(`Booking[^$]{0,40}\\$${money(usd)}\\b${after}`, "i"),
+		new RegExp(`Booking[^$]{0,40}\\$${money(usd)}\\b`, "i"),
 		`the ticket page shows a booking of $${usd.toFixed(2)}`,
 		10_000,
 	);
-/** What follows the amount of a booking nobody edited. */
-export const FROM_HISTORY = "[^$]{0,60}history";
 
 /** The owner types a booking on the open ticket's page and saves it. */
 export async function bookingType(page: Page, usd: number) {
@@ -96,18 +92,6 @@ export const totalShown = (
 		);
 		assert.equal(m[2].toLowerCase(), source);
 	}, 8000);
-
-/** The owner types a total ("" clears it) in the agent's Details section and saves it. */
-export async function totalType(section: Locator, value: string) {
-	const box = section.getByLabel(TOTAL_LABEL).first();
-	await box
-		.waitFor({ timeout: 5000 })
-		.catch(() =>
-			assert.fail("the agent's Details section has a 5-hour total box"),
-		);
-	await box.fill(value);
-	await section.getByRole("button", { name: SAVE_TOTAL }).click();
-}
 
 /** Sets the account's manual total through `agent`, past the page. */
 export async function totalSet(
@@ -257,36 +241,4 @@ export function bookingMeasure(five: number, resetsAt: number, usd: number) {
 	};
 	const line = Buffer.from(JSON.stringify(event)).toString("base64");
 	return `EMIT ${line}\nCOST ${usd}`;
-}
-
-/** The automatic 5-hour total the section shows, in USD. */
-export async function totalAutomatic(section: Locator) {
-	const text = ((await section.textContent()) ?? "").replace(/\s+/g, " ");
-	const m =
-		/5-hour total[^$]{0,40}\$([\d,]+(?:\.\d+)?)[^$]{0,40}?automatic/i.exec(
-			text,
-		);
-	assert.ok(m, `the card shows an automatic 5-hour total: ${text}`);
-	return Number(m[1].replaceAll(",", ""));
-}
-
-/**
- * Draft `id` goes the whole way to done through the hub's own transitions
- * (approved, started, handed in, marked done), having cost `usd` on NOVA.
- */
-export async function bookingFinish(
-	w: FinishWorld,
-	d: DeviceClient,
-	id: number,
-	usd: number,
-) {
-	const grant = await signAuthorization(d.key, finishTicket(w, id));
-	const sid = `past-${id}`;
-	// No await from here on: the scheduler never sees it ready.
-	w.tickets.setStatusByUser(id, "ready", undefined, grant);
-	w.tickets.start(id, sid, "nova");
-	w.tickets.setCost(id, usd, "nova");
-	w.tickets.sessionOp(id, sid, "status", { status: "review" });
-	w.tickets.setStatusByUser(id, "done");
-	assert.equal(finishTicket(w, id).status, "done");
 }

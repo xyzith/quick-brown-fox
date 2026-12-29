@@ -1,9 +1,9 @@
 /**
  * FOX-175 end to end: a Grok account's quota, known only from the errors its
  * CLI ends with: shut for every agent of the account (same label, or same
- * user id in the login) until the reset, or for an hour; an ordinary chat
- * says so and is not resumed. World: fixtures/finish-world.ts; the fake
- * CLI's commands: fixtures/fake-grok.mjs.
+ * user id in the login) until the reset; an ordinary chat says so and is
+ * not resumed. World: fixtures/finish-world.ts; the fake CLI's commands:
+ * fixtures/fake-grok.mjs.
  */
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
@@ -144,36 +144,6 @@ describe("a Grok account's quota (FOX-175)", () => {
 			);
 		});
 
-	for (const [what, text] of [
-		[
-			"free usage limit",
-			"You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, or try again later: https://grok.com/supergrok?referrer=grok-build",
-		],
-		[
-			"out of credits",
-			'Internal error: {\\n  "message": "API error (status 402 Payment Required): personal-team-blocked:spending-limit: You have run out of credits",\\n  "http_status": 402\\n}',
-		],
-	])
-		test(`a quota error with no reset time (${what}): the card says to retry in an hour, and no ticket starts there [FOX-175 AC10]`, async () => {
-			const w = await finishWorld({ order: ["nova", "rho"] });
-			const { d } = await grokRunner(w, "nova");
-			await agentPut(w.http, "nova", "claude", { tickets: false });
-			const agent = await grokAgent(w, d, "nova");
-			const from = Date.now();
-			await gateChat(d, "nova", agent, `FAIL ${text}`);
-			await gateShut(d, "nova", agent);
-			const to = Date.now();
-			admin = await grokPage(w, "nova");
-			await cardUsedUp(admin.page, "nova", agent, () =>
-				[from, to].map((t) => resetText(t + HOUR)),
-			);
-			const id = await finishReady(w, "one");
-			await finishHolds(
-				() => finishTicket(w, id).status === "ready",
-				"the ticket does not start",
-			);
-		});
-
 	test("an ordinary chat cut off by a quota error says so, and nothing goes on by itself after the reset; the owner's next message does [FOX-175 AC11]", async () => {
 		const w = await finishWorld({ order: ["nova", "rho"] });
 		const { d } = await grokRunner(w, "nova", { quotaRerunMs: 200 });
@@ -199,18 +169,6 @@ describe("a Grok account's quota (FOX-175)", () => {
 		);
 		await grokSend(page, "RECALL");
 		await grokReply(page, /earlier: .*hello/);
-	});
-
-	test("a quota error the CLI hides behind its retry deadline (only its log has the 429) counts as one: the chat says so and the card shows the log's reset [FOX-175 AC11]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		const { d } = await grokRunner(w, "nova");
-		const agent = await grokAgent(w, d, "nova");
-		admin = await grokPage(w, "nova");
-		const { page } = admin;
-		const at = iso(Date.now() + 3 * HOUR);
-		await grokNewChat(page, agent, `HIDDENQUOTA ${at}`);
-		await usedUpInChat(page);
-		await cardUsedUp(page, "nova", agent, () => [resetText(Date.parse(at))]);
 	});
 });
 

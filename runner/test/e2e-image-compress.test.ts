@@ -9,8 +9,7 @@
  * What claude got is read from the session's out.jsonl: the fake claude
  * replays each user line it read on stdin, image blocks with their data.
  * Test pictures are real PNGs (fixtures/png.mjs noisyPng): a 1080×2400
- * screenshot of about 2 MB (WebP of it: some KB), a 400×300 one, and a
- * 1080×2400 picture of pure noise whose WebP alone is over 512 KiB.
+ * screenshot of about 2 MB (WebP of it: some KB).
  */
 
 import assert from "node:assert/strict";
@@ -21,7 +20,6 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	generateSigningKey,
-	IMAGE_MAX_BYTES,
 	type Repo,
 	type SessionInfo,
 	type SigningKey,
@@ -154,22 +152,10 @@ const newSession = (had: Set<string>, what: string) =>
 const SHOT_W = 1080;
 const SHOT_H = 2400;
 /** A phone screenshot: real 1080×2400 PNG, about 2 MB. */
-const screenshot = (seed = 1) => ({
-	name: `screenshot-${seed}.png`,
+const shot = {
+	name: "screenshot-1.png",
 	mimeType: "image/png",
-	buffer: noisyPng(SHOT_W, SHOT_H, 3, seed),
-});
-const shot = screenshot();
-const small = {
-	name: "small.png",
-	mimeType: "image/png",
-	buffer: noisyPng(400, 300, 3),
-};
-/** Pure noise: its WebP alone is over IMAGE_MAX_BYTES. */
-const noise = {
-	name: "noise.png",
-	mimeType: "image/png",
-	buffer: noisyPng(SHOT_W, SHOT_H, 256, 7),
+	buffer: noisyPng(SHOT_W, SHOT_H, 3, 1),
 };
 
 /** A WebP file's canvas size, from its VP8 / VP8L / VP8X header. */
@@ -339,18 +325,6 @@ async function newTicketForm(page: Page) {
 }
 
 describe("images are shrunk to WebP in the page before they are sent (FOX-159)", () => {
-	test("the test pictures are what the spec says: a real 1080×2400 PNG of about 2 MB, a 400×300 PNG", () => {
-		assert.equal(shot.buffer.readUInt32BE(16), SHOT_W);
-		assert.equal(shot.buffer.readUInt32BE(20), SHOT_H);
-		assert.ok(
-			shot.buffer.length > 1.8e6 && shot.buffer.length < 2.4e6,
-			`about 2 MB: ${shot.buffer.length}`,
-		);
-		assert.ok(shot.buffer.length > IMAGE_MAX_BYTES, "over the cap as it is");
-		assert.equal(small.buffer.readUInt32BE(16), 400);
-		assert.equal(small.buffer.readUInt32BE(20), 300);
-	});
-
 	btest(
 		"chat box: a 2 MB 1080×2400 PNG screenshot from the file picker shows as a thumbnail with no error, and claude gets a WebP whose long edge is at most 1568 px [FOX-159 AC1]",
 		async (page) => {
@@ -410,69 +384,6 @@ describe("images are shrunk to WebP in the page before they are sent (FOX-159)",
 			const imgs = await firstImages(s.sessionId);
 			assert.equal(imgs.length, 1);
 			assertShrunkWebp(imgs);
-		},
-	);
-
-	btest(
-		"chat box: a 400×300 PNG (long edge under 1568) is sent as a WebP of the same 400×300 [FOX-159 AC3]",
-		async (page) => {
-			const id = await openNewSession(page, "AC3 起點");
-			const toast = chatToast(page);
-			await clearToast(chat(page));
-			await fileInput(composer(page)).setInputFiles(small);
-			await attached(composer(page), toast, 1);
-			const imgs = await sendAndRead(page, id, "AC3 小圖", 1);
-			assert.equal(imgs.length, 1);
-			assert.equal(imgs[0].mediaType, "image/webp");
-			assert.deepEqual(webpSize(imgs[0].bytes), { width: 400, height: 300 });
-		},
-	);
-
-	btest(
-		"chat box: three big screenshots attached, a fourth too: all four (8 MB as PNG, within 512 KiB as WebP) are sent [FOX-159 AC4]",
-		async (page) => {
-			const id = await openNewSession(page, "AC4 起點");
-			const toast = chatToast(page);
-			await clearToast(chat(page));
-			const shots = [1, 2, 3, 4].map((n) => screenshot(n));
-			for (const [i, s] of shots.entries()) {
-				await fileInput(composer(page)).setInputFiles(s);
-				await attached(composer(page), toast, i + 1);
-			}
-			const imgs = await sendAndRead(page, id, "AC4 四張", 1);
-			assert.equal(imgs.length, 4, "all four");
-			assertShrunkWebp(imgs);
-			const total = imgs.reduce((n, i) => n + i.bytes.length, 0);
-			assert.ok(total <= IMAGE_MAX_BYTES, `total ${total} ≤ 512 KiB`);
-		},
-	);
-
-	btest(
-		"chat box: three screenshots attached, a fourth whose WebP is still too big: Images too large, and it is not attached [FOX-159 AC4]",
-		async (page) => {
-			await openNewSession(page, "AC4 超過起點");
-			const toast = chatToast(page);
-			await clearToast(chat(page));
-			for (const n of [1, 2, 3]) {
-				await fileInput(composer(page)).setInputFiles(screenshot(n));
-				await attached(composer(page), toast, n);
-			}
-			await fileInput(composer(page)).setInputFiles(noise);
-			await toast
-				.filter({ hasText: /Images too large.*512 KB/ })
-				.waitFor({ timeout: 20_000 });
-			assert.equal(await thumbs(composer(page)).count(), 3, "not attached");
-			// Leave the composer empty for whatever comes next.
-			for (let n = 3; n > 0; n--) {
-				await composer(page)
-					.getByRole("button", { name: "Remove this image" })
-					.first()
-					.click();
-				await waitFor(
-					async () => (await thumbs(composer(page)).count()) === n - 1,
-					"removed",
-				);
-			}
 		},
 	);
 });

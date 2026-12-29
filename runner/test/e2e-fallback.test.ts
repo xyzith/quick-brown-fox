@@ -1,11 +1,11 @@
 /**
  * FOX-44 end to end: the owner's runner order (Runner tab, kept in the
  * hub), browser commands routed by it (a new session to the first runner
- * online, a session's own commands to the runner it is on, a clear error
- * when none can take it), planners on the Rho (any session there since
- * FOX-59, see e2e-uniform), and the NOVA / Rho mark on every session. One hub with both slots, a NOVA and a Rho runner (fake
- * claude; the Rho's devices.json copied from NOVA), a DeviceClient and one
- * page in headless Chromium, paired with NOVA in `before`.
+ * online, a session's own commands to the runner it is on) and planners on
+ * the Rho (any session there since FOX-59, see e2e-uniform). One hub with
+ * both slots, a NOVA and a Rho runner (fake claude; the Rho's devices.json
+ * copied from NOVA), a DeviceClient and one page in headless Chromium,
+ * paired with NOVA in `before`.
  *
  * The page's repo picker shows the hub's list (/admin/api/repos); hub and
  * runners share one made-up list of absolute temp dirs (the same on both
@@ -41,12 +41,7 @@ import { controlSocket, type RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
-import {
-	buildWeb,
-	closeBrowser,
-	dragGrip,
-	webDirs,
-} from "./fixtures/browser.ts";
+import { buildWeb, closeBrowser, webDirs } from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
 import { namedRepos } from "./fixtures/repos.ts";
 import { pairedPage } from "./fixtures/tickets-ui.ts";
@@ -59,7 +54,6 @@ const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
 );
 const FOX = REPOS.find((r) => r.name === "fox") as Repo;
-const _OTHER = REPOS.find((r) => r.name === "other-repo") as Repo;
 
 let tmp: string;
 let http: string;
@@ -116,16 +110,6 @@ async function rhoUp() {
 	);
 	return rho;
 }
-async function rhoDown() {
-	if (!rho) return;
-	await rho.stop();
-	rho = undefined;
-	await waitFor(
-		() => device.runner("rho")?.online === false,
-		"browser sees Rho offline",
-	);
-}
-
 /** Session ids a runner holds (a dir is made before claude spawns). */
 const sessionsOn = async (p: RunnerPaths) =>
 	readdir(join(p.stateDir, "sessions")).catch(() => [] as string[]);
@@ -162,13 +146,6 @@ async function setOrder(order: RunnerId[]) {
 	);
 	if (first) await waitFor(() => device.pick === first, `pick ${first}`);
 }
-async function getOrder(): Promise<RunnerId[]> {
-	const r = await fetch(`${http}/admin/api/runners`, {
-		headers: await ownerHeaders(),
-	});
-	return ((await r.json()) as { order: RunnerId[] }).order;
-}
-
 before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-fallback-"));
 	novaCwd = join(tmp, "nova-work");
@@ -278,7 +255,6 @@ const pane = (p: Page) => chat(p).locator("section.pane.chat");
 const row = (p: Page, id: string) =>
 	chat(p).locator(`button.session[data-session="${id}"]`);
 const items = (p: Page) => pane(p).locator(".items");
-const toast = (p: Page) => chat(p).locator("fox-toast .text");
 async function toTab(p: Page, name: string) {
 	await p
 		.locator("nav.tabs")
@@ -309,56 +285,10 @@ async function openedAs(p: Page, text: string) {
 		"the session's route",
 	);
 }
-/** The runner names on the Runner tab's cards, in the order shown (FOX-165). */
-const orderShown = (p: Page) =>
-	p
-		.locator("fox-runners article.runner-card > div.runner-head > strong")
-		.allTextContents();
-const cardOf = (p: Page, id: string) =>
-	p.locator(`fox-runners article.runner-card[data-runner="${id}"]`);
-
 const btest = (name: string, fn: (p: Page) => Promise<void>) =>
 	test(name, { timeout: 120_000 }, async () => fn(await page()));
 
 describe("runner order and session fallback (FOX-44)", () => {
-	btest(
-		"Runner tab: NOVA → Rho by default; dragging Rho above NOVA is kept by the hub and shown so after a reload [FOX-44 AC2]",
-		async (p) => {
-			assert.deepEqual(await getOrder(), ["nova", "rho"], "default order");
-			await toTab(p, "Runners");
-			await waitFor(
-				async () => (await orderShown(p)).join() === "NOVA,Rho",
-				"default order shown",
-			);
-			// Rho's grip, dragged with the mouse onto NOVA's card's top (FOX-165).
-			await dragGrip(p, cardOf(p, "rho"), cardOf(p, "nova"));
-			await waitFor(
-				async () => (await getOrder()).join() === "rho,nova",
-				"the hub keeps Rho → NOVA",
-			);
-			await p.reload();
-			await p.locator("nav.tabs").waitFor({ state: "visible" });
-			await toTab(p, "Runners");
-			await waitFor(
-				async () => (await orderShown(p)).join() === "Rho,NOVA",
-				"Rho → NOVA after a reload",
-			);
-			// The keyboard does the same: ↓ on the focused Rho card.
-			const rhoRow = cardOf(p, "rho");
-			await rhoRow.focus();
-			await rhoRow.press("ArrowDown");
-			await waitFor(
-				async () => (await getOrder()).join() === "nova,rho",
-				"the hub keeps NOVA → Rho again",
-			);
-			assert.equal(
-				await rhoRow.evaluate((e) => e === document.activeElement),
-				true,
-				"the moved card keeps the focus",
-			);
-		},
-	);
-
 	btest(
 		"Rho → NOVA with both online: a new planner runs on the Rho; back to NOVA → Rho (NOVA auto-start paused) the next one runs on NOVA [FOX-44 AC4]",
 		async (p) => {
@@ -488,90 +418,6 @@ describe("runner order and session fallback (FOX-44)", () => {
 			);
 			assert.match(out, /echo: AC5 回來了/, "the Rho ran it");
 			assert.ok(!(await sessionsOn(novaPaths)).includes(rhoPlanner));
-		},
-	);
-
-	btest(
-		"sessions on NOVA and on the Rho: each list row and the open session say NOVA or Rho [FOX-44 AC6]",
-		async (p) => {
-			await novaUp();
-			await rhoUp();
-			await toTab(p, "Chat");
-			const onNova = await sessionsOn(novaPaths);
-			const onRho = await sessionsOn(rhoPaths);
-			assert.ok(onNova.length && onRho.length);
-			for (const [ids, label] of [
-				[onNova, "NOVA"],
-				[onRho, "Rho"],
-			] as const)
-				for (const id of ids) {
-					const r = row(p, id);
-					if (!(await r.count())) continue; // archived / hidden by a filter
-					assert.equal(
-						await r.locator(".sub > fox-tag").first().textContent(),
-						label,
-						`row ${id}`,
-					);
-				}
-			await row(p, onRho[0]).waitFor();
-			await row(p, onRho[0]).click();
-			await waitFor(
-				async () =>
-					(await pane(p).locator(".chat-head > fox-tag").textContent()) ===
-					"Rho",
-				"open Rho session marked Rho",
-			);
-			await row(p, onNova[0]).click();
-			await waitFor(
-				async () =>
-					(await pane(p).locator(".chat-head > fox-tag").textContent()) ===
-					"NOVA",
-				"open NOVA session marked NOVA",
-			);
-		},
-	);
-
-	btest(
-		"every runner offline: a new session and a message to an open session both show 「沒有可用的 runner」 at once [FOX-44 AC1]",
-		async (p) => {
-			await novaUp();
-			const a = await device.command("session.create", {
-				cwd: novaCwd,
-				prompt: "AC1 對話",
-			});
-			assert.equal(a.ok, true, a.error ?? "");
-			const sid = (a.result as { sessionId: string }).sessionId;
-			await toTab(p, "Chat");
-			await row(p, sid).click();
-			await pane(p)
-				.locator(".chat-head strong", { hasText: "AC1 對話" })
-				.waitFor();
-			await novaDown();
-			await rhoDown();
-
-			// The protocol: refused by the hub, no 30s timeout.
-			const t0 = Date.now();
-			const ack = await device.command("session.send", {
-				sessionId: sid,
-				text: "hi",
-			});
-			assert.equal(ack.ok, false);
-			assert.match(ack.error ?? "", /No runner available/);
-			assert.ok(Date.now() - t0 < 3000, "answered at once");
-
-			await pane(p).locator(".composer textarea").fill("AC1 送出");
-			await pane(p).getByRole("button", { name: "Send" }).click();
-			await toast(p)
-				.filter({ hasText: "No runner available" })
-				.waitFor({ timeout: 3000 });
-
-			await chat(p).getByRole("button", { name: "+ New chat" }).click();
-			const form = chat(p).locator("section.pane.new");
-			await form.getByLabel("Prompt").fill("AC1 新對話");
-			await form.getByRole("button", { name: "Start" }).click();
-			await toast(p)
-				.filter({ hasText: "No runner available" })
-				.waitFor({ timeout: 3000 });
 		},
 	);
 

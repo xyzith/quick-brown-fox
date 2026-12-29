@@ -30,7 +30,6 @@ import {
 	openConcept,
 } from "./concepts.ts";
 import { repoAdded, repoPage, repoRunner, repoWorld } from "./repo-world.ts";
-import { button, ticketDetail } from "./tickets-ui.ts";
 import { type RunResult, runnerCli, waitFor } from "./util.ts";
 
 /** The listed repo of `goalWorld`, cloned under the runner's home. */
@@ -108,7 +107,7 @@ async function stored(page: Page, act: () => Promise<void>) {
 	);
 }
 
-export async function goalAdd(page: Page, text: string) {
+async function goalAdd(page: Page, text: string) {
 	await conceptsTab(page)
 		.getByLabel("New goal")
 		.fill(text, { timeout: CONCEPT_STEP });
@@ -127,12 +126,12 @@ export async function goalEdit(page: Page, id: string, text: string) {
 export const goalDelete = (page: Page, id: string) =>
 	stored(page, () => conceptPress(page, `Delete ${id}`));
 
-/** The Goals part's 「Done (N)」 line, with any count unless `n`. */
-export const doneLine = (page: Page, n?: number) =>
+/** The Goals part's 「Done (N)」 line, with any count. */
+const doneLine = (page: Page) =>
 	conceptsTab(page)
 		.locator("summary, button")
 		.filter({
-			hasText: new RegExp(`^\\s*Done \\(${n ?? "\\d+"}\\)\\s*$`),
+			hasText: /^\s*Done \(\d+\)\s*$/,
 			visible: true,
 		});
 
@@ -180,16 +179,6 @@ export async function conceptTicket(
 	await row.waitFor({ timeout: CONCEPT_STEP });
 	return row.getByRole("link").first();
 }
-
-/** The open ticket's detail links to concept `c`, by its title. */
-export const ticketConceptLink = (page: Page, c: ConceptRow) =>
-	ticketDetail(page)
-		.locator(`a[href="#/concepts/${c.id}"]`)
-		.filter({ hasText: c.title });
-
-/** All the text of the open ticket's detail. */
-export const ticketText = async (page: Page) =>
-	(await ticketDetail(page).textContent({ timeout: CONCEPT_STEP })) ?? "";
 
 // The CLI (a session's own env)
 
@@ -243,17 +232,11 @@ export const cliDraft = (
 export const cliDraftId = (r: RunResult) =>
 	(JSON.parse(cliOk(r).stdout) as { id: number }).id;
 
-/** `ticket draft update` that only replaces the goals, or the refs. */
-export const cliDraftGoals = (
-	env: Env,
-	id: number,
-	goals: string[],
-	refs: string[] = [],
-) =>
+/** `ticket draft update` that only replaces the goals. */
+export const cliDraftGoals = (env: Env, id: number, goals: string[]) =>
 	runnerCli(env, [
 		...["ticket", "draft", "update", `FOX-${id}`],
 		...goals.flatMap((g) => ["--goal", g]),
-		...refs.flatMap((r) => ["--ref", r]),
 	]);
 
 /** An ordinary planner on GOAL_REPO, opened from no concept; its id. */
@@ -269,7 +252,3 @@ export async function plainPlanner(d: DeviceClient) {
 	});
 	return sessionId;
 }
-
-/** The page's button `name` in the Concepts tab, shown now. */
-export const conceptButton = (page: Page, name: string) =>
-	button(conceptsTab(page), name).filter({ visible: true });

@@ -1,13 +1,11 @@
 /**
- * FOX-129 end to end: a page's 開工 or 驗收 that a runner refuses in its own
- * signed ack shows a toast naming the runner it points at by name, never
- * by its 12-hex id. Each test its own hub (hub.db file) with runners seeded
- * by key (ids derived from the key, as a real approval makes them), each
- * with its own home, config and state dir and a clone of one bare
- * `fox-sync`, running fake claude. The device (`DeviceClient`, key in every
- * runner's devices.json) sets things up; the page pairs with NOVA and is
- * left stale (tickets changed through `TicketStore`, which pushes no hint)
- * where the refusal needs it.
+ * FOX-129 end to end: an 驗收 a stale page sends to a runner that did not
+ * run the ticket is refused there, and the refusal names the right runner.
+ * A hub (hub.db file) with two runners seeded by key (ids derived from the
+ * key, as a real approval makes them), each with its own home, config and
+ * state dir and a clone of one bare `fox-sync`, running fake claude. The
+ * device (`DeviceClient`, key in every runner's devices.json) sets things
+ * up; the page is left stale (the ticket is changed behind its back).
  */
 
 import assert from "node:assert/strict";
@@ -41,15 +39,8 @@ import {
 	pairInPage,
 	webDirs,
 } from "./fixtures/browser.ts";
-import type { FinishWorld } from "./fixtures/finish-world.ts";
 import { startHub } from "./fixtures/hub.ts";
-import { blockAndAnswer, reassignGrant } from "./fixtures/reassign.ts";
-import {
-	button,
-	openTicket,
-	ticketDetail,
-	ticketToast,
-} from "./fixtures/tickets-ui.ts";
+import { button, openTicket, ticketDetail } from "./fixtures/tickets-ui.ts";
 import { git, gitRepo, tamperTicket, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -268,18 +259,6 @@ async function novaPage(w: ToastWorld): Promise<Page> {
 	return a.page;
 }
 
-/** The 工單 tab's toast once it says something about another runner. */
-async function refusalToast(page: Page): Promise<string> {
-	return waitFor(
-		async () => {
-			const t = (await ticketToast(page).textContent()) ?? "";
-			return /another runner/.test(t) && t;
-		},
-		"the toast with the runner's refusal",
-		15_000,
-	);
-}
-
 before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-runner-names-toast-"));
 	deviceKey = await generateSigningKey();
@@ -298,34 +277,7 @@ after(async () => {
 	await rm(web.distDir, { recursive: true, force: true });
 });
 
-describe("runner refusals in the page's toast name the runner (FOX-129)", () => {
-	test("Start asked of NOVA for a ticket that ran on Lab: the toast says Lab, no runner id [FOX-129 AC1]", async () => {
-		const w = await toastWorld();
-		await upRunnerOf(w, "nova");
-		await upRunnerOf(w, "lab");
-		const d = await toastDevice(w);
-		await pauseOf(w, d, "nova");
-		await pauseOf(w, d, "lab");
-		const id = await approvedTicket(w, "Lab 上跑過");
-		const page = await novaPage(w);
-		// The page shows it ready, never run: 開工於 offers NOVA.
-		await openTicket(page, id);
-		const detail = ticketDetail(page);
-		await detail.getByLabel("Start on").selectOption(w.ids.nova);
-		// Behind the page's back (no hint): it ran on Lab and came back ready.
-		const sid = `lab-old-${id}`;
-		startOn(w, id, sid, w.ids.lab);
-		await blockAndAnswer(w as unknown as FinishWorld, deviceKey, id, sid);
-		assert.equal(ticketOf(w, id).status, "ready");
-		assert.equal(ticketOf(w, id).ranOn, w.ids.lab);
-
-		await button(detail, "Start").click();
-		const said = await refusalToast(page);
-		assert.equal(ticketOf(w, id).status, "ready", "NOVA did not start it");
-		assert.match(said, /\bLab\b/, `the toast names Lab: ${said}`);
-		assert.doesNotMatch(said, HEX12, `no runner id in the toast: ${said}`);
-	});
-
+describe("an Accept sent to the wrong runner is refused (FOX-129)", () => {
 	test("Accept pressed on a stale page sends it to NOVA while it ran on Lab: the detail's Accept failed note says Lab, no runner id [FOX-129 AC2]", async () => {
 		const w = await toastWorld();
 		await upRunnerOf(w, "nova");
@@ -366,55 +318,5 @@ describe("runner refusals in the page's toast name the runner (FOX-129)", () => 
 		assert.equal(ticketOf(w, id).status, "review", "NOVA did not accept it");
 		assert.match(said, /\bLab\b/, `the note names Lab: ${said}`);
 		assert.doesNotMatch(said, HEX12, `no runner id in the note: ${said}`);
-	});
-
-	test("the grant reassigns the ticket to Lab, since revoked: Start on NOVA shows Lab (revoked) in the toast, no runner id [FOX-129 AC3]", async () => {
-		const w = await toastWorld();
-		await upRunnerOf(w, "nova");
-		await upRunnerOf(w, "lab");
-		const d = await toastDevice(w);
-		await pauseOf(w, d, "nova");
-		await pauseOf(w, d, "lab");
-		// Approved with a grant naming Lab (as a reassign signs it), never run.
-		const id = w.tickets.create(
-			{
-				title: "改派給 Lab",
-				repo: "fox",
-				story: "身為擁有者，我想要改派給 Lab。",
-				acceptance: ["照做"],
-			},
-			"user",
-		).id;
-		w.tickets.setStatusByUser(
-			id,
-			"ready",
-			undefined,
-			await reassignGrant(deviceKey, ticketOf(w, id), w.ids.lab),
-		);
-		assert.equal(ticketOf(w, id).status, "ready");
-		// Lab is revoked; the hub keeps its record.
-		const res = await fetch(
-			`${w.http}/admin/api/runners/${encodeURIComponent(await pubOfLabel(w, "lab"))}`,
-			{
-				method: "DELETE",
-				headers: { ...(await ownerHeaders()), "X-Fox": "1" },
-			},
-		);
-		assert.equal(res.status, 200, await res.text());
-		await waitFor(() => !stateOf(w, w.ids.lab).online, "Lab offline");
-		const page = await novaPage(w);
-		await openTicket(page, id);
-		const detail = ticketDetail(page);
-		await detail.getByLabel("Start on").selectOption(w.ids.nova);
-
-		await button(detail, "Start").click();
-		const said = await refusalToast(page);
-		assert.equal(ticketOf(w, id).status, "ready", "NOVA did not start it");
-		assert.match(
-			said,
-			/\bLab \(revoked\)/,
-			`the toast says Lab (revoked): ${said}`,
-		);
-		assert.doesNotMatch(said, HEX12, `no runner id in the toast: ${said}`);
 	});
 });

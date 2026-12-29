@@ -137,7 +137,7 @@ export async function reposToastSays(page: Page, re = /\S/) {
 // Concepts tab
 
 /** Detail of `c` → Repo 「New repo…」, Name, Git URL, Path → Start planning. */
-export async function pressPlanNewRepo(page: Page, c: ConceptRow, r: NewRepo) {
+async function pressPlanNewRepo(page: Page, c: ConceptRow, r: NewRepo) {
 	await openConcept(page, c);
 	const tab = conceptsTab(page);
 	await tab

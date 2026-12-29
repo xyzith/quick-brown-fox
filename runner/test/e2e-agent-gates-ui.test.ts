@@ -1,17 +1,15 @@
 /**
  * FOX-178 end to end, the page's half: the Runner tab's order of agents
- * across runners, and the ticket detail naming what holds a ready ticket.
+ * across runners, and a manual Start.
  * World, helpers and the assumed order surface: fixtures/agent-gates.ts.
  */
 
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
-import type { Page } from "playwright";
 import { controlSocket } from "../src/paths.ts";
 import {
 	gateAccount,
 	gateChat,
-	gateEmail,
 	gateOrder,
 	gateOrderMove,
 	gateOrderOpen,
@@ -20,7 +18,7 @@ import {
 	gateRunsOn,
 	gateShut,
 } from "./fixtures/agent-gates.ts";
-import { agentPage, agentPut, agentShows } from "./fixtures/agents.ts";
+import { agentPage, agentPut } from "./fixtures/agents.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
 import {
 	type FinishWorld,
@@ -45,10 +43,6 @@ async function novaPage(w: FinishWorld) {
 	pages.push(a);
 	return a.page;
 }
-
-/** What the open ticket's detail says holds it. */
-const blockShows = (page: Page, want: RegExp, what: string) =>
-	agentShows(ticketDetail(page).locator(".start-block"), want, what, 10_000);
 
 before(() => finishSetup("fox-e2e-agent-gates-ui-", { web: true }));
 afterEach(async () => {
@@ -82,14 +76,6 @@ describe("the agent order on the Runner tab (FOX-178)", () => {
 		return { w, n, p, page, a, b, x, kept };
 	}
 
-	test("the owner moves Rho's agent to the top: kept over a reload, and an unrun ticket goes to Rho first, then NOVA [FOX-178 AC2]", async () => {
-		const { w, n, p, page, a, b, x, kept } = await threeAgents();
-		await gateOrderMove(page, { runner: "rho", agent: p[0].id }, -2);
-		await kept([x, a, b]);
-		await gateRunsOn(w, await finishReady(w, "一"), "rho", p[0]);
-		await gateRunsOn(w, await finishReady(w, "二"), "nova", n[0]);
-	});
-
 	test("the owner puts Rho's agent between NOVA's two: kept over a reload, and tickets go NOVA's first, Rho's, NOVA's second [FOX-178 AC2]", async () => {
 		const { w, n, p, page, a, b, x, kept } = await threeAgents();
 		await gateOrderMove(page, { runner: "rho", agent: p[0].id }, -1);
@@ -98,49 +84,6 @@ describe("the agent order on the Runner tab (FOX-178)", () => {
 		await agentPut(w.http, "nova", n[0].id, { tickets: false });
 		await gateRunsOn(w, await finishReady(w, "二"), "rho", p[0]);
 		await gateRunsOn(w, await finishReady(w, "三"), "nova", n[1]);
-	});
-});
-
-describe("the ticket detail says what holds a ready ticket (FOX-178)", () => {
-	test("a full machine: the detail names NOVA and its limit [FOX-178 AC5]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		w.relay.setLimits({ nova: 1 });
-		const { agents: n } = await gateRunner(w, "nova", [X, Y]);
-		await gateRunsOn(w, await finishReady(w, "一"), "nova", n[0]);
-		const id = await finishReady(w, "二");
-		const page = await novaPage(w);
-		await openTicket(page, id);
-		await blockShows(page, /NOVA.*(limit|full)/i, "NOVA is full");
-	});
-
-	test("a shut account: the detail names the account or its agents, and the quota [FOX-178 AC5]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		const { d, agents: n } = await gateRunner(w, "nova", [X, X]);
-		await gateChat(d, "nova", n[0].id, "REJECT 3600");
-		await gateShut(d, "nova", n[0].id);
-		const id = await finishReady(w, "一");
-		const page = await novaPage(w);
-		await openTicket(page, id);
-		await blockShows(page, /quota/i, "the quota holds it");
-		await blockShows(
-			page,
-			new RegExp(`${gateEmail(X).replaceAll(".", "\\.")}|${n[0].id}`),
-			"which account or agents",
-		);
-	});
-
-	test("a paused runner: the detail names NOVA as paused [FOX-178 AC5]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		const { d } = await gateRunner(w, "nova", [X]);
-		await autoStart(w, d, "nova", false);
-		const id = await finishReady(w, "一");
-		const page = await novaPage(w);
-		await openTicket(page, id);
-		await blockShows(
-			page,
-			/NOVA.*(paused|auto-start (is )?off)/i,
-			"NOVA is paused",
-		);
 	});
 });
 

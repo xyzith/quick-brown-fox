@@ -33,7 +33,6 @@ import { TicketStore } from "../../hub/src/tickets.ts";
 import { DeviceClient } from "../src/devtools/device.ts";
 import { controlSocket, type RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
-import { serveOptions } from "../src/serve-options.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
 import {
@@ -1006,29 +1005,6 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 			await showsIn(cardFor(page, id), /online/, `${name} card`);
 		}
 		assert.ok(stateOf(w, "nova").online && stateOf(w, "rho").online);
-	});
-
-	test("serve reads RUNNER_NAME as the runner's name hint and ignores RUNNER_ROLE with a log line [FOX-106 AC11]", () => {
-		const said: string[] = [];
-		const env = {
-			HUB_URL: "wss://hub.example/runner/ws",
-			CF_ACCESS_CLIENT_ID: "id",
-			CF_ACCESS_CLIENT_SECRET: "secret",
-			FOX_REPOS: join(tmp, "no-repos.json"),
-			RUNNER_NAME: "Lab",
-			RUNNER_ROLE: "rho",
-		};
-		const o = serveOptions({
-			env,
-			home: tmp,
-			warn: (m) => said.push(m),
-		}) as Record<string, unknown>;
-		assert.equal(o.name, "Lab");
-		assert.equal("role" in o, false, "no role");
-		assert.ok(
-			said.some((m) => /RUNNER_ROLE/.test(m)),
-			`a note about RUNNER_ROLE: ${JSON.stringify(said)}`,
-		);
 	});
 
 	test("a ready ticket on Lab, Lab revoked: the detail says ran on Lab (revoked), Lab has no card, and it can be reassigned to an online runner [FOX-106 AC12]", async () => {

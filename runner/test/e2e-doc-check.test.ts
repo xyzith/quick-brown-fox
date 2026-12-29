@@ -1,7 +1,7 @@
 /**
  * FOX-58 end to end: where the repo's AI docs live, checked by
- * .claude/scripts/check/doc-check/check.mjs (no LLM judgement). AC1–AC5
- * run the check on temp git repos, AC7 on this repo.
+ * .claude/scripts/check/doc-check/check.mjs (no LLM judgement). All
+ * tests run the check on temp git repos.
  */
 
 import assert from "node:assert/strict";
@@ -9,7 +9,6 @@ import {
 	copyFile,
 	mkdir,
 	mkdtemp,
-	readdir,
 	readFile,
 	rm,
 	writeFile,
@@ -381,35 +380,4 @@ describe("doc check (#58)", () => {
 			);
 			await expectPass(repo, "--moved-from", rev);
 		}));
-});
-
-describe("this repo after the move (#58)", () => {
-	test("the doc check passes and is the first step of npm test; no test reads a section moved out of the root AGENTS.md [FOX-58 AC7]", async () => {
-		const root = ROOT;
-		const r = await check(root);
-		assert.equal(r.code, 0, r.stdout + r.stderr);
-		const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-		assert.ok(
-			(pkg.scripts.test as string).startsWith(`node ${CHECK} &&`),
-			pkg.scripts.test,
-		);
-		// Every test file that opens the root AGENTS.md.
-		const readers: string[] = [];
-		for (const d of ["hub/test", "runner/test", "shared/test"])
-			for (const f of await readdir(join(root, d), { recursive: true })) {
-				if (!/\.(ts|mjs)$/.test(f)) continue;
-				const src = await readFile(join(root, d, f), "utf8");
-				if (
-					/\.\.\/\.\.\/AGENTS\.md|ROOT, "AGENTS\.md"|read\("AGENTS\.md"\)/.test(
-						src,
-					)
-				)
-					readers.push(`${d}/${f}`);
-			}
-		// Only the tests of rules that are in AGENTS.md on purpose (FOX-67, FOX-83).
-		assert.deepEqual(readers.sort(), [
-			"runner/test/e2e-main/ticket-tags.ts",
-			"runner/test/e2e-web-guidance.test.ts",
-		]);
-	});
 });

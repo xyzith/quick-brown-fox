@@ -43,10 +43,6 @@ export const ANSWER = {
 	free: "Send answer",
 	/** The radio that picks candidate `n`. */
 	pick: (n: number) => `Image ${n}`,
-	/** <fox-attach>'s button. */
-	attach: "Attach image",
-	/** A comparison picture's label, and how its accessible name starts. */
-	comparison: /^Comparison\b/,
 };
 /** `ticket blocker`'s option for a picture shown only to compare with. */
 export const COMPARE = "--compare";
@@ -54,8 +50,6 @@ export const COMPARE = "--compare";
 type Rgb = [number, number, number];
 /** Candidates 1..4. */
 export const CANDIDATES: Rgb[] = ART_COLORS;
-/** The comparison picture. */
-export const GREY: Rgb = [120, 120, 120];
 /** The picture the owner attaches to the answer. */
 export const MAGENTA: Rgb = [224, 32, 224];
 /** The ticket's own reference image. */

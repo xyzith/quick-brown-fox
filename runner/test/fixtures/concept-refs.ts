@@ -21,13 +21,8 @@
  */
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { cliDraft, cliDraftGoals, cliOk, GOAL_REPO } from "./concept-goals.ts";
-import {
-	missingRules,
-	PRESSABLE,
-	type Version,
-	versionsAre,
-} from "./concept-stages.ts";
+import { cliDraft, cliOk, GOAL_REPO } from "./concept-goals.ts";
+import { missingRules, PRESSABLE, type Version } from "./concept-stages.ts";
 import {
 	CONCEPT_STEP,
 	type ConceptDoc,
@@ -49,8 +44,6 @@ const NAMES = {
 	add: "Add ref",
 	save: "Save ref",
 	edit: (id: string) => `Edit ${id}`,
-	delete: (id: string) => `Delete ${id}`,
-	confirmDelete: "Confirm delete",
 	title: "Ref title",
 	when: "When to read",
 	text: "Ref text",
@@ -146,7 +139,7 @@ export const refSave = (page: Page, r: RefContent) =>
 	pressRef(page, r, NAMES.save);
 
 /** The owner adds a ref to the open concept. */
-export async function refAdd(page: Page, r: RefContent) {
+async function refAdd(page: Page, r: RefContent) {
 	await conceptPress(page, NAMES.new);
 	await sendRef(page, r, NAMES.add);
 }
@@ -155,12 +148,6 @@ export async function refAdd(page: Page, r: RefContent) {
 export async function refEdit(page: Page, id: string, r: RefContent) {
 	await conceptPress(page, NAMES.edit(id));
 	await sendRef(page, r, NAMES.save);
-}
-
-/** The owner deletes ref `id` of the open concept, and confirms. */
-export async function refDelete(page: Page, id: string) {
-	await conceptPress(page, NAMES.delete(id));
-	await conceptPress(page, NAMES.confirmDelete);
 }
 
 /** A stored concept with `refs` (R1, R2, …), its detail open. */
@@ -209,18 +196,6 @@ export async function refShows(
 	for (const line of not.flatMap((o) => o.lines))
 		assert.equal(await row.getByText(line).filter(seen).count(), 0, line);
 }
-
-/** The open ref `id` has exactly `versions`, newest first; each can be read. */
-export const refVersionsAre = (page: Page, id: string, versions: Version[]) =>
-	versionsAre(page, versions, refRow(page, id));
-
-/** The open ticket's detail shows `text`. */
-export const ticketShows = (page: Page, text: string) =>
-	ticketDetail(page)
-		.getByText(text)
-		.filter(seen)
-		.first()
-		.waitFor({ timeout: CONCEPT_STEP });
 
 /** The owner approves draft `id` on its page (the hub sees it, not only the store). */
 export async function approveTicketOnPage(
@@ -291,10 +266,6 @@ export const ticketRef = async (env: Env, id: string) =>
 /** `ticket draft create` on GOAL_REPO that names `refs`. */
 export const cliRefDraft = (env: Env, title: string, refs: string[]) =>
 	cliDraft(env, title, [], refs);
-
-/** `ticket draft update` that only replaces the refs. */
-export const cliDraftRefs = (env: Env, id: number, refs: string[]) =>
-	cliDraftGoals(env, id, [], refs);
 
 /** `text` has a line that names ref `r` with all of `parts`. */
 export function namesRef(text: string, id: string, parts: string[]) {

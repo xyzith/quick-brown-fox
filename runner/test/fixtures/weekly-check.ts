@@ -262,8 +262,6 @@ export const weeklyRowAt = (page: Page, repo: string, at: number) =>
 
 export const weeklyTicketLink = (row: Locator, id: number) =>
 	row.locator(`a[href="#/tickets/FOX-${id}"]`);
-export const weeklyChatLink = (row: Locator, sid: string) =>
-	row.locator(`a[href="#/chat/${sid}"]`);
 
 // Sessions
 

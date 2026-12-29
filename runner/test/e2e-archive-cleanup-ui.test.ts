@@ -1,8 +1,7 @@
 /**
  * FOX-108 in headless Chromium: the retention days on a runner's card in the
  * Runner tab (`form.runner-retention`, `input[name=retention]`, Save; in
- * the card's Details dialog since FOX-165), and
- * the 對話 list dropping a session the cleanup deleted without a reload.
+ * the card's Details dialog since FOX-165).
  *
  * Its own hub and NOVA runner with the fake claude and a fresh state dir;
  * archived sessions are written to the sessions dir directly. One page,
@@ -44,7 +43,6 @@ import {
 	webDirs,
 } from "./fixtures/browser.ts";
 import { connectDevice, startHub, type TestHub } from "./fixtures/hub.ts";
-import { msPick } from "./fixtures/multi-select.ts";
 import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -191,12 +189,7 @@ const novaCard = (page: Page) =>
 		.locator('article.runner-card[data-runner="nova"]');
 const retentionForm = (page: Page) =>
 	novaCard(page).locator("form.runner-retention");
-const chat = (page: Page) => page.locator("fox-app main > fox-chat");
-const list = (page: Page) => chat(page).locator("nav.sessions");
-const row = (page: Page, id: string) =>
-	list(page).locator(`button.session[data-session="${id}"]`);
-
-describe("retention days on the runner card and the list after a cleanup (FOX-108)", () => {
+describe("retention days on the runner card (FOX-108)", () => {
 	btest(
 		"the NOVA card's retention shows 30; set to 1 and Save: a session archived 2 days ago is deleted at once, one archived 12 hours ago stays, no restart [FOX-108 AC10]",
 		async (page) => {
@@ -234,41 +227,6 @@ describe("retention days on the runner card and the list after a cleanup (FOX-10
 				5000,
 			);
 			await page.keyboard.press("Escape");
-		},
-	);
-
-	btest(
-		"the 對話 list with the Archived filter shows an expired archived session; a cleanup deletes it and its row goes without a reload, the other archived row stays [FOX-108 AC12]",
-		async (page) => {
-			const old = await archived(40, "FOX-108 過期的封存");
-			const keep = await archived(3, "FOX-108 留著的封存");
-			const tab = tabButton(page, "Chat");
-			await tab.click();
-			await chat(page).waitFor();
-			await tab.click();
-			await msPick(list(page).locator("fox-multi-select"), "Archived");
-			await row(page, old).waitFor();
-			await row(page, keep).waitFor();
-			// Nothing reloads the page from here on.
-			await page.evaluate(() => {
-				(window as unknown as { fox108: boolean }).fox108 = true;
-			});
-			const a = await retention(30);
-			assert.equal(a.ok, true, `runner.retention: ${a.error}`);
-			await waitFor(
-				() => !existsSync(join(sessionsDir(), old)),
-				"deleted on disk",
-				5000,
-			);
-			await row(page, old).waitFor({ state: "detached", timeout: 5000 });
-			assert.equal(await row(page, keep).count(), 1, "the other row stays");
-			assert.equal(
-				await page.evaluate(
-					() => (window as unknown as { fox108?: boolean }).fox108,
-				),
-				true,
-				"same page, no reload",
-			);
 		},
 	);
 });

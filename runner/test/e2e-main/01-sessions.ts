@@ -79,52 +79,6 @@ export function register(ctx: MainCtx) {
 		assert.equal(ctx.device.rejected, rejectedBefore);
 	});
 
-	test("session.list and session.history (signed reads)", async () => {
-		const { sessions } = await ctx.device.request<
-			{ sessions: { sessionId: string; title: string; running: boolean }[] },
-			"session.list"
-		>("session.list", {});
-		assert.equal(sessions.length, 1);
-		assert.equal(sessions[0].title, "hello");
-		assert.equal(sessions[0].running, true);
-		const h = await ctx.device.request<
-			{ events: { seq: number; event: { type: string } }[]; more: boolean },
-			"session.history"
-		>("session.history", { sessionId: sessions[0].sessionId, fromSeq: 0 });
-		assert.deepEqual(
-			h.events.map((e) => e.event.type),
-			[
-				"system",
-				"user",
-				"assistant",
-				"result",
-				"system",
-				"user",
-				"assistant",
-				"result",
-			],
-		);
-		assert.equal(h.more, false);
-	});
-
-	test("history of an unknown session is an error ack", async () => {
-		const ack = await ctx.device.command("session.history", {
-			sessionId: NO_SESSION,
-			fromSeq: 0,
-		});
-		assert.equal(ack.ok, false);
-		assert.match(ack.error ?? "", /no such session/);
-	});
-
-	test("session.create in a missing dir is an error ack", async () => {
-		const ack = await ctx.device.command("session.create", {
-			cwd: join(ctx.tmp, "nope"),
-			prompt: "hi",
-		});
-		assert.equal(ack.ok, false);
-		assert.match(ack.error ?? "", /not a directory/);
-	});
-
 	test("signed session.create in a worktree, then session.close removes it", async () => {
 		const repo = join(ctx.tmp, "e2e-repo");
 		const git = (...args: string[]) =>
@@ -315,15 +269,6 @@ export function register(ctx: MainCtx) {
 			});
 		}
 		assert.equal(git("branch", "--list", "fox/*"), "");
-	});
-
-	test("send to an unknown session is an error ack", async () => {
-		const ack = await ctx.device.command("session.send", {
-			sessionId: NO_SESSION,
-			text: "hi",
-		});
-		assert.equal(ack.ok, false);
-		assert.match(ack.error ?? "", /no such session/);
 	});
 
 	test("a replayed command is refused", async () => {

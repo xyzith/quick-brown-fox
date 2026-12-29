@@ -127,6 +127,19 @@ describe("ticket kind (FOX-104)", () => {
 		assert.equal(s.get(b.id)?.status, "review");
 	});
 
+	test("hand-in of an art ticket needs every criterion checked", () => {
+		const s = store();
+		const t = running(s, "art");
+		s.sessionOp(t.id, S, "ac", { id: "AC1", checked: true, note: "n" });
+		assert.throws(() => s.sessionOp(t.id, S, "status", { status: "review" }), {
+			message: notCheckedText("art", ["AC2"]),
+		});
+		assert.equal(s.get(t.id)?.status, "running");
+		s.sessionOp(t.id, S, "ac", { id: "AC2", checked: true, note: "n" });
+		s.sessionOp(t.id, S, "status", { status: "review" });
+		assert.equal(s.get(t.id)?.status, "review");
+	});
+
 	test("checks are dropped when the owner sends the work back or the spec is edited", async () => {
 		const s = store();
 		const t = running(s, "docs");

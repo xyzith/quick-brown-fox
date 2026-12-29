@@ -20,7 +20,6 @@ import { DailyStore } from "../../hub/src/daily.ts";
 import { RunnerStore } from "../../hub/src/runners.ts";
 import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
-import * as ticketRun from "../src/ticket-run.ts";
 import { jwt } from "./fixtures/access.ts";
 import { startHub } from "./fixtures/hub.ts";
 import { gitRepo, waitFor } from "./fixtures/util.ts";
@@ -42,11 +41,6 @@ const OVER = DAILY + 10_000;
 const dirs: string[] = [];
 after(async () => {
 	for (const d of dirs) await rm(d, { recursive: true, force: true });
-});
-
-test("the daily full test's limit is DAILY_TEST_TIMEOUT_MS = 60 min, apart from the ticket sessions' TICKET_TEST_TIMEOUT_MS = 28 min [FOX-124 AC6]", () => {
-	assert.equal(ticketRun.DAILY_TEST_TIMEOUT_MS, 60 * 60_000);
-	assert.equal(ticketRun.TICKET_TEST_TIMEOUT_MS, 28 * 60_000);
 });
 
 test("scaled: in a daily run, a suite that outlasts the ticket limit but ends under the daily one keeps its real pass/fail counts; one that outlasts the daily limit is killed at it and its part marked timedOut [FOX-124 AC6]", {

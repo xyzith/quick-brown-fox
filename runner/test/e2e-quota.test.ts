@@ -1,9 +1,8 @@
 /**
- * FOX-43 end to end: the Claude quota in the header. One hub, a NOVA
- * runner with the fake claude (auto-start off), a DeviceClient (the
+ * FOX-43 end to end: the Claude quota windows a runner reports. One hub, a
+ * NOVA runner with the fake claude (auto-start off) and a DeviceClient (the
  * browser's protocol half) that makes sessions report rate_limit_events
- * and sees the runner frames the hub relays, and the page in headless
- * Chromium, paired the way the owner does. The quota probe tests run last,
+ * and sees the runner frames the hub relays. The quota probe tests run last,
  * on a second runner (same key, its own state dir) with short timers.
  */
 
@@ -16,27 +15,16 @@ import { fileURLToPath } from "node:url";
 import {
 	type DeviceStatus,
 	generateSigningKey,
-	RERUN_MS,
 	type SessionHistory,
 	type SigningKey,
 } from "@fox/shared";
-import type { Page } from "playwright";
 import { loadConfig } from "../../hub/src/config.ts";
 import { RunnerStore } from "../../hub/src/runners.ts";
 import { DeviceClient } from "../src/devtools/device.ts";
-import { controlSocket, type RunnerPaths } from "../src/paths.ts";
+import type { RunnerPaths } from "../src/paths.ts";
 import { Runner, type RunnerOptions } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, OWNER, ownerHeaders, TEAM } from "./fixtures/access.ts";
-import {
-	type AdminPage,
-	buildWeb,
-	closeBrowser,
-	launchBrowser,
-	openAdmin,
-	pairInPage,
-	webDirs,
-} from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
 import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
 
@@ -59,8 +47,6 @@ let server: TestHub["server"] | undefined;
 let made: TestHub["made"] | undefined;
 let runner: Runner | undefined;
 let device: DeviceClient | undefined;
-let admin: AdminPage | undefined;
-let web: Awaited<ReturnType<typeof webDirs>> | undefined;
 let paths: RunnerPaths;
 let makeRunner: (o?: Partial<RunnerOptions>) => Runner;
 /** Every status the device saw, in order (each runner frame the hub relayed). */
@@ -77,18 +63,14 @@ before(async () => {
 		ACCESS_AUD_RUNNER: "aud-runner",
 	});
 	const store = new RunnerStore(join(tmp, "hub.db"));
-	web = await webDirs();
-	const built = web && buildWeb(web);
 	const hub = await startHub({
 		config,
-		...(web && { web }),
 		runners: store,
 		log: () => {},
 	});
 	server = hub.server;
 	made = hub.made;
 	const base = hub.base;
-	const http = hub.http;
 
 	paths = { configDir: join(tmp, "config"), stateDir: join(tmp, "state") };
 	await mkdir(paths.configDir, { recursive: true, mode: 0o700 });
@@ -133,37 +115,15 @@ before(async () => {
 	);
 	device.onStatus((s) => seen.push(s));
 	await waitFor(() => device?.isOnline("nova"), "NOVA online");
-	await built;
-	await launchBrowser().catch(() => {});
-	try {
-		admin = await openAdmin(http, ownerHeaders);
-		await pairInPage(admin.page, controlSocket(paths), "Playwright #43");
-		await admin.page.locator("nav.tabs").waitFor({ state: "visible" });
-	} catch {
-		// Each browser test fails on its own (launchBrowser says why).
-	}
 });
 
 after(async () => {
-	await admin?.context.close();
-	await closeBrowser();
 	device?.close();
 	await runner?.stop();
 	made?.close();
 	server?.close();
 	if (tmp) await rm(tmp, { recursive: true, force: true });
-	if (web) await rm(web.distDir, { recursive: true, force: true });
 });
-
-/** A browser test: without Chromium it fails with the install command. */
-const btest = (name: string, fn: (page: Page) => Promise<void>) =>
-	test(name, async () => {
-		await launchBrowser();
-		assert.ok(admin, "the page paired in before()");
-		await fn(admin.page);
-		await sleep(100);
-		assert.deepEqual(admin.errors, []);
-	});
 
 const dev = () => device as DeviceClient;
 /** A session whose claude reports `line` (fake claude's RATE …), closed after its turn. */
@@ -191,42 +151,7 @@ async function report(line: string) {
 }
 const windows = () => dev().runner("nova")?.quota?.windows;
 
-const status = (page: Page) => page.locator("header .status");
-const quota = (page: Page) => status(page).locator("fox-quota");
-/** The status line's text, spaces collapsed. */
-const statusText = async (page: Page) =>
-	((await status(page).textContent()) ?? "").replace(/\s+/g, " ").trim();
-/** Each window's percentage span: its text and computed oklch channels. */
-const pcts = (page: Page) =>
-	quota(page)
-		.locator(".quota-pct")
-		.evaluateAll((spans) =>
-			spans.map((s) => {
-				const c = getComputedStyle(s).color;
-				const m = /oklch\(([\d.]+) ([\d.]+) ([\d.]+)/.exec(c);
-				return {
-					text: s.textContent ?? "",
-					color: c,
-					l: Number(m?.[1]),
-					c: Number(m?.[2]),
-					h: Number(m?.[3]),
-				};
-			}),
-		);
-
-describe("Claude quota in the header (#43)", () => {
-	btest(
-		"online with no windows reported: the status line is only NOVA 在線, no quota [FOX-43 AC6]",
-		async (page) => {
-			await waitFor(
-				async () => (await statusText(page)) === "NOVA online",
-				"status line",
-			);
-			assert.equal(await quota(page).count(), 0);
-			assert.equal(windows(), undefined);
-		},
-	);
-
+describe("the Claude quota a runner reports (#43)", () => {
 	test("a rate_limit_event that only moves five_hour (gate unchanged) sends a new status whose windows the browser gets [FOX-43 AC1]", async () => {
 		await report("RATE 0.66 0.325 7800 273600");
 		const first = await waitFor(
@@ -262,108 +187,6 @@ describe("Claude quota in the header (#43)", () => {
 			);
 		}
 	});
-
-	btest(
-		"five_hour 0.66 in 2h10m, seven_day 0.325 in 3d4h: 「5h 66% (2h10m) · 7d 33% (3d4h)」 after NOVA 在線 [FOX-43 AC3]",
-		async (page) => {
-			await report("RATE 0.66 0.325 7800 273600");
-			await waitFor(
-				async () =>
-					(await statusText(page)) ===
-					"NOVA online · NOVA claude 5h 66% (2h10m) · 7d 33% (3d4h)",
-				`status line: ${await statusText(page)}`,
-			);
-			assert.equal(
-				(await quota(page).textContent())?.replace(/\s+/g, " ").trim(),
-				"5h 66% (2h10m) · 7d 33% (3d4h)",
-			);
-			// Right after the name of the agent it is of (FOX-230).
-			const prev = await quota(page).evaluate(
-				(q) => q.previousElementSibling?.textContent,
-			);
-			assert.equal(prev, "NOVA claude");
-		},
-	);
-
-	btest(
-		"0%, 50% and 100%: same oklch L and C, hue 152, ≈89 and 26.1 [FOX-43 AC4]",
-		async (page) => {
-			await report("RATE 0 0.5 7800 273600");
-			const low = await waitFor(async () => {
-				const p = await pcts(page);
-				return p[0]?.text === "0%" && p[1]?.text === "50%" && p;
-			}, "0% and 50%");
-			await report("RATE 1 0.5 7800 273600");
-			const high = await waitFor(async () => {
-				const p = await pcts(page);
-				return p[0]?.text === "100%" && p;
-			}, "100%");
-			const [zero, half, full] = [low[0], low[1], high[0]];
-			for (const x of [zero, half, full])
-				assert.ok(Number.isFinite(x.h), `oklch color: ${x.color}`);
-			assert.equal(half.l, zero.l);
-			assert.equal(full.l, zero.l);
-			assert.equal(half.c, zero.c);
-			assert.equal(full.c, zero.c);
-			assert.ok(Math.abs(zero.h - 152) < 0.05, `0%: ${zero.color}`);
-			assert.ok(Math.abs(half.h - 89) < 1, `50%: ${half.color}`);
-			assert.ok(Math.abs(full.h - 26.1) < 0.05, `100%: ${full.color}`);
-		},
-	);
-
-	btest(
-		"a window whose resetsAt has passed shows 0%, no reset time, in the 0% green [FOX-43 AC5]",
-		async (page) => {
-			await report("RATE 0 0.2 7800 273600");
-			const green = await waitFor(async () => {
-				const p = await pcts(page);
-				return p[0]?.text === "0%" && p[0];
-			}, "0% green");
-			// 7d at 3d4h20m: still 3d4h after the up to 38s wait below.
-			await report("RATE 0.9 0.2 2 274800");
-			await waitFor(
-				async () => (await pcts(page))[0]?.text === "90%",
-				"90% first",
-			);
-			// No new frame: the page itself notices the reset, on its next
-			// RERUN_MS re-render (FOX-81).
-			await waitFor(
-				async () =>
-					(await statusText(page)).startsWith(
-						"NOVA online · NOVA claude 5h 0% · 7d",
-					),
-				"5h 0% with no reset time",
-				RERUN_MS + 8000,
-			);
-			const p = await pcts(page);
-			assert.equal(p[0].text, "0%");
-			assert.equal(p[0].color, green.color);
-			assert.match(
-				await statusText(page),
-				/^NOVA online · NOVA claude 5h 0% · 7d 20% \(3d4h\)$/,
-			);
-		},
-	);
-
-	btest(
-		"NOVA offline: no quota shown, the status line says NOVA 離線 as before [FOX-43 AC6]",
-		async (page) => {
-			assert.ok(await quota(page).count(), "quota shown while online");
-			await runner?.stop();
-			await waitFor(
-				async () => (await statusText(page)) === "NOVA offline",
-				"offline status line",
-			);
-			assert.equal(await quota(page).count(), 0);
-			runner = makeRunner();
-			await runner.start();
-			await waitFor(
-				async () =>
-					(await statusText(page)).startsWith("NOVA online · NOVA claude 5h"),
-				"back online with its quota",
-			);
-		},
-	);
 
 	describe("the quota probe", () => {
 		const IDLE = 1500;

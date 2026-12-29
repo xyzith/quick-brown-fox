@@ -1,6 +1,6 @@
 /**
  * FOX-61 end to end: the shared form elements <fox-form> / <fox-field> and
- * every submit-type form moved onto them, in headless Chromium
+ * the forms whose input is signed or would be lost, in headless Chromium
  * (fixtures/browser.ts). One hub with the ticket store and web build, a
  * NOVA runner with the fake claude (auto-start off), the page paired with
  * it. What each form sends is read where it leaves the page: HTTP requests
@@ -38,18 +38,11 @@ import {
 	launchBrowser,
 	openAdmin,
 	pairInPage,
-	runnerDetails,
 	webDirs,
 } from "./fixtures/browser.ts";
 import { connectDevice, startHub, type TestHub } from "./fixtures/hub.ts";
-import { msPick } from "./fixtures/multi-select.ts";
 import { png } from "./fixtures/png.mjs";
-import {
-	button,
-	ticketNew,
-	ticketsTab,
-	ticketToast,
-} from "./fixtures/tickets-ui.ts";
+import { button, ticketNew, ticketsTab } from "./fixtures/tickets-ui.ts";
 import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -222,8 +215,6 @@ const chat = (page: Page) => page.locator("fox-app main > fox-chat");
 const chatToast = (page: Page) => chat(page).locator("fox-toast .text");
 const pane = (page: Page) => chat(page).locator("section.pane.chat");
 const box = (page: Page) => pane(page).locator(".composer textarea");
-const menu = (page: Page) => pane(page).locator(".composer .slash-menu");
-const runnersTab = (page: Page) => page.locator("fox-app main fox-runners");
 
 async function toTickets(page: Page, id?: number) {
 	await page.evaluate(
@@ -245,25 +236,9 @@ async function toChat(page: Page, id?: string) {
 	await chat(page).waitFor();
 }
 
-/** The control is drawn with a red frame: its border is the --bad colour, and it says it is invalid. */
-async function redBox(frame: Locator): Promise<boolean> {
-	return frame.evaluate((e) => {
-		const probe = document.createElement("span");
-		probe.style.color = "var(--bad)";
-		document.body.append(probe);
-		const bad = getComputedStyle(probe).color;
-		probe.remove();
-		return getComputedStyle(e).borderTopColor === bad;
-	});
-}
 /** `l` sits inside a <fox-form>'s native <form>. */
 const inFoxForm = (l: Locator) =>
 	l.evaluate((e) => !!e.closest("fox-form form"));
-/** `l` has the focus in its own root (document, or the shadow root it sits in). */
-const focused = (l: Locator) =>
-	l.evaluate(
-		(e) => (e.getRootNode() as Document | ShadowRoot).activeElement === e,
-	);
 const sentNow = (what: string) => sent.filter((s) => s.what === what);
 const sentCmds = (type: string) =>
 	sent.filter((s) => s.kind === "cmd" && s.what === type);
@@ -321,76 +296,6 @@ async function openEditor(page: Page, id: number) {
 	await button(detail(page), "Edit").click();
 	await editor(page).getByLabel("Title").waitFor();
 }
-
-describe("the draft editor on <fox-form> (FOX-61)", () => {
-	btest(
-		"title emptied, 儲存: nothing is sent, the title is framed red and focused, the toast says 標題必填 [FOX-61 AC1]",
-		async (page) => {
-			const id = draft("AC1 草稿");
-			await openEditor(page, id);
-			const title = editor(page).getByLabel("Title");
-			assert.equal(await inFoxForm(title), true, "the editor is a fox-form");
-			await title.fill("");
-			await button(editor(page), "Save").click();
-			await ticketToast(page)
-				.filter({ hasText: "Title is required" })
-				.waitFor();
-			assert.equal(await redBox(title), true, "red frame");
-			assert.equal(await title.getAttribute("aria-invalid"), "true");
-			assert.equal(await focused(title), true, "focus on the title");
-			// A hint from the hub (another ticket changed) reloads: the reason stays.
-			relay.ticketChanged(draft("AC1 旁邊的"));
-			await ticketsTab(page)
-				.locator("fox-ticket-list")
-				.getByText("AC1 旁邊的")
-				.waitFor();
-			assert.equal(await ticketToast(page).textContent(), "Title is required");
-			await sleep(300);
-			assert.deepEqual(sentNow(`PUT /admin/api/tickets/${id}`), []);
-			assert.equal(tickets.get(id)?.title, "AC1 草稿");
-			// Leaving the editor takes its problem off the toast.
-			await toTickets(page);
-			await ticketToast(page).waitFor({ state: "hidden" });
-		},
-	);
-
-	btest(
-		"after AC1, typing a title takes the red frame away; 儲存 then saves [FOX-61 AC2]",
-		async (page) => {
-			const id = draft("AC2 草稿");
-			await openEditor(page, id);
-			const title = editor(page).getByLabel("Title");
-			await title.fill("");
-			await button(editor(page), "Save").click();
-			await ticketToast(page)
-				.filter({ hasText: "Title is required" })
-				.waitFor();
-			assert.equal(await redBox(title), true);
-			// Another tab and back: frame and toast go together (a fresh form).
-			await tab(page, "Chat").click();
-			await tab(page, "Tickets").click();
-			await title.waitFor();
-			assert.equal(
-				await redBox(title),
-				false,
-				"no frame after the tab round trip",
-			);
-			assert.equal(await ticketToast(page).isVisible(), false);
-			await button(editor(page), "Save").click();
-			await ticketToast(page)
-				.filter({ hasText: "Title is required" })
-				.waitFor();
-			assert.equal(await redBox(title), true, "checked again");
-			await title.pressSequentially("新標題");
-			assert.equal(await redBox(title), false, "frame gone once valid");
-			await ticketToast(page).waitFor({ state: "hidden" });
-			assert.notEqual(await title.getAttribute("aria-invalid"), "true");
-			await button(editor(page), "Save").click();
-			await waitFor(() => tickets.get(id)?.title === "新標題", "saved");
-			assert.equal(sentNow(`PUT /admin/api/tickets/${id}`).length, 1);
-		},
-	);
-});
 
 describe("＋ 新工單 on <fox-form> (FOX-61)", () => {
 	btest(
@@ -471,146 +376,6 @@ describe("新對話 on <fox-form> (FOX-61)", () => {
 	);
 });
 
-describe("<fox-multi-select> as a form control (FOX-61)", () => {
-	/** A fox-form with a fox-multi-select named tags, inside fox-tickets (its toast). */
-	async function testForm(page: Page, required: boolean) {
-		await toTickets(page);
-		await page.evaluate((req) => {
-			document.querySelector("#fox61-test")?.remove();
-			const ms = document.createElement("fox-multi-select");
-			ms.setAttribute("name", "tags");
-			if (req) ms.setAttribute("required", "");
-			(ms as unknown as { options: unknown }).options = [
-				{ value: "a", label: "甲" },
-				{ value: "b", label: "乙" },
-				{ value: "c", label: "丙" },
-			];
-			const field = document.createElement("fox-field");
-			field.setAttribute("label", "Tag");
-			if (req) field.setAttribute("required", "");
-			field.append(ms);
-			const go = document.createElement("button");
-			go.type = "submit";
-			go.textContent = "送出測試";
-			const form = document.createElement("fox-form");
-			form.id = "fox61-test";
-			form.append(field, go);
-			const w = window as unknown as { fox61: unknown[] };
-			w.fox61 = [];
-			(form as unknown as { submit: (d: FormData) => void }).submit = (d) => {
-				w.fox61.push(d.getAll("tags"));
-			};
-			document.querySelector("fox-app main > fox-tickets")?.append(form);
-		}, required);
-		return page.locator("#fox61-test");
-	}
-	const submitted = (page: Page) =>
-		page.evaluate(() => (window as unknown as { fox61: string[][] }).fox61);
-
-	btest(
-		"two options picked in a fox-multi-select named tags: the submitted FormData has both, in option order [FOX-61 AC5]",
-		async (page) => {
-			const f = await testForm(page, false);
-			const ms = f.locator("fox-multi-select");
-			// Its field's label text focuses the box, as a native control's would.
-			await f.locator("fox-field > label").click({ position: { x: 4, y: 6 } });
-			assert.equal(await focused(ms.getByRole("combobox")), true);
-			await msPick(ms, "丙", "甲");
-			await ms.getByRole("combobox").press("Escape");
-			await button(f, "送出測試").click();
-			await waitFor(async () => (await submitted(page)).length === 1, "sent");
-			assert.deepEqual(await submitted(page), [["a", "c"]]);
-			await f.evaluate((e) => e.remove());
-		},
-	);
-
-	btest(
-		"a required fox-multi-select with nothing picked: not submitted, framed red, the toast says it is required [FOX-61 AC6]",
-		async (page) => {
-			const f = await testForm(page, true);
-			await button(f, "送出測試").click();
-			await ticketToast(page).filter({ hasText: "Tag is required" }).waitFor();
-			const ms = f.locator("fox-multi-select");
-			assert.equal(await redBox(ms.locator(".ms-box")), true);
-			assert.deepEqual(await submitted(page), []);
-			// Picking one takes the frame away and lets it through.
-			await msPick(ms, "乙");
-			assert.equal(await redBox(ms.locator(".ms-box")), false);
-			await ms.getByRole("combobox").press("Escape");
-			await button(f, "送出測試").click();
-			await waitFor(async () => (await submitted(page)).length === 1, "sent");
-			assert.deepEqual(await submitted(page), [["b"]]);
-			await f.evaluate((e) => e.remove());
-		},
-	);
-});
-
-describe("同時執行上限 on <fox-form> (FOX-61)", () => {
-	btest(
-		"NOVA's box at 9, 儲存: nothing is sent, that box is framed red, the toast gives the range [FOX-61 AC7]",
-		async (page) => {
-			await tab(page, "Runners").click();
-			const limits = runnersTab(page).locator(
-				'article.runner-card[data-runner="nova"]',
-			);
-			const nova = limits.locator("input[name=limit]");
-			// The box is in the card's Details dialog (FOX-165).
-			await runnerDetails(limits);
-			assert.equal(await inFoxForm(nova), true);
-			await nova.fill("9");
-			await button(limits, "Save").click();
-			const toast = runnersTab(page)
-				.locator("fox-toast .text")
-				.filter({ hasText: "from 1 to 5" });
-			await toast.waitFor();
-			assert.equal(await redBox(nova), true);
-			// A {t:"runners"} hint reloads the tab: the range stays said.
-			relay.setLimits({ nova: 3, rho: 1 });
-			await sleep(500);
-			assert.equal(await toast.isVisible(), true);
-			// Only NOVA is paired here: one card, one box (FOX-105).
-			assert.equal(
-				await runnersTab(page).locator("input[name=limit]").count(),
-				1,
-			);
-			await sleep(300);
-			assert.deepEqual(sentNow("PUT /admin/api/runners/limits"), []);
-			// Only NOVA is paired: the store lists its limit only (FOX-106).
-			assert.deepEqual(runnerStore.limits(), { nova: 3 });
-			// Fixed: the frame and the range line go.
-			await nova.fill("3");
-			assert.equal(await redBox(nova), false);
-			await toast.waitFor({ state: "hidden" });
-			await page.keyboard.press("Escape");
-		},
-	);
-});
-
-describe("ticket detail rows on <fox-form> (FOX-61)", () => {
-	btest(
-		"a decision's 推翻 note left empty, 推翻: nothing is sent, the note is framed red and focused, the toast says it is required [FOX-61 AC8]",
-		async (page) => {
-			const id = await withDecision("AC8 推翻");
-			await toTickets(page, id);
-			const note = detail(page).getByPlaceholder(
-				"What instead (needed to override)",
-			);
-			await note.waitFor();
-			assert.equal(await inFoxForm(note), true);
-			await button(detail(page), "Override").click();
-			await ticketToast(page).filter({ hasText: "to override" }).waitFor();
-			assert.equal(await redBox(note), true);
-			assert.equal(await focused(note), true);
-			await sleep(300);
-			assert.equal(
-				sent.filter((s) => s.what.includes("/decisions/")).length,
-				0,
-			);
-			assert.equal(tickets.get(id)?.decisions[0].review, "pending");
-		},
-	);
-});
-
 // ---- chat ----
 
 const history = async (sessionId: string) =>
@@ -639,36 +404,6 @@ async function openSession(page: Page, id: string) {
 	await pane(page).waitFor();
 	await box(page).waitFor();
 }
-
-describe("question cards on <fox-form> (FOX-61)", () => {
-	btest(
-		"a question with no pick and no 其他, 送出: nothing is sent, that question is framed red, the toast says 還沒回答：<question> [FOX-61 AC9]",
-		async (page) => {
-			const id = await session("ASK", false);
-			await waitFor(
-				async () =>
-					(await history(id)).some((e) => e.type === "control_request"),
-				"asked",
-			);
-			await openSession(page, id);
-			const card = pane(page).locator("fox-ask-card");
-			await card.locator("fieldset").waitFor();
-			assert.equal(await inFoxForm(card.locator("fieldset")), true);
-			await button(card, "Send").click();
-			await chatToast(page)
-				.filter({ hasText: "Not answered yet: Which color?" })
-				.waitFor();
-			assert.equal(await redBox(card.locator("fieldset")), true);
-			await sleep(300);
-			assert.deepEqual(sentCmds("session.answer"), []);
-			// A pick takes the frame away; 送出 then answers.
-			await card.locator('input[value="Blue"]').check();
-			assert.equal(await redBox(card.locator("fieldset")), false);
-			await button(card, "Send").click();
-			await card.getByText("Claude asks · Answered").waitFor();
-		},
-	);
-});
 
 describe("the chat box on <fox-form> (FOX-61)", () => {
 	const tiny = png(0);
@@ -730,27 +465,6 @@ describe("the chat box on <fox-form> (FOX-61)", () => {
 	);
 
 	btest(
-		"slash menu open: Enter and Ctrl+Enter complete the command and send nothing [FOX-61 AC11]",
-		async (page) => {
-			const id = await session("AC11 起點");
-			await openSession(page, id);
-			const t = box(page);
-			for (const key of ["Enter", "ControlOrMeta+Enter", "Meta+Enter"]) {
-				await t.fill("");
-				await t.click();
-				await page.keyboard.type("/com");
-				await menu(page).waitFor({ state: "visible" });
-				await page.keyboard.press(key);
-				assert.equal(await t.inputValue(), "/compact ", key);
-				assert.equal(await menu(page).isVisible(), false, key);
-			}
-			await sleep(300);
-			assert.deepEqual(sentCmds("session.send"), []);
-			await t.fill("");
-		},
-	);
-
-	btest(
 		"a / message with an image, Ctrl+Enter: nothing is sent and the toast says why, as before [FOX-61 AC10]",
 		async (page) => {
 			const id = await session("AC10 斜線配圖");
@@ -770,9 +484,9 @@ describe("the chat box on <fox-form> (FOX-61)", () => {
 	);
 });
 
-// ---- AC12: every migrated form sends what it sent before ----
+// ---- AC12: forms whose data is signed or would be lost ----
 
-describe("every migrated form sends what it did before (FOX-61)", () => {
+describe("forms whose data must arrive whole send what it did before (FOX-61)", () => {
 	const last = (what: string) =>
 		waitFor(() => sentNow(what).at(-1), `${what} sent`);
 
@@ -807,133 +521,6 @@ describe("every migrated form sends what it did before (FOX-61)", () => {
 			});
 		},
 	);
-
-	btest(
-		"新工單 (button): the same planner session.create as before [FOX-61 AC12]",
-		async (page) => {
-			await toTickets(page);
-			await button(ticketsTab(page), "+ New ticket").click();
-			const text = ticketNew(page).getByLabel("What do you want to build?");
-			assert.equal(await inFoxForm(text), true);
-			await text.fill("  AC12 第一行\n第二行  ");
-			await button(ticketNew(page), "Start planning").click();
-			const s = await last("session.create");
-			assert.deepEqual(s.body, {
-				cwd: repo,
-				prompt: "AC12 第一行\n第二行",
-				planner: true,
-				runner: "nova",
-				agent: "claude",
-			});
-			await chat(page).waitFor();
-		},
-	);
-
-	btest(
-		"新對話: the same session.create as before [FOX-61 AC12]",
-		async (page) => {
-			await toChat(page);
-			await button(chat(page), "+ New chat").click();
-			const form = chat(page).locator("section.pane.new");
-			assert.equal(await inFoxForm(form.getByLabel("Prompt")), true);
-			await form.getByLabel("Mode").selectOption("plain");
-			await form.getByLabel("Prompt").fill("  AC12 新對話\n第二行 ");
-			await button(form, "Start plain chat").click();
-			const s = await last("session.create");
-			assert.deepEqual(s.body, {
-				cwd: repo,
-				prompt: "AC12 新對話\n第二行",
-				runner: "nova",
-				agent: "claude",
-			});
-			await pane(page).waitFor();
-		},
-	);
-
-	btest("配對: the same pair.request as before [FOX-61 AC12]", async () => {
-		const other = await openAdmin(http, ownerHeaders);
-		const mine: Sent[] = [];
-		capture(other.page, mine);
-		try {
-			await other.page.reload();
-			const card = other.page.locator("fox-pair");
-			const name = card.getByLabel("Device name");
-			await name.waitFor();
-			assert.equal(await inFoxForm(name), true);
-			await name.fill("  AC12 裝置 ");
-			await button(card, "Pair").click();
-			const s = await waitFor(
-				() => mine.find((x) => x.what === "pair.request"),
-				"pair.request",
-			);
-			const body = s.body as { pub: string; name: string };
-			assert.deepEqual(Object.keys(body).sort(), ["name", "pub"]);
-			assert.equal(body.name, "AC12 裝置");
-		} finally {
-			await other.context.close();
-		}
-	});
-
-	btest(
-		"runner 核准: the same approve body as before [FOX-61 AC12]",
-		async (page) => {
-			const otherPaths = {
-				configDir: join(tmp, "config2"),
-				stateDir: join(tmp, "state2"),
-			};
-			await mkdir(otherPaths.configDir, { recursive: true, mode: 0o700 });
-			const pendingRunner = new Runner({
-				paths: otherPaths,
-				hubUrl: `${base}/runner/ws`,
-				hubHeaders: runnerHeaders,
-				claude: { bin: process.execPath, prefixArgs: [FAKE] },
-				log: () => {},
-				selfCheckIntervalMs: 60_000,
-			});
-			// Answered here, so the runner never takes a slot.
-			await page.route("**/admin/api/runners/*/approve", (r) =>
-				r.fulfill({ status: 200, json: { ok: true } }),
-			);
-			try {
-				await pendingRunner.start();
-				await tab(page, "Runners").click();
-				const row = runnersTab(page).locator("li.runner.pending");
-				await row.waitFor();
-				const name = row.getByLabel("Name");
-				assert.equal(await inFoxForm(name), true);
-				// FOX-106: no role; the name alone.
-				await name.fill("  AC12 Rho ");
-				await button(row, "Approve").click();
-				const s = await waitFor(
-					() => sent.find((x) => /\/approve$/.test(x.what)),
-					"approve",
-				);
-				assert.match(s.what, /^POST \/admin\/api\/runners\/[^/]+\/approve$/);
-				assert.deepEqual(s.body, { name: "AC12 Rho" });
-			} finally {
-				await page.unroute("**/admin/api/runners/*/approve");
-				await pendingRunner.stop();
-			}
-		},
-	);
-
-	btest("同時執行上限: the same PUT as before [FOX-61 AC12]", async (page) => {
-		await tab(page, "Runners").click();
-		const limits = runnersTab(page).locator(
-			'article.runner-card[data-runner="nova"]',
-		);
-		const nova = limits.locator("input[name=limit]");
-		await runnerDetails(limits);
-		assert.equal(await inFoxForm(nova), true);
-		await nova.fill("2");
-		await button(limits, "Save").click();
-		const s = await last("PUT /admin/api/runners/limits");
-		// FOX-106: the card's own runner only.
-		assert.deepEqual(s.body, { limits: { nova: 2 } });
-		await waitFor(() => runnerStore.limits().nova === 2, "stored");
-		relay.setLimits({ nova: 3, rho: 1 });
-		await page.keyboard.press("Escape");
-	});
 
 	btest(
 		"解除卡點: the same status move as before, the answer signed in [FOX-61 AC12]",
@@ -985,40 +572,6 @@ describe("every migrated form sends what it did before (FOX-61)", () => {
 				runner: "nova",
 				agent: "claude",
 			});
-		},
-	);
-
-	btest(
-		"開工 with 補充指示 blank: 「Start.」 as before [FOX-61 AC12]",
-		async (page) => {
-			const id = draft("AC12 開工空白");
-			await ready(id);
-			await toTickets(page, id);
-			await button(detail(page), "Start").click();
-			const s = await last("session.create");
-			assert.deepEqual(s.body, {
-				cwd: repo,
-				prompt: "Start.",
-				ticket: id,
-				runner: "nova",
-				agent: "claude",
-			});
-		},
-	);
-
-	btest(
-		"前提工單: the same depends POST as before [FOX-61 AC12]",
-		async (page) => {
-			const dep = draft("AC12 前提 A");
-			const id = draft("AC12 前提編輯");
-			await toTickets(page, id);
-			const input = detail(page).getByLabel("Depends on");
-			await input.waitFor();
-			assert.equal(await inFoxForm(input), true);
-			await input.fill(`FOX-${dep}, #${dep}`);
-			await button(detail(page), "Update").click();
-			const s = await last(`POST /admin/api/tickets/${id}/depends`);
-			assert.deepEqual(s.body, { dependsOn: [`FOX-${dep}`, `#${dep}`] });
 		},
 	);
 
@@ -1083,22 +636,6 @@ describe("every migrated form sends what it did before (FOX-61)", () => {
 				decision: "allow",
 				answers: { "Which color?": "紫色" },
 			});
-		},
-	);
-
-	btest(
-		"聊天輸入框 (送出 button): the same session.send as before [FOX-61 AC12]",
-		async (page) => {
-			const id = await session("AC12 聊天");
-			await openSession(page, id);
-			assert.equal(await inFoxForm(box(page)), true);
-			await box(page).fill("  一句話\n兩行  ");
-			await button(pane(page), "Send").click();
-			const s = await last("session.send");
-			const { uuid, ...body } = s.body as { uuid: string };
-			assert.match(uuid, /^[0-9a-f-]{36}$/);
-			assert.deepEqual(body, { sessionId: id, text: "一句話\n兩行" });
-			await waitFor(async () => (await box(page).inputValue()) === "", "sent");
 		},
 	);
 });

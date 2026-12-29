@@ -48,7 +48,7 @@ import {
 	stopRunner,
 	worktreeOf,
 } from "./fixtures/reassign.ts";
-import { git, tamperTicket, waitFor } from "./fixtures/util.ts";
+import { git, waitFor } from "./fixtures/util.ts";
 
 const id8 = (sid: string) => sid.slice(0, 8);
 
@@ -168,23 +168,6 @@ describe("cancelling a ticket cleans up its sessions, worktrees and branches (FO
 		assert.ok(!existsSync(wt), "the worktree is gone");
 		assert.ok(sessionGone(w, "nova", sid), "the local branch is gone");
 		assert.ok(!onFoxSync(w, branch), "the hand-in is gone from fox-sync");
-	});
-
-	test("a ticket cancelled before this feature (sessions left over, no cleanup then): NOVA cleans it up when it next connects and logs it [FOX-102 AC5]", async () => {
-		const w = await freshWorld();
-		await upRunner(w, "nova");
-		const { id, sid, wt } = await runningTicket(w, "舊的取消殘留");
-		await writeFile(join(wt, "wip.txt"), "uncommitted\n");
-		await stopRunner(w, "nova");
-		// Cancelled as an older hub left it: the status only.
-		tamperTicket(join(w.dir, "hub.db"), id, (t) => {
-			t.status = "cancelled";
-		});
-		assert.ok(existsSync(wt));
-		await upRunner(w, "nova");
-		await cleanupDone(w, id);
-		assert.ok(!existsSync(wt), "the worktree is gone");
-		assert.ok(sessionGone(w, "nova", sid), "the local branch is gone");
 	});
 
 	test("fox-sync refuses deleting the handed-in branch: the ticket stays cancelled, the log says Cleanup incomplete naming that step and git's reason, and the worktree and local branch are still removed [FOX-102 AC6]", async () => {

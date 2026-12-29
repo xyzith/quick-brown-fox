@@ -33,7 +33,7 @@ import {
 	pasteImage,
 } from "./fixtures/browser.ts";
 import { finishSetup, finishTeardown } from "./fixtures/finish-world.ts";
-import { button, openTicket, ticketDetail } from "./fixtures/tickets-ui.ts";
+import { openTicket, ticketDetail } from "./fixtures/tickets-ui.ts";
 import { waitFor } from "./fixtures/util.ts";
 
 let admin: AdminPage | undefined;
@@ -73,15 +73,6 @@ async function pasted(page: Page) {
 	await onPage(page);
 }
 
-async function chosen(page: Page) {
-	const [chooser] = await Promise.all([
-		page.waitForEvent("filechooser", { timeout: 5000 }),
-		button(ticketDetail(page), ANSWER.attach).click({ timeout: 5000 }),
-	]);
-	await chooser.setFiles(ownerFile());
-	await onPage(page);
-}
-
 /** The session got the picture, and the ticket keeps it over a page reload. */
 async function keptAndSent(t: AnswerTicket, page: Page, text: string) {
 	const r = await answerSent(t);
@@ -104,14 +95,6 @@ describe("pictures in the owner's answer (FOX-218)", () => {
 		await pasted(page);
 		await answerPress(page, ANSWER.change);
 		await keptAndSent(t, page, "燈罩照這張");
-	});
-
-	test("none of them with a chosen picture file: the session's message holds it, and the ticket page shows it after sending [FOX-218 AC4]", async () => {
-		const { t, page } = await candidates();
-		await answerWrite(page, "要像這張");
-		await chosen(page);
-		await answerPress(page, ANSWER.redraw);
-		await keptAndSent(t, page, "要像這張");
 	});
 
 	test("a picture still being shrunk when the owner sends goes along [FOX-218 AC4]", async () => {

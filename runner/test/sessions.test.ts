@@ -290,6 +290,15 @@ describe("SessionManager", () => {
 		);
 	});
 
+	test("create in a missing dir throws and lists no session", async () => {
+		const count = (await sm.list()).length;
+		await assert.rejects(
+			sm.create(join(tmp, "nowhere"), "hi"),
+			/not a directory: .*nowhere/,
+		);
+		assert.equal((await sm.list()).length, count);
+	});
+
 	test("history before out.jsonl exists is empty; other read errors still throw", async () => {
 		const out = join(tmp, "sessions", id, "out.jsonl");
 		const aside = `${out}.aside`;

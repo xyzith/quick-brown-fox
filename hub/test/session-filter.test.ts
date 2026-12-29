@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SessionInfo } from "../../shared/src/index.ts";
+import { toggleChoice } from "../web/src/multi-choice.ts";
 import type { Store } from "../web/src/repos.ts";
 import {
 	layoutSessions,
 	loadSessionFilter,
 	SESSION_FILTER_KEY,
 	type SessionFilter,
+	STATE_CHOICES,
 	saveSessionFilter,
 	sessionKind,
 } from "../web/src/session-filter.ts";
@@ -204,4 +206,14 @@ test("a marked manager's workers go with it, but not one archived on its own, wh
 	assert.deepEqual(shape([m, s("with", { parent: "m", archived: true })]), [
 		["marked", 2, [["m", "with"]]],
 	]);
+});
+
+test("picking 已封存 drops every other 狀態; picking another drops 已封存; the rest stay in option order (FOX-52)", () => {
+	const pick = (chosen: SessionFilter["state"], v: (typeof chosen)[number]) =>
+		toggleChoice(STATE_CHOICES, chosen, v);
+	assert.deepEqual(pick(["busy", "ended"], "archived"), ["archived"]);
+	assert.deepEqual(pick(["archived"], "busy"), ["busy"]);
+	assert.deepEqual(pick(["ended"], "busy"), ["busy", "ended"]);
+	assert.deepEqual(pick(["busy", "ended"], "busy"), ["ended"]);
+	assert.deepEqual(pick(["archived"], "archived"), []);
 });

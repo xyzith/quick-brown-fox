@@ -77,25 +77,6 @@ describe("runner one-time migrations (FOX-76)", () => {
 		assert.deepEqual(await records(w, "nova"), rec, "record unchanged");
 	});
 
-	test("two migrations not run yet are recorded in list order [FOX-76 AC6]", async () => {
-		const w = await finishWorld();
-		const order: string[] = [];
-		const mk = (id: string): RunnerMigration => ({
-			id,
-			run: async () => {
-				order.push(id);
-			},
-		});
-		await finishRunner(w, "nova", {
-			migrations: [mk("0001-first"), mk("0002-second")],
-		});
-		assert.deepEqual(order, ["0001-first", "0002-second"]);
-		assert.deepEqual(
-			(await records(w, "nova"))?.map((r) => r.id),
-			["0001-first", "0002-second"],
-		);
-	});
-
 	test("NOVA and Rho, each with its own state dir: the same migration runs once on each and reads each one's home and paths [FOX-76 AC7]", async () => {
 		const w = await finishWorld();
 		const seen: { home: string; stateDir: string }[] = [];

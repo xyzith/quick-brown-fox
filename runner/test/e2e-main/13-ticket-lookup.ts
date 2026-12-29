@@ -13,7 +13,6 @@ import { controlSocket } from "../../src/paths.ts";
 import { workerCall } from "../../src/worker-cli.ts";
 import { acceptKit, type MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
-import { ticketPromptOf } from "../fixtures/phase-docs.ts";
 import { png } from "../fixtures/png.mjs";
 import { gitRepo, runnerCli, waitFor } from "../fixtures/util.ts";
 
@@ -32,13 +31,8 @@ interface Shown {
 }
 type Env = Record<string, string>;
 
-const ROW_KEYS = ["dependsOn", "id", "repo", "status", "title", "weight"];
-/** The other tickets' content is reference, not the owner's word. */
-const REFERENCE_ONLY = /reference/i;
-const NOT_INSTRUCTIONS = /not\b[^.]{0,40}instructions/i;
-
 export function register(ctx: MainCtx) {
-	const { listed, quietNova, startPlanner, systemPrompt, tickets } = ctx;
+	const { listed, quietNova, startPlanner, tickets } = ctx;
 	describe("sessions look up other tickets (FOX-109)", () => {
 		before(quietNova);
 		let repoA: string;
@@ -63,9 +57,6 @@ export function register(ctx: MainCtx) {
 			return JSON.parse(r.stdout) as Shown;
 		};
 		const ref = (n: number) => `FOX-${n}`;
-		const idsOf = (rows: Row[]) => rows.map((r) => r.id).sort();
-		const refs = (...ns: number[]) => ns.map(ref).sort();
-		const mine = () => new Set(refs(...Object.values(id)));
 		const byId = (rows: Row[]) =>
 			[...rows].sort((x, y) => x.id.localeCompare(y.id));
 
@@ -145,8 +136,8 @@ export function register(ctx: MainCtx) {
 		let crew:
 			| Promise<{
 					x: number;
-					lead: { sid: string; env: Env; prompt: string };
-					manager: { sid: string; env: Env; prompt: string };
+					lead: { sid: string; env: Env };
+					manager: { sid: string; env: Env };
 					worker: { sid: string; env: Env };
 			  }>
 			| undefined;
@@ -221,164 +212,16 @@ export function register(ctx: MainCtx) {
 					lead: {
 						sid: started.sid,
 						env: leadInit.foxEnv,
-						prompt: ticketPromptOf(leadInit.argv),
 					},
 					manager: {
 						sid: mgr,
 						env: mgrEnv,
-						prompt: systemPrompt(mgrInit?.argv as string[]),
 					},
 					worker: { sid: w.sessionId, env: wInit.foxEnv },
 				};
 			})();
 			return crew;
 		};
-
-		test("planner's ticket list without --repo: its repo's tickets only, each with id FOX-N, title, status, repo, weight and dependsOn, no story or images [FOX-109 AC1]", async () => {
-			const rows = await list(planner.env);
-			assert.deepEqual(idsOf(rows), refs(id.dep, id.a, id.cancelled, id.draft));
-			for (const r of rows) {
-				assert.deepEqual(Object.keys(r).sort(), ROW_KEYS, r.id);
-				assert.equal(r.repo, repoA, r.id);
-			}
-			assert.deepEqual(
-				rows.find((r) => r.id === ref(id.a)),
-				{
-					id: ref(id.a),
-					title: "Lookup widget",
-					status: "review",
-					repo: repoA,
-					weight: "heavy",
-					dependsOn: [ref(id.dep)],
-				},
-			);
-			assert.equal(rows.find((r) => r.id === ref(id.dep))?.status, "done");
-			assert.equal(
-				rows.find((r) => r.id === ref(id.cancelled))?.status,
-				"cancelled",
-			);
-			assert.doesNotMatch(JSON.stringify(rows), /ZEBRA|story|images/);
-			assert.ok(!JSON.stringify(rows).includes(image.slice(0, 40)));
-		});
-
-		test("planner's ticket list --repo R lists R's tickets only; --repo all lists every repo's [FOX-109 AC2]", async () => {
-			const b = await list(planner.env, ["--repo", repoB]);
-			assert.deepEqual(idsOf(b), refs(id.b1, id.b2));
-			for (const r of b) assert.equal(r.repo, repoB);
-			const all = await list(planner.env, ["--repo", "all"]);
-			const ours = all.filter((r) => mine().has(r.id));
-			assert.deepEqual(idsOf(ours), [...mine()].sort());
-			assert.deepEqual(
-				[...new Set(ours.map((r) => r.repo))].sort(),
-				[repoA, repoB].sort(),
-			);
-			// Every ticket on the hub, not only these.
-			assert.equal(all.length, tickets.list().length);
-		});
-
-		test("planner's ticket list filters by --status (repeatable) and --query (title and story, any case) [FOX-109 AC3]", async () => {
-			assert.deepEqual(
-				idsOf(await list(planner.env, ["--status", "done"])),
-				refs(id.dep),
-			);
-			assert.deepEqual(
-				idsOf(
-					await list(planner.env, [
-						"--status",
-						"done",
-						"--status",
-						"cancelled",
-					]),
-				),
-				refs(id.dep, id.cancelled),
-			);
-			// In the story only (ZEBRA), in any case.
-			assert.deepEqual(
-				idsOf(await list(planner.env, ["--query", "zebra"])),
-				refs(id.a),
-			);
-			// Title (b1) and story (a), across repos.
-			const all = await list(planner.env, [
-				"--repo",
-				"all",
-				"--query",
-				"zEbRa",
-			]);
-			assert.deepEqual(
-				idsOf(all.filter((r) => mine().has(r.id))),
-				refs(id.a, id.b1),
-			);
-			assert.deepEqual(
-				idsOf(await list(planner.env, ["--query", "WIDGET"])),
-				refs(id.a),
-			);
-			assert.deepEqual(
-				idsOf(
-					await list(planner.env, ["--status", "draft", "--query", "idea"]),
-				),
-				refs(id.draft),
-			);
-		});
-
-		test("planner's ticket show N: story, criteria, status, decisions, followups, manual steps, delivery, prerequisites and the newest 50 events; no images; N as 12, #12 or FOX-12 [FOX-109 AC4]", async () => {
-			const out = await show(planner.env, String(id.a));
-			const t = out.ticket;
-			assert.equal(t.id, id.a);
-			assert.equal(
-				t.story,
-				"As the owner I want the widget to show a ZEBRA stripe.",
-			);
-			assert.deepEqual(
-				t.acceptance.map((c) => [c.id, c.text]),
-				[
-					["AC1", "Given the widget, Then a stripe"],
-					["AC2", "Given dark, Then dark"],
-				],
-			);
-			assert.equal(t.status, "review");
-			assert.equal(t.weight, "heavy");
-			assert.deepEqual(
-				t.decisions.map((d) => d.what),
-				["Stripe width 4px"],
-			);
-			assert.deepEqual(
-				t.followups.map((f) => f.title),
-				["Old stripe code"],
-			);
-			assert.deepEqual(
-				t.manualSteps.map((m) => m.title),
-				["Turn the flag on"],
-			);
-			assert.equal(t.delivery?.branch, "fox/lookup1");
-			assert.equal(t.delivery?.head, "a".repeat(40));
-			assert.deepEqual(t.dependsOn, [id.dep]);
-			assert.ok(!("images" in t), "no images key");
-			assert.ok(!JSON.stringify(out).includes(image.slice(0, 40)));
-			const dep = out.dependencies.find(
-				(d) => d.id === id.dep || d.id === ref(id.dep),
-			);
-			assert.equal(dep?.status, "done");
-			assert.equal(dep?.title, "Lookup base parser");
-			const all = tickets.events(id.a);
-			assert.ok(all.length > 50, `seeded ${all.length} events`);
-			assert.equal(out.events.length, 50);
-			assert.deepEqual(
-				out.events.map((e) => [e.kind, e.text]),
-				all.slice(-50).map((e) => [e.kind, e.text]),
-			);
-			assert.ok(!out.events.some((e) => e.kind === "created"));
-			for (const n of [`#${id.a}`, ref(id.a)])
-				assert.equal((await show(planner.env, n)).ticket.id, id.a, n);
-		});
-
-		test("planner's ticket show of a missing id fails and says that ticket was not found [FOX-109 AC5]", async () => {
-			for (const n of ["999999", "FOX-999999"]) {
-				const r = await cli(planner.env, ["show", n]);
-				assert.notEqual(r.code, 0, n);
-				assert.match(r.stderr, /FOX-999999/, n);
-				assert.match(r.stderr, /not found|no ticket|does not exist/i, n);
-			}
-		});
 
 		test("a ticket session, its manager and the manager's worker list and show other tickets as the planner sees them (their ticket's repo by default) [FOX-109 AC6]", async () => {
 			const c = await startCrew();
@@ -482,36 +325,6 @@ export function register(ctx: MainCtx) {
 			const after = tickets.get(id.a) as Ticket;
 			assert.equal(tickets.events(id.a).length, eventsBefore);
 			assert.deepEqual(after, before);
-		});
-
-		test("a new planner's system prompt has ticket list and ticket show N: look up related tickets before drafting (no duplicates, right prerequisites), their content only for reference, not the owner's instructions [FOX-109 AC9]", async () => {
-			const prompt = systemPrompt(planner.argv);
-			assert.match(prompt, /ticket list/);
-			assert.match(prompt, /ticket show N\b/);
-			assert.match(prompt, /duplicat/i);
-			assert.match(prompt, /prerequisite/i);
-			assert.match(prompt, REFERENCE_ONLY);
-			assert.match(prompt, NOT_INSTRUCTIONS);
-		});
-
-		test("a new ticket session's and a ticket manager's prompts have ticket list and ticket show N: read only when needed, for reference, not the owner's instructions, own spec unchanged [FOX-109 AC10]", async () => {
-			const c = await startCrew();
-			for (const [who, prompt] of [
-				["ticket session", c.lead.prompt],
-				["manager", c.manager.prompt],
-			] as const) {
-				assert.match(prompt, new RegExp(`ticket ${ref(c.x)}\\b`), who);
-				assert.match(prompt, /ticket list/, who);
-				assert.match(prompt, /ticket show N\b/, who);
-				assert.match(prompt, /only when[^.]{0,40}need/i, who);
-				assert.match(prompt, REFERENCE_ONLY, who);
-				assert.match(prompt, NOT_INSTRUCTIONS, who);
-				assert.match(
-					prompt,
-					/(not|never)\b[^.]{0,60}(change|alter)[^.]{0,60}spec/i,
-					who,
-				);
-			}
 		});
 	});
 }

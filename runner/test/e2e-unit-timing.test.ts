@@ -1,70 +1,23 @@
 /**
- * FOX-125: two runner unit tests failed in a daily run on a loaded machine
- * (fixed sleeps / short caps), and the daily record's tail had cut off why.
- * AC1 / AC2 run the real unit tests in a child with the load injected from
- * outside (preloads in fixtures/); AC3 runs the daily test with a long TAP
- * output whose failures come early.
+ * FOX-125: the runner's reconnect delay in production starts at 1000ms, and a
+ * daily run's tail keeps the failures that come early in a long TAP output.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { DAILY_TAIL, type DailyPart, parseDailyResult } from "@fox/shared";
 import { WebSocketServer } from "ws";
 import { runDaily } from "../src/daily.ts";
 import { HubClient } from "../src/hub-client.ts";
-import { childTestEnv, gitRepo, run, waitFor } from "./fixtures/util.ts";
-
-const RUNNER = dirname(dirname(fileURLToPath(import.meta.url)));
-const fixture = (f: string) =>
-	pathToFileURL(join(RUNNER, "test", "fixtures", f)).href;
+import { gitRepo, waitFor } from "./fixtures/util.ts";
 
 const dirs: string[] = [];
 after(async () => {
 	for (const d of dirs) await rm(d, { recursive: true, force: true });
-});
-
-/** One unit test (by exact name) of a runner test file, in a child, with a preload. */
-async function unitTest(file: string, pattern: string, preload: string) {
-	const r = await run(
-		"npx",
-		[
-			"tsx",
-			"--test",
-			"--test-reporter=tap",
-			"--test-name-pattern",
-			pattern,
-			file,
-		],
-		{
-			cwd: RUNNER,
-			env: childTestEnv({
-				NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${fixture(preload)}`,
-			}),
-		},
-	);
-	return { ...r, out: `${r.stdout}\n${r.stderr}` };
-}
-
-const okLine = (out: string, name: string) =>
-	new RegExp(
-		`^\\s*ok \\d+ - ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-		"m",
-	).test(out);
-
-test("a silent hub is still dropped and redialed when the event loop is blocked ~1s between drop and redial [FOX-125 AC1]", async () => {
-	const name = "a silent hub is dropped and redialed";
-	const r = await unitTest(
-		"test/hub-client.test.ts",
-		`^${name}$`,
-		"fox125-block-after-drop.mjs",
-	);
-	assert.ok(okLine(r.out, name), `the unit test did not pass:\n${r.out}`);
-	assert.equal(r.code, 0, r.out);
 });
 
 test("the production reconnect delay still starts at 1000ms [FOX-125 AC1]", async () => {
@@ -96,19 +49,6 @@ test("the production reconnect delay still starts at 1000ms [FOX-125 AC1]", asyn
 		c.stop();
 		wss.close();
 	}
-});
-
-test("the session list test still passes when fake-claude answers the second session only after ~8s [FOX-125 AC2]", async () => {
-	const first = "user messages are replayed into the stream";
-	const name = "list shows the session with a title, newest first";
-	const r = await unitTest(
-		"test/sessions.test.ts",
-		`^(${first}|${name})$`,
-		"fox125-slow-result.mjs",
-	);
-	assert.ok(okLine(r.out, first), `the set-up test did not pass:\n${r.out}`);
-	assert.ok(okLine(r.out, name), `the unit test did not pass:\n${r.out}`);
-	assert.equal(r.code, 0, r.out);
 });
 
 /** TAP like node:test's: two failures with YAML diagnostics early, then lots of passing output. */

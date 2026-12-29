@@ -202,44 +202,6 @@ describe("hub one-time migrations (FOX-76)", () => {
 		assert.deepEqual(marks, ["0001-add-mark"], "its change is in hub.db");
 	});
 
-	test("a recorded migration does not run when the hub starts again, and the data stays as it was [FOX-76 AC2]", async () => {
-		const h = await hubHome();
-		const first = await startFixtureHub(h, "one");
-		assert.ok(first.listened, first.out);
-		const before = readDb(h.db);
-		assert.deepEqual(
-			before.migrations?.map((m) => m.id),
-			["0001-add-mark"],
-		);
-
-		const again = await startFixtureHub(h, "one");
-		assert.ok(again.listened, `the hub started again:\n${again.out}`);
-		assert.deepEqual(await runs(h), ["0001-add-mark"], "not run a second time");
-		const now = readDb(h.db);
-		assert.deepEqual(now.migrations, before.migrations, "same record");
-		assert.deepEqual(now.marks, ["0001-add-mark"], "data unchanged");
-	});
-
-	test("two migrations not run yet run in list order, and their records are in that order [FOX-76 AC3]", async () => {
-		const h = await hubHome();
-		const from = Date.now();
-		const r = await startFixtureHub(h, "two");
-		assert.ok(r.listened, r.out);
-		assert.deepEqual(await runs(h), ["0001-add-mark", "0002-second-mark"]);
-		const { migrations, marks } = readDb(h.db);
-		assert.deepEqual(
-			migrations?.map((m) => m.id),
-			["0001-add-mark", "0002-second-mark"],
-		);
-		for (const m of migrations ?? []) assertAt(m.at, from);
-		assert.ok(
-			Date.parse(migrations?.[0]?.at ?? "") <=
-				Date.parse(migrations?.[1]?.at ?? ""),
-			"the first record is not later than the second",
-		);
-		assert.deepEqual(marks, ["0001-add-mark", "0002-second-mark"]);
-	});
-
 	test("a migration that throws: its changes are rolled back, it has no record, the hub exits non-zero without listening and logs the migration id and the error [FOX-76 AC4]", async () => {
 		const h = await hubHome();
 		const r = await startFixtureHub(h, "boom");

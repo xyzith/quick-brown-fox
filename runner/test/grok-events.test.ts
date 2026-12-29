@@ -27,6 +27,14 @@ test("a used-up quota is told from other errors, with the time it names", () => 
 	assert.equal(quotaRetryAt("connection refused", NOW), undefined);
 });
 
+test("the CLI's own words for a used-up free plan or credits, which name no reset, mean an hour", () => {
+	for (const text of [
+		"You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, or try again later: https://grok.com/supergrok?referrer=grok-build",
+		'Internal error: {\n  "message": "API error (status 402 Payment Required): personal-team-blocked:spending-limit: You have run out of credits",\n  "http_status": 402\n}',
+	])
+		assert.equal(quotaRetryAt(text, NOW), NOW + QUOTA_RETRY_MS, text);
+});
+
 test("the reason of a hidden 429 is this session's last since the run began", () => {
 	const line = (sid: string, ts: number, reason: string) =>
 		JSON.stringify({

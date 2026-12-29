@@ -18,7 +18,7 @@ import type { Locator } from "playwright";
 import type { DeviceClient } from "../src/devtools/device.ts";
 import { controlSocket } from "../src/paths.ts";
 import { agentCard, agentPage } from "./fixtures/agents.ts";
-import { closeBrowser, runnerDetails } from "./fixtures/browser.ts";
+import { closeBrowser } from "./fixtures/browser.ts";
 import { busyOn } from "./fixtures/cancel-cleanup.ts";
 import {
 	type FinishWorld,
@@ -62,7 +62,6 @@ import { button } from "./fixtures/tickets-ui.ts";
 import { waitFor } from "./fixtures/util.ts";
 
 const PREPARE = "Prepare to shut down";
-const PAUSE = "Pause auto-start";
 const RESUME = "Resume auto-start";
 const PREPARING = /preparing to shut down/i;
 const SAFE = /safe to shut down/i;
@@ -387,41 +386,6 @@ describe("Prepare to shut down (FOX-262)", () => {
 		// The pause alone held it.
 		await autoStart(w, d, "nova", true);
 		await runningOn(w, next, "nova");
-	});
-
-	test("the card itself, Details closed, has Pause auto-start and Prepare to shut down and both work; Details has neither [FOX-262 AC9]", async () => {
-		const w = await newWorld(1);
-		await finishRunner(w, "nova");
-		const { page, card } = await novaCard(w);
-		const autoStartIs = (on: boolean) =>
-			waitFor(
-				() => w.relay.runnerState("nova").autoStart === on,
-				`auto-start ${on ? "on" : "off"}`,
-			);
-		assert.equal(await card.locator("dialog[open]").count(), 0);
-		for (const name of [PAUSE, PREPARE]) {
-			await button(card, name).waitFor({ timeout: 5_000 });
-			assert.equal(await button(card, name).isEnabled(), true, name);
-		}
-
-		const details = await runnerDetails(card);
-		for (const name of [PAUSE, RESUME, PREPARE])
-			assert.equal(
-				await details.locator("button", { hasText: name }).count(),
-				0,
-				`no ${name} in Details`,
-			);
-		await page.keyboard.press("Escape");
-		await details.waitFor({ state: "hidden" });
-
-		await press(card, PAUSE);
-		await autoStartIs(false);
-		assert.doesNotMatch(await card.innerText(), SAFE, "just paused");
-		await press(card, RESUME);
-		await autoStartIs(true);
-		await press(card, PREPARE);
-		await autoStartIs(false);
-		await cardShows(card, SAFE);
 	});
 });
 

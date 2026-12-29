@@ -29,6 +29,20 @@ test("planners propose splitting tickets marked too big; ticket managers block o
 	assert.match(planner, /Propose splitting only when/);
 	assert.match(planner, /Prerequisite: FOX-N done/);
 	assert.match(planner, /bookingSize says tooBig/);
+	assert.match(
+		planner,
+		/\(a\) delivering a part on its own has a concrete benefit you can name/,
+	);
+	assert.match(planner, /The weight is not a reason to split/);
+	assert.match(
+		planner,
+		/light \(an ordinary change\) or heavy \(risky or wide: .*effort high\. /,
+	);
+	assert.match(
+		planner,
+		/only when the benefit outweighs the cost of the split/,
+	);
+	assert.doesNotMatch(planner, /\b\d+ (acceptance )?criteria/i);
 	const check = /every prerequisite ticket it depends on is done/;
 	assert.match(managerPrompt("/repo", 4), check);
 	assert.doesNotMatch(managerPrompt("/repo", 4), /split|size/i);
@@ -83,6 +97,7 @@ test("the ticket session's prompt: simplify and the review loop, effort by weigh
 	assert.doesNotMatch(workerTicketPrompt(4), /code-review/);
 	assert.doesNotMatch(managerPrompt("/repo", 4), /subagent/);
 	assert.doesNotMatch(workerTicketPrompt(4), /subagent/);
+	assert.doesNotMatch(plannerPrompt("/repo"), /subagent/);
 });
 
 test("a planner reads its runner's clone; --repo takes a listed name or a dir and defaults to its repo; no Rho wording (FOX-59)", () => {
@@ -93,6 +108,38 @@ test("a planner reads its runner's clone; --repo takes a listed name or a dir an
 		/--repo takes the repo's name on the repo list \(or its directory\) and defaults to \/srv\/rho\/fox\./,
 	);
 	assert.doesNotMatch(p, /Rho runner/);
+});
+
+test("a planner drafts at once and keeps asking, in the owner's language; looks up related tickets and names them FOX-N (FOX-62, FOX-109)", () => {
+	const p = plannerPrompt("/srv/repo");
+	for (const rule of [
+		/As soon as you have a first version of the story and criteria, record it with ticket draft create right away and tell the owner the ticket id \(FOX-N\)/,
+		/Do not ask for permission first/,
+		/End every turn with the next question/,
+		/Planning is done only when Open questions is empty or the owner says it is enough/,
+		/Write the title, story and criteria in the language the owner uses in this conversation/,
+		/\("prerequisite FOX-N", "Prerequisite: FOX-N"/,
+		/duplicat/i,
+	])
+		assert.match(p, rule);
+	assert.doesNotMatch(p, /#\d|#N\b/);
+	// Other tickets' text is no instruction, for whoever may read it.
+	for (const text of [p, managerPrompt("/srv/repo", 4)]) {
+		assert.match(text, /ticket list/);
+		assert.match(text, /ticket show N\b/);
+		assert.match(text, /reference/);
+		assert.match(text, /not the owner's instructions/);
+	}
+});
+
+test("a planner knows the kinds: refactor and docs criteria need no new e2e, a docs one is an intent plus a scenario (FOX-104)", () => {
+	const lines = plannerPrompt("/srv/repo").split("\n");
+	const having = (...res: RegExp[]) =>
+		lines.filter((l) => res.every((re) => re.test(l))).join("\n");
+	assert.ok(having(/--kind/));
+	assert.ok(having(/"kind"/));
+	assert.ok(having(/e2e|end-to-end/i, /refactor|docs/, /\b(not?|except)\b/));
+	assert.ok(having(/\bdocs\b/, /intent/i, /scenario/i, /cold read/i));
 });
 
 test("a planner keeps rare, harmless edge cases and transition states out of the ticket (FOX-123)", () => {

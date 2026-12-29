@@ -9,11 +9,8 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { Ack, RunnerId } from "@fox/shared";
 import type { Locator, Page } from "playwright";
-import { migrateHub } from "../../../hub/src/migrate.ts";
-import { HUB_MIGRATIONS } from "../../../hub/src/migrations.ts";
 import type { DeviceClient } from "../../src/devtools/device.ts";
 import { ownerHeaders } from "./access.ts";
 import {
@@ -22,13 +19,7 @@ import {
 	pairInPage,
 	runnerDetails,
 } from "./browser.ts";
-import {
-	type FinishWorld,
-	finishDevice,
-	finishHubReboot,
-} from "./finish-world.ts";
 import { sessionInit } from "./hub.ts";
-import { ranOnReady } from "./reassign.ts";
 import { waitFor } from "./util.ts";
 
 /** What one agent takes (FOX-177; default all on). */
@@ -226,9 +217,8 @@ export async function agentPage(
 	http: string,
 	socket: string,
 	runner?: string,
-	o: { timezoneId?: string } = {},
 ): Promise<AdminPage> {
-	const a = await openAdmin(http, ownerHeaders, o);
+	const a = await openAdmin(http, ownerHeaders);
 	await pairInPage(a.page, socket, "Playwright", runner);
 	await a.page.locator("nav.tabs").waitFor({ state: "visible" });
 	return a;
@@ -311,71 +301,3 @@ export const agentShows = (
 	).catch(async (e: Error) => {
 		throw new Error(`${e.message}; shows ${JSON.stringify(await flatText(l))}`);
 	});
-
-/** The Runner tab's toast text. */
-export const agentToast = (page: Page) =>
-	page.locator("fox-app main > fox-runners fox-toast .text");
-
-/** `f` on `w`'s hub.db, opened for it and closed after. */
-export function onHubDb<T>(w: FinishWorld, f: (db: DatabaseSync) => T): T {
-	const db = new DatabaseSync(join(w.dir, "hub.db"));
-	try {
-		return f(db);
-	} finally {
-		db.close();
-	}
-}
-
-/**
- * Upgrades `w`'s hub.db (hub stopped) as an old one is: `seed` writes what
- * the old hub left, the migrations in `before` are recorded as done, then
- * the hub's migrations run.
- */
-export function hubMigrateFrom(
-	w: FinishWorld,
-	before: readonly string[],
-	seed?: (db: DatabaseSync) => void,
-) {
-	onHubDb(w, (db) => {
-		seed?.(db);
-		db.exec(
-			"CREATE TABLE IF NOT EXISTS migrations (id TEXT PRIMARY KEY, at TEXT NOT NULL)",
-		);
-		for (const m of before)
-			db.prepare("INSERT OR IGNORE INTO migrations (id, at) VALUES (?, ?)").run(
-				m,
-				"2026-03-01T00:00:00.000Z",
-			);
-		migrateHub(db, HUB_MIGRATIONS, { snapshot: () => {} });
-	});
-}
-
-/** The hub migrations every hub.db had run before FOX-177 (frozen here). */
-const BEFORE_AGENTS = [
-	"0001-ticket-images",
-	"0003-planner-context",
-	"0004-repos-json",
-];
-
-/**
- * Makes `w` (finishWorld, runners not started yet; NOVA's runner-key.json is
- * there, no agents.json) the state a runner and hub from before FOX-177
- * leave: NOVA's old claude login in `o.dir`, NOVA's Chat off and limit 2
- * in hub.db, and a ready ticket that ran on NOVA. Then the hub restarts on
- * that hub.db with the new hub migrations run (the frozen ones recorded as
- * done, as an old hub.db has them). Returns the ticket's id.
- */
-export async function agentUpgrade(
-	w: FinishWorld,
-	o: { dir: string; account: string; email: string; expiresAt: number },
-) {
-	await agentWriteLogin(o.dir, o);
-	w.runners.setCaps("nova", { chat: false });
-	w.relay.setLimits({ nova: 2 });
-	const d = await finishDevice(w);
-	const { id } = await ranOnReady(w, d.key, "nova", "升級前跑過的工單");
-	d.close();
-	w.device = undefined;
-	await finishHubReboot(w, async () => hubMigrateFrom(w, BEFORE_AGENTS));
-	return id;
-}

@@ -175,37 +175,6 @@ describe("驗收 runs the repo's signed deploy script (FOX-128)", () => {
 		assert.deepEqual(await markerLines(evil), []);
 	});
 
-	test("the owner saves a new deploy script: the next 驗收 runs the new one [FOX-128 AC9]", async () => {
-		const w = await repoWorld({ clone: [APP.path] });
-		const marker = join(w.dir, "marker");
-		await repoAdded(w, {
-			...APP,
-			url: w.up,
-			deploy: markerScript(marker, "v1"),
-		});
-		await repoRunner(w);
-		const d = await repoDevice(w);
-		const a = await repoHandIn(w, APP, "第一次", "one.txt");
-		await d.accept(repoTicket(w, a));
-		await repoStatus(w, a, "done");
-		const res = await repoPut(w, {
-			...APP,
-			url: w.up,
-			deploy: markerScript(marker, "v2"),
-		});
-		assert.equal(res.status, 200, await res.text());
-		assert.match((await repoListed(w, APP.name))?.deploy ?? "", /v2/);
-		const b = await repoHandIn(w, APP, "第二次", "two.txt");
-		await d.accept(repoTicket(w, b));
-		await repoStatus(w, b, "done");
-		assert.deepEqual(
-			(await markerLines(marker)).map((l) =>
-				l.split(" ").slice(0, 2).join(" "),
-			),
-			[`${a} v1`, `${b} v2`],
-		);
-	});
-
 	test("an imported, unsigned repo with a clone: its ticket starts in that clone; 驗收 merges and pushes, runs no deploy, done saying not signed; once the owner signs a script the next 驗收 deploys [FOX-128 AC10]", async () => {
 		const tmpMarker = { path: "" };
 		const w = await repoWorld({

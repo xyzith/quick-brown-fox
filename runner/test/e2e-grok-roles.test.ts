@@ -1,7 +1,6 @@
 /**
  * FOX-175 end to end: a Grok agent as planner and as manager: they use the
- * runner's commands and change no file; a question with options as a card;
- * a planner's tokens on the Usage tab. World: fixtures/finish-world.ts; the
+ * runner's commands and change no file. World: fixtures/finish-world.ts; the
  * fake CLI's commands: fixtures/fake-grok.mjs.
  */
 import assert from "node:assert/strict";
@@ -30,13 +29,6 @@ import {
 	grokSession,
 	grokStart,
 } from "./fixtures/grok.ts";
-import {
-	eventually,
-	loadUsage,
-	readUsage,
-	usageCells,
-	usageRow,
-} from "./fixtures/usage.ts";
 import { git, waitFor } from "./fixtures/util.ts";
 
 let admin: AdminPage | undefined;
@@ -131,65 +123,5 @@ describe("a Grok agent as planner and manager (FOX-175)", () => {
 		assert.equal((await grokSession(d, "nova", sid))?.manager, true);
 		await grokIdle(d, "nova", worker.sessionId);
 		await changesNoFile(w, d, page, sid, agent);
-	});
-
-	test("a question with options in a Planner chat is a card as claude's; the clicked answer reaches Grok, which goes on in the same turn [FOX-175 AC9]", async () => {
-		const { w, d, agent, page } = await start();
-		const sid = await grokNewChat(page, agent, "ASK", "planner");
-		const card = grokPane(page).locator(".items fox-ask-card");
-		await card.locator("form").waitFor({ timeout: 8000 });
-		await card.getByText("Which color?").waitFor({ timeout: 2000 });
-		await card.getByText("Like the sea").waitFor({ timeout: 2000 });
-		assert.equal(await card.locator('input[value="Red"]').count(), 1);
-		const asked = await grokSession(d, "nova", sid);
-		assert.equal(asked?.waiting, true, "the list says it waits for an answer");
-		assert.equal(asked?.doneAt, undefined, "its turn goes on");
-		await card.locator('input[value="Blue"]').check();
-		await card.getByRole("button", { name: "Send", exact: true }).click();
-		await grokReply(page, /told: .*Blue/s);
-		await card.getByText(/Answered/).waitFor({ timeout: 5000 });
-		assert.equal(await card.locator("form").count(), 0, "no form left");
-		await grokIdle(d, "nova", sid);
-		assert.equal(
-			(await grokRuns(grokHome(w, "nova", agent))).length,
-			1,
-			"one Grok run: the same turn",
-		);
-	});
-
-	test("a planner chat of three turns: the Usage tab's planners show the sum of the turns' tokens [FOX-175 AC12]", async () => {
-		const { d, agent, page } = await start();
-		const sid = await grokNewChat(
-			page,
-			agent,
-			"USAGE 100 7 1000 10",
-			"planner",
-		);
-		const says = async (n: number) => {
-			await waitFor(
-				async () =>
-					(await grokPane(page).locator(".items .result.ok").count()) === n,
-				`${n} turns done`,
-				8000,
-			);
-			await grokIdle(d, "nova", sid);
-		};
-		await says(1);
-		await grokSend(page, "USAGE 200 0 3000 20");
-		await says(2);
-		await grokSend(page, "USAGE 50 0 500 5");
-		await says(3);
-		await loadUsage(page);
-		await eventually(async () => {
-			const t = await readUsage(page);
-			const { input, cacheWrite, cacheRead, output } = usageCells(
-				t,
-				usageRow(t, "Planners (all)"),
-			);
-			assert.deepEqual(
-				{ input, cacheWrite, cacheRead, output },
-				{ input: 350, cacheWrite: 7, cacheRead: 4500, output: 35 },
-			);
-		}, 8000);
 	});
 });

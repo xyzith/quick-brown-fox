@@ -38,7 +38,6 @@ import { DeviceClient } from "../../src/devtools/device.ts";
 import { Runner } from "../../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../../src/store.ts";
 import { jwt, ownerHeaders } from "./access.ts";
-import { buildWeb, webDirs } from "./browser.ts";
 import type { FinishWorld } from "./finish-world.ts";
 import { startHub } from "./hub.ts";
 import {
@@ -71,7 +70,6 @@ export type YieldWorld = FinishWorld & {
 
 let tmp: string;
 let deviceKey: SigningKey;
-let web: Awaited<ReturnType<typeof webDirs>> | undefined;
 let world: YieldWorld | undefined;
 let n = 0;
 let devices: DeviceClient[] = [];
@@ -84,14 +82,10 @@ const runnerHeaders = async () => ({
 	),
 });
 
-/** `before`: temp dir and device key; the web build when `web`. */
-export async function yieldSetup(o: { web?: boolean } = {}) {
+/** `before`: temp dir and device key. */
+export async function yieldSetup() {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-test-yield-"));
 	deviceKey = await generateSigningKey();
-	if (o.web) {
-		web = await webDirs();
-		await buildWeb(web);
-	}
 }
 
 /** `afterEach`: closes the last world. */
@@ -139,7 +133,6 @@ echo "# fail 0"
 async function yieldHub(w: YieldWorld, port = 0) {
 	const hub = await startHub(
 		{
-			...(web && { web }),
 			tickets: w.tickets,
 			runners: w.runners,
 			repos: YIELD_REPOS,

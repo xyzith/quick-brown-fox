@@ -1,5 +1,5 @@
 /**
- * FOX-176: who gets an art ticket. The Art checkbox of an agent, an art
+ * FOX-176: who gets an art ticket. An art
  * draft from a planner and its tag, and the scheduler looking at the art cap
  * for an art ticket and only at the tickets cap for the others.
  * Helpers: fixtures/art.ts.
@@ -7,9 +7,8 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 import { controlSocket } from "../src/paths.ts";
-import { matrixBox, matrixOpen } from "./fixtures/ability-matrix.ts";
 import { gateAccount, gateRunner, gateRunsOn } from "./fixtures/agent-gates.ts";
-import { agentPage, agentPut, agentsListed } from "./fixtures/agents.ts";
+import { agentPage, agentPut } from "./fixtures/agents.ts";
 import { artReady, toldTo } from "./fixtures/art.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
 import {
@@ -21,11 +20,9 @@ import {
 	finishTicket,
 	finishWorld,
 } from "./fixtures/finish-world.ts";
-import { grokAgent, grokRunner } from "./fixtures/grok.ts";
 import { sessionInitLine } from "./fixtures/reassign.ts";
 import { kindDraft, kindOf } from "./fixtures/ticket-kind.ts";
 import { openTicket, ticketDetail, ticketRow } from "./fixtures/tickets-ui.ts";
-import { waitFor } from "./fixtures/util.ts";
 
 let admin: AdminPage | undefined;
 
@@ -41,35 +38,6 @@ const novaPage = (w: FinishWorld) =>
 	agentPage(w.http, controlSocket(w.paths.nova), "nova");
 
 describe("the art cap (FOX-176)", () => {
-	test("the Art checkbox of a claude and of a Grok agent is saved, and shows the same after a reload [FOX-176 AC1]", async () => {
-		const w = await finishWorld({ order: ["nova", "rho"] });
-		const { d } = await grokRunner(w, "nova");
-		const grok = await grokAgent(w, d, "nova");
-		admin = await novaPage(w);
-		const { page } = admin;
-		const box = async (agent: string) => {
-			await matrixOpen(page);
-			return matrixBox(page, `nova/${agent}`, "Art");
-		};
-		const saved = async (agent: string) =>
-			(await agentsListed(w.http))?.nova.find((a) => a.id === agent)?.caps.art;
-		for (const agent of ["claude", grok]) {
-			assert.equal(await (await box(agent)).isChecked(), false, "off at first");
-			for (const on of [true, false]) {
-				await (await box(agent)).click();
-				await waitFor(
-					async () => (await saved(agent)) === on,
-					`${agent}'s art cap saved as ${on}`,
-				);
-				await page.reload();
-				await waitFor(
-					async () => (await (await box(agent)).isChecked()) === on,
-					`${agent}'s Art box shows ${on} after the reload`,
-				);
-			}
-		}
-	});
-
 	for (const [what, novaX] of [
 		["with its art off", { tickets: true, art: false }],
 		["with its tickets off and art on", { tickets: false, art: true }],

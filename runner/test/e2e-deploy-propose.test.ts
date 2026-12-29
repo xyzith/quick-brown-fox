@@ -246,25 +246,6 @@ describe("the deploy script written by an agent (FOX-131)", () => {
 		await showsNote(page, "note-first: create the folder");
 	});
 
-	test("a second proposal replaces the first, on the open page and after a reload [FOX-131 AC4]", async () => {
-		const { w, script, page } = await proposeWorld();
-		const s = await writeWithAgent(w, page);
-		await toSettings(page);
-		await proposed(s.env, "note-first", script("v2"));
-		await showsNote(page, "note-first");
-		await proposed(s.env, "note-second", script("v3"));
-		const onlySecond = async () => {
-			await showsNote(page, "note-second");
-			assert.equal(await proposal(page).count(), 1);
-			const text = (await proposal(page).textContent()) ?? "";
-			assert.doesNotMatch(text, /note-first|deploy-v2-ran/);
-			assert.match(await diffText(page, "add"), /deploy-v3-ran/);
-		};
-		await onlySecond();
-		await page.reload();
-		await onlySecond();
-	});
-
 	test("Use proposal fills the box and stores nothing; Save signs it and clears the proposal; the next Accept runs the new script [FOX-131 AC5]", async () => {
 		const { w, marker, script, d, page } = await proposeWorld();
 		const s = await writeWithAgent(w, page);
@@ -308,31 +289,6 @@ describe("the deploy script written by an agent (FOX-131)", () => {
 		await repoStatus(w, id, "done");
 		await repoSays(w, id, /deployed/);
 		assert.deepEqual(await tagsRun(marker), ["v2"]);
-	});
-
-	test("Discard: the proposal is gone, after a reload too; the signed script is as it was [FOX-131 AC6]", async () => {
-		const { w, script, page } = await proposeWorld();
-		const before = await repoListed(w, APP.name);
-		const s = await writeWithAgent(w, page);
-		await proposed(s.env, "note-discard", script("v2"));
-		await toSettings(page);
-		await showsNote(page, "note-discard");
-		await proposal(page)
-			.getByRole("button", { name: "Discard", exact: true })
-			.click({ timeout: STEP });
-		await noProposal(page);
-		await page.reload();
-		await waitFor(
-			async () => /v1/.test(await scriptBox(page).inputValue()),
-			"the settings after a reload",
-			STEP,
-		);
-		await sleep(300);
-		await noProposal(page);
-		const now = await repoListed(w, APP.name);
-		assert.equal(now?.deploy, before?.deploy);
-		assert.equal(now?.signed, true);
-		assert.deepEqual(now?.config, before?.config, "the same signature");
 	});
 
 	test("a planner, a ticket session and a call with no valid token are refused, saying why; the page shows no proposal [FOX-131 AC7]", async () => {

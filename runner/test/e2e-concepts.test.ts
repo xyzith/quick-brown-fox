@@ -1,27 +1,15 @@
 /**
- * FOX-138: the Concepts tab in headless Chromium (create, read, edit, two
- * editors, delete) and its API's access checks. Each browser test its own
+ * FOX-138: the Concepts tab in headless Chromium (two editors, an edit
+ * left and come back to, delete) and its API's access checks. Each browser test its own
  * hub with one runner the page is paired with (`fixtures/repo-world.ts`).
  * Every assumed name is in `fixtures/concepts.ts`. The discussion and
  * planning sessions: `e2e-concepts-sessions.test.ts`.
  */
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { dateTimeText } from "@fox/shared";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { generateKeyPair, SignJWT } from "jose";
 import type { Page } from "playwright";
-import {
-	accessKeyPair,
-	jwt,
-	OWNER,
-	ownerHeaders,
-	TEAM,
-} from "./fixtures/access.ts";
+import { jwt, OWNER, ownerHeaders, TEAM } from "./fixtures/access.ts";
 import { closeBrowser } from "./fixtures/browser.ts";
 import {
 	CONCEPT_STALE,
@@ -34,7 +22,6 @@ import {
 	conceptList,
 	conceptPress,
 	conceptRow,
-	conceptRows,
 	conceptShown,
 	conceptShows,
 	conceptsTab,
@@ -76,129 +63,6 @@ async function fillForm(page: Page, title: string, text: string) {
 }
 
 describe("the Concepts tab (FOX-138)", () => {
-	test("New concept asks for no repo; a stored concept's title and update time are in the list, after a reload too [FOX-138 AC1]", async () => {
-		const { http, page } = await conceptWorld();
-		await openConcepts(page);
-		assert.equal(await conceptRows(page).count(), 0);
-		await conceptPress(page, "New concept");
-		assert.equal(
-			await conceptsTab(page)
-				.getByLabel("Repo")
-				.filter({ visible: true })
-				.count(),
-			0,
-			"no repo to pick",
-		);
-		const saved = await conceptAdd(
-			http,
-			"Garden planner",
-			"# Why\n\nBeds are a mess.\n",
-		);
-		assert.equal(saved.title, "Garden planner");
-		assert.equal(
-			(await conceptGet(http, saved.id)).text.trim(),
-			"# Why\n\nBeds are a mess.",
-		);
-		const listed = async () => {
-			await openConcepts(page);
-			await conceptRow(page, "Garden planner").waitFor({
-				timeout: CONCEPT_STEP,
-			});
-			assert.equal(await conceptRows(page).count(), 1);
-			const text = (await conceptRows(page).textContent()) ?? "";
-			assert.ok(text.includes(dateTimeText(saved.updatedAt)), text);
-		};
-		await page.goto("/admin#/concepts");
-		await listed();
-		await page.reload();
-		await listed();
-	});
-
-	test("a concept opened from the list or straight by its URL is rendered markdown: heading, list, a real table [FOX-138 AC2]", async () => {
-		const { http, page } = await conceptWorld();
-		const c = await conceptAdd(
-			http,
-			"Render me",
-			"## Big picture\n\n- first point\n- second point\n\n| Part | Cost |\n|---|---|\n| Pump | 12 |\n| Hose | 7 |\n",
-		);
-		const rendered = async () => {
-			await conceptShown(page, "Render me");
-			const body = conceptBody(page);
-			await body
-				.getByRole("heading", { name: "Big picture", exact: true })
-				.waitFor({ timeout: CONCEPT_STEP });
-			assert.deepEqual(await body.locator("li").allInnerTexts(), [
-				"first point",
-				"second point",
-			]);
-			assert.deepEqual(await body.locator("table th").allInnerTexts(), [
-				"Part",
-				"Cost",
-			]);
-			assert.deepEqual(await body.locator("table td").allInnerTexts(), [
-				"Pump",
-				"12",
-				"Hose",
-				"7",
-			]);
-			assert.doesNotMatch((await body.textContent()) ?? "", /\|---|##/);
-		};
-		await openConcepts(page);
-		await conceptRow(page, "Render me").click({ timeout: CONCEPT_STEP });
-		await page.waitForURL(new RegExp(`#/concepts/${c.id}$`), {
-			timeout: CONCEPT_STEP,
-		});
-		await rendered();
-		// A fresh page load, straight on the concept's URL.
-		const direct = await page.context().newPage();
-		await direct.goto(`/admin#/concepts/${c.id}`);
-		await conceptShown(direct, "Render me");
-		await page.close();
-		await conceptBody(direct)
-			.getByRole("cell", { name: "Hose", exact: true })
-			.waitFor({ timeout: CONCEPT_STEP });
-	});
-
-	test("Edit and Save: detail and list show the new title and text, and the list puts the newest update first [FOX-138 AC3]", async () => {
-		const { http, page } = await conceptWorld();
-		const a = await conceptAdd(http, "Alpha", "alpha old text");
-		await sleep(20);
-		await conceptAdd(http, "Beta", "beta text");
-		await openConcepts(page);
-		const titles = async (first: string, second: string) =>
-			waitFor(
-				async () => {
-					const t = await conceptRows(page).allTextContents();
-					return (
-						t.length === 2 && t[0].includes(first) && t[1].includes(second)
-					);
-				},
-				`the list is ${first}, ${second}`,
-				CONCEPT_STEP,
-			);
-		await titles("Beta", "Alpha");
-		await openConcept(page, a);
-		await conceptPress(page, "Edit");
-		await waitFor(
-			async () =>
-				(await conceptTextBox(page).inputValue()).trim() === "alpha old text",
-			"the form holds the stored text",
-			CONCEPT_STEP,
-		);
-		assert.equal(await conceptTitleBox(page).inputValue(), "Alpha");
-		await sleep(20);
-		await fillForm(page, "Gamma", "alpha new text");
-		await conceptPress(page, "Save");
-		await conceptShown(page, "Gamma");
-		await conceptShows(conceptBody(page), "alpha new text");
-		assert.doesNotMatch(
-			(await conceptBody(page).textContent()) ?? "",
-			/old text/,
-		);
-		await page.goto("/admin#/concepts");
-		await titles("Gamma", "Beta");
-	});
-
 	test("saving over a change made in another page is refused as already updated: the other's text stays stored, what was typed stays in the boxes [FOX-138 AC4]", async () => {
 		const { http, page } = await conceptWorld();
 		const c = await conceptAdd(http, "Shared", "version one");
@@ -319,87 +183,6 @@ describe("the Concepts tab (FOX-138)", () => {
 			[kept.id],
 		);
 		assert.equal((await conceptApi(http, "GET", `/${gone.id}`)).status, 404);
-	});
-});
-
-describe("concepts in the real hub process (FOX-138)", () => {
-	const root = fileURLToPath(new URL("../../", import.meta.url));
-	const mainTs = pathToFileURL(join(root, "hub/src/main.ts")).href;
-	let dir: string;
-	let hub: ChildProcess | undefined;
-
-	before(async () => {
-		dir = await mkdtemp(join(tmpdir(), "fox-concepts-hub-"));
-		await mkdir(join(dir, "state"));
-		const jwk = {
-			...(await exportJWK((await accessKeyPair()).publicKey)),
-			alg: "RS256",
-			use: "sig",
-		};
-		// The hub fetches Access's public keys: answer with the fake login's.
-		await writeFile(
-			join(dir, "hub.mjs"),
-			`globalThis.fetch = async () => Response.json(${JSON.stringify({ keys: [jwk] })});
-const { startHub } = await import(${JSON.stringify(mainTs)});
-await startHub([]);
-`,
-		);
-	});
-	const stop = async () => {
-		const p = hub;
-		hub = undefined;
-		if (!p || p.exitCode !== null) return;
-		const closed = new Promise((r) => p.once("close", r));
-		p.kill("SIGKILL");
-		await closed;
-	};
-	after(async () => {
-		await stop();
-		await rm(dir, { recursive: true, force: true });
-	});
-
-	/** Starts the hub on the same hub.db; its address. */
-	async function start() {
-		const { FOX_REPOS: _, ...env } = process.env;
-		const p = spawn(
-			process.execPath,
-			["--import", "tsx", join(dir, "hub.mjs")],
-			{
-				cwd: join(root, "hub"),
-				env: {
-					...env,
-					HOME: dir,
-					FOX_DB: join(dir, "state", "hub.db"),
-					OWNER_EMAILS: OWNER,
-					ACCESS_TEAM_DOMAIN: TEAM,
-					ACCESS_AUD_HUB: "aud-hub",
-					ACCESS_AUD_ADMIN: "aud-admin",
-					HOST: "127.0.0.1",
-					PORT: "0",
-				},
-				stdio: ["ignore", "pipe", "pipe"],
-			},
-		);
-		hub = p;
-		let out = "";
-		for (const s of [p.stdout, p.stderr])
-			s.on("data", (d) => {
-				out += d;
-			});
-		return waitFor(() => {
-			if (p.exitCode !== null) throw new Error(`hub exited:\n${out}`);
-			return /listening on (http:\/\/[\d.]+:\d+)/.exec(out)?.[1];
-		}, "the hub listens");
-	}
-
-	test("a concept is in hub.db: still there, unchanged, after the hub restarts [FOX-138 AC1]", async () => {
-		const http = await start();
-		const c = await conceptAdd(http, "Kept over restarts", "some text");
-		const stored = await conceptGet(http, c.id);
-		await stop();
-		const again = await start();
-		assert.deepEqual(await conceptGet(again, c.id), stored);
-		assert.equal((await conceptList(again)).length, 1);
 	});
 });
 

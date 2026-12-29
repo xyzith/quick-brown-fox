@@ -10,7 +10,7 @@ import type { Locator, Page } from "playwright";
 import { agentApi, agentsListed, agentTab } from "./agents.ts";
 import { waitFor } from "./util.ts";
 
-export const ABILITIES = [
+const ABILITIES = [
 	"Tickets",
 	"Chat",
 	"Art",
@@ -18,10 +18,10 @@ export const ABILITIES = [
 	"Unit tests",
 	"E2E tests",
 ] as const;
-export type Ability = (typeof ABILITIES)[number];
+type Ability = (typeof ABILITIES)[number];
 
 /** What a cell shows: ticked, not ticked, or no checkbox at all. */
-export type Tick = boolean | null;
+type Tick = boolean | null;
 
 interface Cell {
 	tick: Tick;
@@ -41,7 +41,7 @@ export interface MatrixRow {
 export type Ticks = Record<string, Record<Ability, Tick>>;
 
 /** The Runner tab's one table. */
-export const matrixTable = (page: Page) =>
+const matrixTable = (page: Page) =>
 	page.locator("fox-app main > fox-runners table:visible");
 
 /** Opens the Runner tab with the matrix in view. */
@@ -89,10 +89,7 @@ const gridOf = (page: Page): Promise<Cell[][]> =>
  * The matrix's agent rows, top to bottom. `agents` are the ones to expect,
  * as "runner/agent"; a runner is told by its name (NOVA, Rho).
  */
-export async function matrixRows(
-	page: Page,
-	agents: string[],
-): Promise<MatrixRow[]> {
+async function matrixRows(page: Page, agents: string[]): Promise<MatrixRow[]> {
 	const grid = await gridOf(page);
 	const column = Object.fromEntries(
 		ABILITIES.map((a) => {
@@ -147,10 +144,6 @@ async function rowOf(page: Page, agent: string) {
 export const matrixBox = async (page: Page, agent: string, a: Ability) =>
 	cellAt(page, (await rowOf(page, agent)).cells[a]).getByRole("checkbox");
 
-/** The header cell of `agent`'s row. */
-export const matrixAgent = async (page: Page, agent: string) =>
-	cellAt(page, (await rowOf(page, agent)).header);
-
 /** The header cell of an ability's column. */
 export async function matrixColumn(page: Page, a: Ability) {
 	const cell = (await gridOf(page)).flat().find((c) => c.text === a);
@@ -186,7 +179,7 @@ export async function hubTicks(http: string): Promise<Ticks> {
 }
 
 /** What the matrix shows now. */
-export async function shownTicks(page: Page, agents: string[]): Promise<Ticks> {
+async function shownTicks(page: Page, agents: string[]): Promise<Ticks> {
 	return Object.fromEntries(
 		(await matrixRows(page, agents)).map((r) => [
 			r.key,

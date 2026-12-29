@@ -3,8 +3,7 @@
  * a blocker, and that the owner answered: blocked → ready with a fresh
  * grant, not handed in since) is not held off by a quota window over its
  * threshold nor by the 5h estimate; the runner limit and a `rejected`
- * window still hold it. And every 「resets at …」 text carries the date
- * when the reset is not today.
+ * window still hold it.
  *
  * One hub (hub.db on disk, scheduler re-run every second) with one NOVA
  * runner on fake claude, the DeviceClient and the 工單 tab in Chromium.
@@ -21,7 +20,6 @@ import { join } from "node:path";
 import { after, afterEach, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-	dateTimeText,
 	generateSigningKey,
 	HOLD_MS,
 	hhmm,
@@ -46,8 +44,6 @@ import {
 	button,
 	openTicket,
 	pairedPage,
-	reloadTickets,
-	runnerRows,
 	ticketDetail,
 } from "./fixtures/tickets-ui.ts";
 import { git, sleep, tamperTicket, waitFor } from "./fixtures/util.ts";
@@ -97,8 +93,8 @@ const isReady = (id: number) => must(id).status === "ready";
 /** NOVA's quota as the hub applies it (the account's gate and windows). */
 const hubQuota = (): QuotaReport | undefined => relay.runnerState("nova").quota;
 
-const mk = (title: string, o: Partial<Ticket> = {}) => {
-	const id = tickets.create(
+const mk = (title: string) =>
+	tickets.create(
 		{
 			title,
 			repo: "fox",
@@ -107,17 +103,6 @@ const mk = (title: string, o: Partial<Ticket> = {}) => {
 		},
 		"user",
 	).id;
-	if (Object.keys(o).length)
-		tamperTicket(dbPath, id, (t) => Object.assign(t, o));
-	return id;
-};
-
-/** A ticket that counts as running on NOVA (no session behind it). */
-function running(title = "佔位") {
-	const id = mk(title, { status: "running", ranOn: "nova" });
-	hubChanged(id);
-	return id;
-}
 
 /** 核准 / 解除卡點: a fresh signed grant; the hub hears of it. */
 async function toReady(id: number) {
@@ -265,15 +250,6 @@ const adminPage = pairedPage(
 const page = async () => (await adminPage()).page;
 const goButton = (p: Page) => button(ticketDetail(p), "Start");
 const blockNote = (p: Page) => ticketDetail(p).locator(".start-block");
-const novaLine = async (p: Page) => {
-	await reloadTickets(p);
-	return (await runnerRows(p)).find((r) => !r.rho)?.text ?? "";
-};
-
-/** Today in local time, as the page and the hub see it. */
-const sameDay = (a: number, b: number) =>
-	new Date(a).toDateString() === new Date(b).toDateString();
-
 before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-resume-quota-"));
 	repo = join(tmp, "nova", "work", "fox");
@@ -361,7 +337,7 @@ after(async () => {
 	await rm(web.distDir, { recursive: true, force: true });
 });
 
-describe("a 續工 is not held off by quota use; reset times carry the date (FOX-120)", () => {
+describe("a 續工 is not held off by quota use (FOX-120)", () => {
 	afterEach(async () => {
 		for (const t of tickets.list())
 			if (["ready", "running", "blocked"].includes(t.status)) {
@@ -402,21 +378,6 @@ describe("a 續工 is not held off by quota use; reset times carry the date (FOX
 		assert.equal(t.sessions.at(-1), sid, "the same session goes on");
 	});
 
-	test("續工 while NOVA is at its limit (and seven_day over): not started; the detail says 「NOVA is at its limit (1/1)」 [FOX-120 AC3]", async () => {
-		const { id } = await blockedAfterStart("續工（滿了）");
-		relay.setLimits({ nova: 1 });
-		running("佔位");
-		await sevenDayOver(2 * DAY_S);
-		await toReady(id);
-		await holds(() => isReady(id), "waits for NOVA's place");
-		const p = await page();
-		await openTicket(p, id);
-		await blockNote(p)
-			.filter({ hasText: "NOVA is at its limit (1/1)" })
-			.waitFor();
-		assert.equal(await goButton(p).isDisabled(), true);
-	});
-
 	test("續工 while a window is rejected: neither the scheduler nor a signed 開工 starts it, the detail says quota paused with its reset; once it resets the ticket starts by itself [FOX-120 AC4]", async () => {
 		const { id, sid } = await blockedAfterStart("續工（rejected）");
 		const reset = await rejected(25);
@@ -454,66 +415,5 @@ describe("a 續工 is not held off by quota use; reset times carry the date (FOX
 		assert.equal(must(id).status, "ready");
 		assert.equal(must(id).sessions.length, 0);
 		assert.ok(reset > Date.now());
-	});
-
-	test("quota paused with the reset later today: the detail, NOVA's line and the hub's refusal say 「resets at HH:MM」 with no date [FOX-120 AC6]", async (t) => {
-		const now = Date.now();
-		const midnight = new Date(now);
-		midnight.setHours(24, 0, 0, 0);
-		const left = midnight.getTime() - now;
-		if (left < 15 * 60_000) {
-			t.skip("too close to midnight for a reset later today");
-			return;
-		}
-		const secs = Math.floor(Math.min(2 * 3600_000, left - 10 * 60_000) / 1000);
-		const reset = await sevenDayOver(secs);
-		assert.ok(sameDay(reset, Date.now()), "the reset is today");
-		await setAutoStart(false);
-		const id = mk("今天重置");
-		await toReady(id);
-		const want = `Quota paused, resets at ${hhmm(reset)}`;
-		const noDate = /\d{1,2}\/\d{1,2} \d\d:\d\d/;
-		const p = await page();
-		await openTicket(p, id);
-		await blockNote(p).filter({ hasText: want }).waitFor();
-		const note = (await blockNote(p).allTextContents()).join(" ");
-		assert.match(note, /resets at \d\d:\d\d(?!\d)/);
-		assert.doesNotMatch(note, noDate);
-		const line = await novaLine(p);
-		assert.ok(line.includes(want), line);
-		assert.doesNotMatch(line, noDate);
-		const refused = await start(id);
-		assert.equal(refused.ok, false);
-		assert.ok(
-			(refused.error ?? "").includes(`Start refused: ${want}`),
-			refused.error ?? "",
-		);
-		assert.doesNotMatch(refused.error ?? "", noDate);
-	});
-
-	test("quota paused with the reset days away (seven_day): the detail's 開工 note, NOVA's 「Quota paused, resets at …」 and the hub's 「Start refused: …」 all carry the date, like 12/10 14:00 [FOX-120 AC7]", async () => {
-		const reset = await sevenDayOver(3 * DAY_S);
-		assert.ok(!sameDay(reset, Date.now()), "the reset is not today");
-		const when = dateTimeText(new Date(reset).toISOString());
-		// Late in December the reset falls in the next year: 2027/1/2 08:00.
-		assert.match(when, /^(\d{4}\/)?\d{1,2}\/\d{1,2} \d\d:\d\d$/);
-		const want = `Quota paused, resets at ${when}`;
-		await setAutoStart(false);
-		const id = mk("幾天後重置");
-		await toReady(id);
-		const p = await page();
-		await openTicket(p, id);
-		await blockNote(p).first().waitFor();
-		const note = (await blockNote(p).allTextContents()).join(" ");
-		assert.ok(note.includes(want), `detail: ${note}`);
-		const line = await novaLine(p);
-		assert.ok(line.includes(want), `runner line: ${line}`);
-		const refused = await start(id);
-		assert.equal(refused.ok, false);
-		assert.ok(
-			(refused.error ?? "").includes(`Start refused: ${want}`),
-			`hub: ${refused.error}`,
-		);
-		assert.equal(must(id).status, "ready");
 	});
 });

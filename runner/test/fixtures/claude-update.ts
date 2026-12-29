@@ -35,8 +35,6 @@ export async function claudeUpdates(
 	};
 	return {
 		claude,
-		/** The version the next successful update installs. */
-		release: (version: string) => set("next", version),
 		/** Every `claude update` started so far. */
 		runs: async (): Promise<ClaudeUpdateRun[]> =>
 			(await readFile(join(dir, "updates.jsonl"), "utf8").catch(() => ""))

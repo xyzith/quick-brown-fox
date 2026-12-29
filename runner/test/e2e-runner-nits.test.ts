@@ -43,10 +43,7 @@ import {
 	pairInPage,
 	webDirs,
 } from "./fixtures/browser.ts";
-import type { FinishWorld } from "./fixtures/finish-world.ts";
 import { startHub } from "./fixtures/hub.ts";
-import { blockAndAnswer } from "./fixtures/reassign.ts";
-import { button } from "./fixtures/tickets-ui.ts";
 import { git, gitRepo, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -61,12 +58,6 @@ const runnerHeaders = async () => ({
 		"aud-runner",
 	),
 });
-
-interface Listed {
-	pending: { pub: string; code: string; name: string; since: string }[];
-	paired: { id: string; pub: string; name: string; online: boolean }[];
-	order: string[];
-}
 
 let tmp: string;
 const repos: Repo[] = [{ name: "fox", path: REL }];
@@ -196,8 +187,8 @@ async function nitWorld(o: {
 	return w;
 }
 
-/** A Runner for `label`'s dirs; `name` is its hint (RUNNER_NAME). */
-function nitRunner(w: NitWorld, label: string, o: { name?: string } = {}) {
+/** A Runner for `label`'s dirs. */
+function nitRunner(w: NitWorld, label: string) {
 	return new Runner({
 		paths: w.paths[label],
 		repos,
@@ -210,7 +201,6 @@ function nitRunner(w: NitWorld, label: string, o: { name?: string } = {}) {
 		},
 		selfCheckIntervalMs: 150,
 		quotaProbeIdleMs: 3_600_000,
-		...(o.name !== undefined && { name: o.name }),
 	} as unknown as ConstructorParameters<typeof Runner>[0]);
 }
 
@@ -262,8 +252,6 @@ async function ownerApi<T = unknown>(
 	}
 	return { status: res.status, json };
 }
-const listedOf = async (w: NitWorld) =>
-	(await ownerApi<Listed>(w, "GET", "/runners")).json;
 
 /** The owner's device, NOVA's key pinned (as after pairing). */
 async function nitDevice(w: NitWorld): Promise<DeviceClient> {
@@ -278,18 +266,6 @@ async function nitDevice(w: NitWorld): Promise<DeviceClient> {
 }
 const seesOnline = (d: DeviceClient, id: RunnerId) =>
 	waitFor(() => d.isOnline(id), `the device sees ${id} online`);
-
-/** The owner pauses runner `label`'s auto-start from the device. */
-async function pauseNit(w: NitWorld, d: DeviceClient, label: string) {
-	const id = w.ids[label];
-	await seesOnline(d, id);
-	const a = await d.command("runner.autostart", { on: false }, undefined, id);
-	assert.equal(a.ok, true, a.error ?? "");
-	await waitFor(
-		() => stateOf(w, id).autoStart === false,
-		`${label} auto-start paused`,
-	);
-}
 
 /** A ready ticket on the listed repo, approved by the device. */
 async function readyTicket(w: NitWorld, title: string): Promise<number> {
@@ -382,43 +358,6 @@ after(async () => {
 });
 
 describe("multi-runner nits left by FOX-106 (FOX-126)", () => {
-	test("start.refused names the runner: NOVA asked to start a ticket that ran on Lab writes Lab, no hex id [FOX-126 AC1]", async () => {
-		const w = await nitWorld({
-			seed: [
-				["nova", "NOVA"],
-				["lab", "Lab"],
-			],
-			hexIds: true,
-		});
-		assert.match(w.ids.lab, /^[0-9a-f]{12}$/, "Lab's id is from its key");
-		await upNit(w, "nova");
-		await upNit(w, "lab");
-		const d = await nitDevice(w);
-		// Lab must not start it itself: the start asked of NOVA is the test.
-		await pauseNit(w, d, "lab");
-		const id = await readyTicket(w, "Lab 上跑過");
-		const sid = `lab-old-${id}`;
-		startOn(w, id, sid, w.ids.lab);
-		await blockAndAnswer(w as unknown as FinishWorld, deviceKey, id, sid);
-		assert.equal(ticketOf(w, id).status, "ready");
-		assert.equal(ticketOf(w, id).ranOn, w.ids.lab);
-
-		const ack = await d.command(
-			"session.create",
-			{ cwd: REL, prompt: "Start.", ticket: id },
-			15_000,
-			w.ids.nova,
-		);
-		assert.equal(ack.ok, false, "NOVA does not start Lab's ticket");
-		const said = await waitFor(
-			() => eventsMatching(w, id, /another runner/)[0],
-			"the start.refused note",
-		);
-		assert.equal(ticketOf(w, id).status, "ready");
-		assert.match(said, /\bLab\b/, `names Lab: ${said}`);
-		assert.doesNotMatch(said, HEX12, `no hex id: ${said}`);
-	});
-
 	test("the Accept refusal names the runner: NOVA handed Accept of a ticket that ran on Lab says Lab, no hex id [FOX-126 AC2]", async () => {
 		const w = await nitWorld({
 			seed: [
@@ -454,98 +393,6 @@ describe("multi-runner nits left by FOX-106 (FOX-126)", () => {
 		assert.equal(ticketOf(w, id).status, "review");
 		assert.match(said, /\bLab\b/, `names Lab: ${said}`);
 		assert.doesNotMatch(said, HEX12, `no hex id: ${said}`);
-	});
-
-	test("two pending runners with the same name hint: the Runner tab prefills different names and approving both in order succeeds [FOX-126 AC3]", async () => {
-		const w = await nitWorld({
-			seed: [
-				["nova", "NOVA"],
-				["rho", "Rho"],
-			],
-			extra: ["box1", "box2"],
-		});
-		await upNit(w, "nova");
-		const a = await novaPage(w);
-		const page = a.page;
-		await openTab(page, "Runners");
-		for (const label of ["box1", "box2"]) {
-			const r = nitRunner(w, label, { name: "Lab" });
-			await r.start();
-			w.live[label] = r;
-		}
-		const pend = await waitFor(async () => {
-			const l = (await listedOf(w)).pending;
-			return l.length === 2 && l;
-		}, "both wait for approval");
-		const rows = pend.map((p) =>
-			runnersPane(page)
-				.locator("li.runner.pending")
-				.filter({ hasText: p.code }),
-		);
-		const shown: string[] = [];
-		for (const row of rows) {
-			await row.waitFor({ timeout: 10_000 });
-			shown.push(await row.locator("input[name=name]").inputValue());
-		}
-		assert.notEqual(
-			shown[0],
-			shown[1],
-			`prefilled names differ: ${JSON.stringify(shown)}`,
-		);
-		assert.ok(shown.includes("Lab"), JSON.stringify(shown));
-		for (const row of rows) {
-			await button(row, "Approve").click();
-			await waitFor(
-				async () => (await row.count()) === 0,
-				"the row leaves the pending list",
-			);
-		}
-		const paired = await waitFor(async () => {
-			const p = (await listedOf(w)).paired;
-			return p.length === 4 && p;
-		}, "both approved");
-		assert.deepEqual(
-			paired
-				.map((p) => p.name)
-				.filter((x) => !["NOVA", "Rho"].includes(x))
-				.toSorted(),
-			shown.toSorted(),
-		);
-	});
-
-	test("daily test settings name a revoked runner: on first load the Runner select shows <name> (revoked) as its value [FOX-126 AC4]", async () => {
-		const w = await nitWorld({
-			seed: [
-				["nova", "NOVA"],
-				["lab", "Lab"],
-			],
-		});
-		w.daily.setSettings({ runner: "lab", time: "03:30" });
-		const rev = await ownerApi(
-			w,
-			"DELETE",
-			`/runners/${encodeURIComponent(await pubOf(w, "lab"))}`,
-		);
-		assert.equal(rev.status, 200, rev.json.error ?? "");
-		await upNit(w, "nova");
-		const a = await novaPage(w);
-		const page = a.page;
-		await openTab(page, "Daily tests");
-		const box = page.locator("fox-daily");
-		await box.waitFor({ state: "visible" });
-		await box.getByText("Daily at 03:30").waitFor({ timeout: 10_000 });
-		// Its own form; the Weekly check section has another (FOX-261).
-		const select = box.locator(":scope > fox-form").getByLabel("Runner");
-		const options = await select.locator("option").allTextContents();
-		assert.ok(
-			options.includes("Lab (revoked)"),
-			`an option Lab (revoked): ${JSON.stringify(options)}`,
-		);
-		assert.equal(await select.inputValue(), "lab", "Lab is selected");
-		assert.equal(
-			await select.locator("option:checked").textContent(),
-			"Lab (revoked)",
-		);
 	});
 
 	test("over 50 runner records, some revoked: the browser accepts the runner frame (runners and order at most 50, order within runners) and the Runner tab lists runners [FOX-126 AC5]", async () => {

@@ -6,7 +6,6 @@
  * per runner + session and lists at /admin/api/usage. Each test its own hub
  * with a NOVA and a Rho runner on the fake claude (`fixtures/finish-world.ts`):
  * a turn without a USAGE line uses 10 100 900 20 tokens and costs 0.001.
- * The page's parts are in e2e-usage-ui.test.ts.
  */
 
 import assert from "node:assert/strict";

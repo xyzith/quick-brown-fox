@@ -101,85 +101,10 @@ export async function conceptSetArchived(
 
 export const conceptsTab = (page: Page) =>
 	page.locator("fox-app main > fox-concepts");
-export const conceptRows = (page: Page) =>
+const conceptRows = (page: Page) =>
 	conceptsTab(page).locator('a[href^="#/concepts/"]').filter({ visible: true });
 export const conceptRow = (page: Page, title: string) =>
 	conceptRows(page).filter({ hasText: title });
-
-// The archive (FOX-203). The list has the archived concepts in a native
-// <details> under the main list, its <summary> 「Archived (N)」, closed until
-// the owner opens it; with none archived it is hidden or not there. The
-// detail has the button 「Archive」, or, for an archived concept, 「Unarchive」
-// and the text 「Archived」 on its own.
-
-const ROW = 'a[href^="#/concepts/"]';
-/** The rows of the main list: those outside the Archived section. */
-export const conceptMainRows = (page: Page) =>
-	conceptsTab(page).locator(`${ROW}:not(details a)`).filter({ visible: true });
-/** The Archived section's rows; none visible while it is closed. */
-export const conceptArchivedRows = (page: Page) =>
-	conceptsTab(page).locator(`details ${ROW}`).filter({ visible: true });
-/** The Archived section's always visible line. */
-export const conceptArchivedLine = (page: Page) =>
-	conceptsTab(page)
-		.locator("details > summary")
-		.filter({ hasText: /^\s*Archived\b/, visible: true });
-/** The open detail's 「Archived」 marker. */
-export const conceptArchivedMark = (page: Page) =>
-	conceptsTab(page)
-		.getByText("Archived", { exact: true })
-		.filter({ visible: true });
-
-/**
- * The Concepts list shows exactly the titles `main`, in order, and an
- * Archived section that counts `archived`; opens the section and checks its
- * titles too, in order. The page stays on the list, the section open.
- */
-export async function conceptsAre(
-	page: Page,
-	main: string[],
-	archived: string[],
-) {
-	const rowsAre = (rows: Locator, titles: string[], what: string) =>
-		waitFor(
-			async () => {
-				const t = await rows.allTextContents();
-				return (
-					t.length === titles.length && titles.every((x, i) => t[i].includes(x))
-				);
-			},
-			`${what}: ${titles.join(", ") || "none"}`,
-			CONCEPT_STEP,
-		);
-	await openConcepts(page);
-	await rowsAre(conceptMainRows(page), main, "the main list");
-	const line = conceptArchivedLine(page);
-	if (archived.length === 0) {
-		await waitFor(
-			async () => (await line.count()) === 0,
-			"no Archived section",
-			CONCEPT_STEP,
-		);
-		return;
-	}
-	await line
-		.filter({ hasText: `Archived (${archived.length})` })
-		.waitFor({ timeout: CONCEPT_STEP });
-	if ((await conceptArchivedRows(page).count()) === 0)
-		await line.click({ timeout: CONCEPT_STEP });
-	await rowsAre(conceptArchivedRows(page), archived, "the Archived section");
-}
-
-/** The open detail is of an archived concept, or of one that is not. */
-export async function conceptIsArchived(page: Page, archived: boolean) {
-	const tab = conceptsTab(page);
-	const [there, gone] = archived
-		? ["Unarchive", "Archive"]
-		: ["Archive", "Unarchive"];
-	await button(tab, there).waitFor({ timeout: CONCEPT_STEP });
-	assert.equal(await button(tab, gone).filter({ visible: true }).count(), 0);
-	assert.equal(await conceptArchivedMark(page).count(), archived ? 1 : 0);
-}
 
 /** The open concept's rendered text. */
 export const conceptBody = (page: Page) =>
@@ -285,7 +210,7 @@ export async function discussConcept(
 }
 
 /** Concepts list → New concept, `idea`, to be sent by the returned Start discussion. */
-export async function newConcept(page: Page, idea: string) {
+async function newConcept(page: Page, idea: string) {
 	await openConcepts(page);
 	await conceptPress(page, "New concept");
 	const box = conceptsTab(page).getByRole("textbox", { name: "Idea" });
@@ -344,21 +269,13 @@ export async function openConceptChat(page: Page) {
 
 // CLI (a discussion session's own env); the text goes in on stdin
 
-/** `concept create --title T --text - [--goal G]…`: the first version. */
+/** `concept create --title T --text -`: the first version. */
 export const conceptCliCreate = (
 	env: Record<string, string>,
 	title: string,
 	text: string,
-	goals: string[] = [],
 ) =>
-	runnerCli(
-		env,
-		[
-			...["concept", "create", "--title", title, "--text", "-"],
-			...goals.flatMap((g) => ["--goal", g]),
-		],
-		text,
-	);
+	runnerCli(env, ["concept", "create", "--title", title, "--text", "-"], text);
 
 /** `concept update [ID] [--title T] --text -`: the session's own without ID. */
 export const conceptCliUpdate = (

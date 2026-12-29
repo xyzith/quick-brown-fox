@@ -166,15 +166,13 @@ export function repoClone(url: string, dir: string, remote = "fox-sync") {
  * these paths under its home. `importJson`: before the hub starts, a
  * repos.json with these entries is imported by the hub migrations the
  * way `startHub` in hub/src/main.ts runs them (stores first), with the
- * runner's home as the hub's home. `oldDb` runs on the fresh hub.db path
- * before any store opens it (an old hub's data).
+ * runner's home as the hub's home.
  */
 export async function repoWorld(
 	o: {
 		seed?: (work: string) => Promise<void>;
 		clone?: string[];
 		importJson?: Repo[];
-		oldDb?: (db: string, w: { up: string; home: string }) => Promise<void>;
 	} = {},
 ): Promise<RepoWorld> {
 	const dir = join(tmp, `w${++n}`);
@@ -197,7 +195,6 @@ export async function repoWorld(
 		{ mode: 0o600 },
 	);
 	for (const p of o.clone ?? []) repoClone(up, join(home, p));
-	await o.oldDb?.(db, { up, home });
 	const runners = new RunnerStore(db);
 	runners.add(
 		(await loadOrCreateRunnerKey(paths.configDir)).pub,
@@ -334,7 +331,7 @@ const api = async (w: RepoWorld, path: string, init: RequestInit = {}) =>
 	});
 
 /** GET /admin/api/repos. */
-export async function repoList(w: RepoWorld): Promise<ListedRepo[]> {
+async function repoList(w: RepoWorld): Promise<ListedRepo[]> {
 	const res = await api(w, "");
 	assert.equal(res.status, 200, await res.clone().text());
 	return ((await res.json()) as { repos: ListedRepo[] }).repos;

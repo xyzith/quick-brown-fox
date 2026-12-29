@@ -19,7 +19,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { TICKET_TEST_TIMEOUT_MS } from "../src/ticket-run.ts";
 import {
 	type FinishWorld,
 	finishReady,
@@ -184,10 +183,6 @@ for (const [where, queued] of [
 			}
 		});
 	});
-
-test("the real limit of a ticket's test run, --file e2e and unit: 28 min [FOX-186 AC2]", () => {
-	assert.equal(TICKET_TEST_TIMEOUT_MS, 28 * 60_000);
-});
 
 test("the repo's own .fox/test-e2e prints `# file done <path>` as each file finishes, a failing file too [FOX-186 AC3]", async () => {
 	const tmp = await mkdtemp(join(tmpdir(), "fox-fox186-script-"));

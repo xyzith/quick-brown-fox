@@ -49,7 +49,7 @@ import {
 } from "./browser.ts";
 import { startHub } from "./hub.ts";
 import { button } from "./tickets-ui.ts";
-import { git, sleep, waitFor } from "./util.ts";
+import { git, waitFor } from "./util.ts";
 
 const FAKE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
 
@@ -147,21 +147,18 @@ async function canonical(dir: string, repo: string, marker: string) {
 	return up;
 }
 
-async function bootHub(w: RrWorld, port = 0) {
-	const hub = await startHub(
-		{
-			...(web && { web }),
-			tickets: w.tickets,
-			runners: w.runners,
-			repos: w.repos,
-			daily: w.daily,
-			scheduleMs: 100,
-			dailyMs: 100,
-			offlineGraceMs: 0,
-			now: () => Date.now() + w.skew,
-		} as Parameters<typeof startHub>[0],
-		port,
-	);
+async function bootHub(w: RrWorld) {
+	const hub = await startHub({
+		...(web && { web }),
+		tickets: w.tickets,
+		runners: w.runners,
+		repos: w.repos,
+		daily: w.daily,
+		scheduleMs: 100,
+		dailyMs: 100,
+		offlineGraceMs: 0,
+		now: () => Date.now() + w.skew,
+	} as Parameters<typeof startHub>[0]);
 	const sockets = new Set<Socket>();
 	hub.server.on("connection", (s: Socket) => {
 		sockets.add(s);
@@ -211,13 +208,9 @@ export async function rrApi(
 	return { status: res.status, json, text };
 }
 
-/**
- * The world. `oldDb` runs on the fresh hub.db path before any store of
- * this world opens it (a hub.db from before FOX-149). `order`: the
- * owner's runner order.
- */
+/** The world. `order`: the owner's runner order. */
 export async function rrWorld(
-	o: { order?: RunnerId[]; oldDb?: (db: string) => void } = {},
+	o: { order?: RunnerId[] } = {},
 ): Promise<RrWorld> {
 	const dir = join(tmp, `w${++n}`);
 	await mkdir(dir, { recursive: true });
@@ -236,7 +229,6 @@ export async function rrWorld(
 		live: {},
 		logs: {},
 	} as unknown as RrWorld;
-	o.oldDb?.(db);
 	openStores(w);
 	for (const [id, name] of [
 		["nova", "NOVA"],
@@ -298,28 +290,6 @@ export async function rrAddRepo(w: RrWorld, name: string, url: string) {
 		}),
 	});
 	assert.equal(r.status, 200, `add repo ${name}: ${r.text}`);
-}
-
-/**
- * A real hub restart on the same hub.db and port: every socket cut, the
- * stores reopened, a new hub listening; runners and pages dial in again.
- */
-export async function rrReboot(w: RrWorld) {
-	const port = Number(new URL(w.http).port);
-	hubStops.get(w)?.();
-	w.tickets.close();
-	w.runners.close();
-	w.repos.close();
-	w.daily.close();
-	openStores(w);
-	for (let i = 0; ; i++)
-		try {
-			await bootHub(w, port);
-			return;
-		} catch (e) {
-			if (i > 20) throw e;
-			await sleep(100);
-		}
 }
 
 /** Runner `id` (no repo list: it takes the hub's), online and reported. */
@@ -405,37 +375,10 @@ export async function rrTab(page: Page, name: string) {
 }
 
 /** Runner `id`'s card in the Runner tab. */
-export const rrCard = (page: Page, id: RunnerId) =>
+const rrCard = (page: Page, id: RunnerId) =>
 	page
 		.locator("fox-app main > fox-runners")
 		.locator(`article.runner-card[data-runner="${id}"]`);
-
-/**
- * Assumed (FOX-149): the card's repo setting is a `div.runner-repos` with
- * one checkbox per listed repo, labelled with the repo's name; ticked =
- * the runner handles it; a change is saved at once. In the card's Details
- * dialog since FOX-165: found while it is closed too (to read), but open it
- * (`runnerDetails`) to tick or untick one.
- */
-export const rrRepoBox = (page: Page, id: RunnerId, repo: string) =>
-	rrCard(page, id)
-		.locator("div.runner-repos")
-		.getByRole("checkbox", { name: repo, exact: true, includeHidden: true });
-
-/**
- * Assumed (FOX-149): `GET /admin/api/runners` carries `repoOff`, runner
- * id → the repos it does not handle (only those stored; missing = none).
- */
-export async function rrRepoOff(w: RrWorld): Promise<Record<string, string[]>> {
-	const r = await rrApi(w, "GET", "/runners");
-	assert.equal(r.status, 200, r.text);
-	const off = r.json.repoOff;
-	assert.ok(
-		off && typeof off === "object",
-		`GET /admin/api/runners carries repoOff: ${r.text.slice(0, 400)}`,
-	);
-	return off as Record<string, string[]>;
-}
 
 /**
  * Assumed (FOX-149): `PUT /admin/api/runners/:id/repos {repos: {<name>:

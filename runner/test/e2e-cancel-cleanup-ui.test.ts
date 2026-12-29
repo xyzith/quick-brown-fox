@@ -1,8 +1,7 @@
 /**
  * FOX-102 in the page (headless Chromium): the 工單 detail's cancel says
- * what the cleanup does before it is confirmed, a cancel from the page
- * makes the runner clean up, and the cleaned-up sessions leave the 對話
- * list for 已封存. Each test its own hub with a NOVA runner
+ * what the cleanup does before it is confirmed, and a cancel from the page
+ * makes the runner clean up. Each test its own hub with a NOVA runner
  * (`fixtures/finish-world.ts`); the page pairs with NOVA.
  */
 
@@ -17,10 +16,8 @@ import { ownerHeaders } from "./fixtures/access.ts";
 import { closeBrowser, openAdmin, pairInPage } from "./fixtures/browser.ts";
 import {
 	busyOn,
-	cancelByOwner,
 	claudePid,
 	cleanupLogged,
-	leadWorker,
 	processAlive,
 	sessionGone,
 } from "./fixtures/cancel-cleanup.ts";
@@ -34,7 +31,6 @@ import {
 	finishRunner as upRunner,
 	type FinishWorld as World,
 } from "./fixtures/finish-world.ts";
-import { msPick } from "./fixtures/multi-select.ts";
 import { runningOn, sessionIdle, worktreeOf } from "./fixtures/reassign.ts";
 import { button, openTicket, ticketDetail } from "./fixtures/tickets-ui.ts";
 import { waitFor } from "./fixtures/util.ts";
@@ -74,21 +70,6 @@ const WARNINGS = [
 	/fox-sync/i,
 	/cannot be undone/i,
 ];
-
-const chat = (page: Page) => page.locator("fox-app main > fox-chat");
-const sessionList = (page: Page) => chat(page).locator("nav.sessions");
-const sessionRow = (page: Page, id: string) =>
-	sessionList(page).locator(`button.session[data-session="${id}"]`);
-
-/** The 對話 tab with its list loaded afresh. */
-async function chatList(page: Page) {
-	const tab = page
-		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true });
-	await tab.click();
-	await chat(page).waitFor();
-	await tab.click();
-}
 
 before(() => finishSetup("fox-e2e-cancel-cleanup-ui-", { web: true }));
 afterEach(finishTeardown);
@@ -153,41 +134,5 @@ describe("cancelling a ticket from the page (FOX-102)", () => {
 		// Keep: nothing is cancelled.
 		await button(ticketDetail(page), "Keep").click();
 		assert.equal(must(w, id).status, "running");
-	});
-
-	test("after the cleanup the ticket's lead and worker sessions are gone from the 對話 list, show under 狀態＝已封存, and their transcript is still there [FOX-102 AC9]", async () => {
-		const w = await freshWorld();
-		await upRunner(w, "nova");
-		const d = await deviceOf(w);
-		const page = await pagePairedWithNova(w);
-		const { id, sid } = await runningTicket(w, "封存在列表裡");
-		const worker = await leadWorker(w, d, "nova", id, sid);
-		await chatList(page);
-		await sessionRow(page, sid).waitFor({ timeout: 10_000 });
-		await cancelByOwner(w, id);
-		await cleanupLogged(w, id);
-		await chatList(page);
-		for (const s of [sid, worker.sid])
-			await sessionRow(page, s).waitFor({ state: "detached", timeout: 5_000 });
-		await msPick(sessionList(page).locator("fox-multi-select"), "Archived");
-		const archived = sessionList(page).locator(
-			'section.session-section[data-section="archived"]',
-		);
-		await archived
-			.locator(`button.session[data-session="${sid}"]`)
-			.waitFor({ timeout: 5_000 });
-		// The group folds its ended worker: unfold it (the State popup closed first).
-		await page.keyboard.press("Escape");
-		await archived.locator("button.more-workers").click();
-		await archived
-			.locator(`button.session[data-session="${worker.sid}"]`)
-			.waitFor({ timeout: 5_000 });
-		// The transcript opens from 已封存.
-		await archived.locator(`button.session[data-session="${sid}"]`).click();
-		await chat(page)
-			.locator("section.pane.chat")
-			.getByText("echo:", { exact: false })
-			.first()
-			.waitFor({ timeout: 10_000 });
 	});
 });

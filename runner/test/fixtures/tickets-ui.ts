@@ -12,7 +12,7 @@ import {
 	pairInPage,
 } from "./browser.ts";
 
-export type TicketsPage = AdminPage & { refreshHeaders(): Promise<void> };
+type TicketsPage = AdminPage & { refreshHeaders(): Promise<void> };
 
 /**
  * One page on `http`, paired with the NOVA runner on `controlSocket` the
@@ -68,22 +68,6 @@ export async function reloadTickets(page: Page) {
 	await ticketList(page).waitFor();
 }
 
-/** The page reloaded with the default filter (drafts and review shown), 工單 tab loaded. */
-export async function resetTicketFilter(page: Page) {
-	await page.evaluate(() => localStorage.removeItem("fox.ticketFilter"));
-	await page.reload();
-	await page.locator("nav.tabs").waitFor({ state: "visible" });
-	await reloadTickets(page);
-}
-
-/** Ticket ids the list shows, in order. */
-export const shownIds = (page: Page) =>
-	ticketList(page)
-		.locator("button.session")
-		.evaluateAll((bs) =>
-			bs.map((b) => Number((b as HTMLElement).dataset.ticket)),
-		);
-
 /** Click ticket `id` in a freshly loaded list; resolves when its detail shows. */
 export async function openTicket(page: Page, id: number) {
 	await reloadTickets(page);
@@ -100,9 +84,6 @@ export const ticketHead = (page: Page, id: number) =>
 /** The detail's status line: the repo tag (FOX-239, `tint`), the status tag, then 「 Light · repo …」. */
 export const detailSub = (page: Page) =>
 	ticketDetail(page).locator(".chat-head .sub");
-
-/** The status tag in a ticket's status line (row or detail): the one that is not the tinted repo tag (FOX-239). */
-export const STATUS_TAG = "fox-tag:not([tint])";
 
 /** The priority icon in `scope` (FOX-237), e.g. 「High priority」. */
 export const prioIcon = (scope: Locator, priority: "High" | "Medium" | "Low") =>

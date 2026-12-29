@@ -3,22 +3,7 @@
  * it loads when it reaches each phase, seen from outside: the claude argv
  * (its `--append-system-prompt` and `--plugin-dir`), the Claude Code plugin
  * under that dir (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`),
- * and the absolute `.md` paths the skeleton names for Read. The prompts as
- * they were before FOX-116 are committed under `fox116-before/` (generated
- * once from runner/src/manager.ts at the base commit: ticket FOX-9116, base
- * `fox116-base`, repo dir `/srv/fox116-repo`). FOX-124's changes to the
- * feature and bug rules (the last e2e run before handing in is --file) are
- * applied to the feature and bug texts, so they still match word for word;
- * so are FOX-133's (fox-only paths out of the migration, doc check and
- * planner rules, which repo the planner and manager work on), and FOX-191's
- * to every kind's (no full e2e and no baseline, failures that are not the
- * ticket's do not hold up a hand-in), FOX-193's (the Chinese ticket terms in
- * English), FOX-198's (size against a 5-hour total for the planner, only
- * prerequisites checked before building) and FOX-206's (simplify once before
- * the review loop, which runs code-review only). The feature and bug texts also
- * have FOX-285's (which new e2e tests stay is decided before handing in).
- * planner.txt also has FOX-217's
- * reference images rule.
+ * and the absolute `.md` paths the skeleton names for Read.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -27,38 +12,6 @@ import {
 	PHASES,
 	ticketSessionPrompt,
 } from "../../src/ticket-prompt.ts";
-
-const BEFORE = join(import.meta.dirname, "fox116-before");
-/** The ticket id, base and repo dir the before-texts were made with. */
-const BEFORE_ID = "FOX-9116";
-const BEFORE_BASE = "fox116-base";
-const BEFORE_REPO = "/srv/fox116-repo";
-
-/**
- * A prompt as it was before FOX-116 (`ticket-<kind>-<weight>`, `planner`,
- * `manager`, `language-rule`), with the ticket id, base and repo dir of the
- * test put in place of the ones it was made with.
- */
-export function beforePrompt(
-	name: string,
-	o: { id?: number; base?: string; repoDir?: string } = {},
-): string {
-	let text = readFileSync(join(BEFORE, `${name}.txt`), "utf8");
-	if (o.id !== undefined) text = text.replaceAll(BEFORE_ID, `FOX-${o.id}`);
-	if (o.base !== undefined) text = text.replaceAll(BEFORE_BASE, o.base);
-	if (o.repoDir !== undefined) text = text.replaceAll(BEFORE_REPO, o.repoDir);
-	return text;
-}
-
-/**
- * The rules of a prompt: its `- ` lines and its CLI lines (indented
- * `"$FOX_RUNNER_BIN" …`), trimmed.
- */
-export const promptRules = (prompt: string): string[] =>
-	prompt
-		.split("\n")
-		.filter((l) => l.startsWith("- ") || /^\s+"\$FOX_RUNNER_BIN"/.test(l))
-		.map((l) => l.trim());
 
 /** One skill of the runner's plugin. */
 export interface PhaseSkill {
@@ -115,12 +68,6 @@ export function phaseDocsOf(argv: string[], skeleton: string): PhaseDocs {
 	}));
 	return { pluginDir, pluginName, skills, mdFiles };
 }
-
-/** Every phase document's text (the skills' SKILL.md and the md files the skeleton names). */
-export const allPhaseText = (d: PhaseDocs): string =>
-	[...d.skills.map((s) => s.text), ...d.mdFiles.map((f) => f.text ?? "")].join(
-		"\n",
-	);
 
 /** The text of the review phase's documents: a skill or md file named for review. */
 export const reviewPhaseText = (d: PhaseDocs): string =>
