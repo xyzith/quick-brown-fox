@@ -184,8 +184,15 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/repos-tab.ts`
 - DOM：light
-- 用途：Repos 分頁（FOX-128，`#/repos`、`#/repos/<name>`）：repo 列表與 Add repo（name、Git URL、path 預設 `work/<name>`），以及單一 repo 的設定頁（path 只顯示、Git URL、Deploy script、Save）；新增與儲存都用這個瀏覽器的裝置金鑰簽 `repo.config`，送 `/admin/api/repos`。FOX-130 起兩頁都是 `.runner-card` 外觀的卡片：列表每個 repo 一張 `<a href="#/repos/<name>">`（`data-repo`；名字＋ Unsigned、Deploys／No deploy tag，下面分行 path 與 Git URL，長字換行），設定頁分基本資料卡、Deploy script 卡與 Delete 卡（FOX-134，`fox-confirm`；成功後回列表，被拒的原因由 toast 說）。FOX-131：Deploy script 卡有「Write with agent」（選 runner 後開一個寫 script 的對話），agent 的提案在同一張卡顯示說明與 diff（`fox-diff`），「Use proposal」填進輸入框、「Discard」丟掉。
+- 用途：Repos 分頁（FOX-128，`#/repos`、`#/repos/<name>`）：repo 列表與 Add repo（name、Git URL、path 預設 `work/<name>`），以及單一 repo 的設定頁（path 只顯示、Git URL、Deploy script、Save）；新增與儲存都用這個瀏覽器的裝置金鑰簽 `repo.config`，送 `/admin/api/repos`。FOX-130 起兩頁都是 `.runner-card` 外觀的卡片：列表每個 repo 一張 `<a href="#/repos/<name>">`（`data-repo`；名字＋ Unsigned、Deploys／No deploy tag，下面分行 path 與 Git URL，長字換行），設定頁分基本資料卡、Deploy script 卡與 Delete 卡（FOX-134，`fox-confirm`；成功後回列表，被拒的原因由 toast 說）。FOX-131：Deploy script 卡有「Write with agent」（選 runner 後開一個寫 script 的對話），agent 的提案在同一張卡顯示說明與 diff（`fox-diff`），「Use proposal」填進輸入框、「Discard」丟掉。FOX-305：設定頁另有 `<fox-lore>`，每次打開都重讀。
 - 介面：property `key?: SigningKey`、`conn?: BrowserConn`；event `fox-open-session`（detail 是 session id）；method `show(name?)`（路由）、`load()`（每個 `{t:"repos"}` hint 也呼叫）。
+
+### `fox-lore`
+
+- 檔案：`hub/web/src/lore.ts`
+- DOM：light
+- 用途：repo 設定頁的 Lore 區塊（FOX-305，唯讀）：列出 repo 的 `lore/` 裡的 `.md`，點一個就在下面顯示 render 後的 markdown，角色檔上方有參考圖（有的話）。內容由第一台能用且處理這個 repo 的 runner 讀（簽名指令 `repo.lore`、`repo.read`），不經 hub 儲存；沒有這種 runner 時說明原因，等它上線自己再讀。
+- 介面：property `toasts?: ToastFeed`（放進頁面前設好；讀取失敗的原因）；method `show(conn, repo)`（從列表重新讀起）。
 
 ### `fox-concepts`
 

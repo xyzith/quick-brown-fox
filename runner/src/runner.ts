@@ -18,6 +18,8 @@ import {
 	RERUN_MS,
 	type Repo,
 	type RepoInit,
+	type RepoLore,
+	type RepoRead,
 	type RetentionSet,
 	type RunnerBodies,
 	type RunnerEnv,
@@ -1079,6 +1081,10 @@ export class Runner {
 				return this.agents.runLogin(body as RunnerLogin);
 			case "repo.init":
 				return this.repos.initRepo(body as RepoInit);
+			case "repo.lore":
+				return this.repos.lore(body as RepoLore);
+			case "repo.read":
+				return this.repos.readFile(body as RepoRead);
 			case "agent.add":
 				return this.agents.addAgent(body as AgentAdd);
 			case "agent.label":

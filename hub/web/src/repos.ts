@@ -213,6 +213,12 @@ export function newRepoSettings(d: FormData): RepoSettings {
 /** How long a runner may take to make a new repo (git ls-remote, init, push). */
 const INIT_TIMEOUT_MS = 5 * 60_000;
 
+/** The first runner online in the owner's order that handles `repo` (FOX-149). */
+export const runnerFor = (conn: BrowserConn, repo: string) =>
+	runnersInOrder(conn.runners, conn.order).find(
+		(r) => conn.usable(r.id) && handlesRepo(r, repo),
+	)?.id;
+
 /**
  * 「Create empty repo」 (FOX-182): signs `s`, has runner `to` (default: the
  * first online in the owner's order that handles it, FOX-149) make the repo
@@ -230,11 +236,7 @@ export async function createRepo(
 	const taken = listed.find((r) => r.name === s.name || r.path === s.path);
 	if (taken)
 		throw new Error(`Repo ${taken.name} at ${taken.path} is already listed`);
-	const runner =
-		to ??
-		runnersInOrder(conn.runners, conn.order).find(
-			(r) => conn.usable(r.id) && handlesRepo(r, s.name),
-		)?.id;
+	const runner = to ?? runnerFor(conn, s.name);
 	if (!runner) throw new Error("No runner online to create the repo on");
 	const config = await signRepoConfig(conn.key, s);
 	await conn.request("repo.init", { config }, runner, INIT_TIMEOUT_MS);

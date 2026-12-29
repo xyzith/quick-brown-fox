@@ -1122,3 +1122,22 @@ test("repo.init takes only a signed repo config (FOX-182)", async () => {
 	for (const bad of [{}, { config: { ...config, type: "x" } }, { config: 1 }])
 		assert.equal(parseCommandBody("repo.init", bad).ok, false);
 });
+
+test("repo.lore and repo.read need a repo, repo.read a path too (FOX-305)", () => {
+	const read = { repo: "app", path: "lore/world.md" };
+	assert.deepEqual(parseCommandBody("repo.lore", { repo: "app" }), {
+		ok: true,
+		body: { repo: "app" },
+	});
+	assert.deepEqual(parseCommandBody("repo.read", read), {
+		ok: true,
+		body: read,
+	});
+	assert.equal(parseCommandBody("repo.lore", {}).ok, false);
+	for (const bad of [
+		{ repo: "app" },
+		{ path: "lore/a.md" },
+		{ ...read, path: 1 },
+	])
+		assert.equal(parseCommandBody("repo.read", bad).ok, false);
+});

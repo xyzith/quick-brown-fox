@@ -122,6 +122,8 @@ Nothing loads `lore/` by itself, so add one line to the repo's `AGENTS.md` that 
 - `lore/`: background knowledge (`world.md`: the world; `glossary.md`: terms and their official spelling). Read the file that applies before you write character lines or UI text, draw a character or name something; other work does not need it. What it does not say, ask the owner; do not make it up.
 ```
 
+The repo's page in the Repos tab shows these files, read only, as pushed on the base branch; a character's file is shown under `art/characters/<character>/reference.webp` when the repo has that picture.
+
 If the repo has a check on where documents may be, let it accept `lore/`.
 
 ### Ticket numbers

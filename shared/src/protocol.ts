@@ -431,6 +431,30 @@ export interface RepoInit {
 }
 
 /**
+ * A listed repo's background knowledge (FOX-305), read from the base branch
+ * on fox-sync: which .md files are under lore/ (`RepoLoreFiles`).
+ */
+export interface RepoLore {
+	repo: string;
+}
+export interface RepoLoreFiles {
+	/** Full paths (`lore/…`), sorted; empty when the repo has no lore/. */
+	files: string[];
+}
+/**
+ * One file of it: a .md under lore/ or a character's
+ * `art/characters/<name>/reference.webp`; the runner refuses anything else.
+ */
+export interface RepoRead {
+	repo: string;
+	path: string;
+}
+/** `picture`: the path of the reference picture that goes with a character's .md. */
+export type RepoFile =
+	| { text: string; picture?: string }
+	| { image: ImageAttachment };
+
+/**
  * 驗收: merge the ticket's handed-in branch into its repo's base on the runner,
  * run the repo's deploy script (its signed hub settings, FOX-128), then mark it done. The ack only says it
  * began; the outcome is written on the ticket.
@@ -507,6 +531,8 @@ export interface CommandBodies {
 	"runner.login": RunnerLogin;
 	"runner.retention": RetentionSet;
 	"repo.init": RepoInit;
+	"repo.lore": RepoLore;
+	"repo.read": RepoRead;
 	"agent.add": AgentAdd;
 	"agent.delete": AgentDelete;
 	"agent.label": AgentLabel;
@@ -789,6 +815,15 @@ const parsers: {
 		isRepoConfig(o.config)
 			? { config: o.config }
 			: "repo.init needs config (signed repo settings)",
+	"repo.lore": (o) => {
+		const repo = str(o, "repo", 200);
+		return repo ? { repo } : "repo.lore needs repo";
+	},
+	"repo.read": (o) => {
+		const repo = str(o, "repo", 200);
+		const path = str(o, "path", 1000);
+		return repo && path ? { repo, path } : "repo.read needs repo and path";
+	},
 	"session.history": (o) => {
 		const { sessionId, before } = o;
 		const fromSeq = o.fromSeq ?? 0;

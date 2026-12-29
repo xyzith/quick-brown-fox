@@ -704,7 +704,12 @@ export class DeviceConn {
 	}
 }
 
-const READS = ["session.list", "session.history"] as const;
+const READS = [
+	"session.list",
+	"session.history",
+	"repo.lore",
+	"repo.read",
+] as const;
 
 /** The commands `DeviceConn.read` takes. */
 export type ReadType = (typeof READS)[number];

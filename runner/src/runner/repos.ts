@@ -5,7 +5,11 @@ import {
 	checkRepoConfig,
 	type Repo,
 	type RepoConfigCheck,
+	type RepoFile,
 	type RepoInit,
+	type RepoLore,
+	type RepoLoreFiles,
+	type RepoRead,
 	repoAtDir,
 	repoByName,
 	repoDir,
@@ -14,6 +18,8 @@ import {
 	ticketRef,
 	ticketRepoDir,
 } from "@fox/shared";
+import { oneAtATime } from "../accept.ts";
+import { type Lore, openLore } from "../lore.ts";
 import type { Runner } from "../runner.ts";
 import { envProblem } from "../self-check.ts";
 import { cloneRepo, initRepo } from "../sync.ts";
@@ -99,8 +105,14 @@ export class Repos {
 	 */
 	async cloneProblem(name: string): Promise<string | undefined> {
 		const r = repoByName(name, this.list);
-		if (this.#r.o.repos || !r || existsSync(repoDir(r, this.root)))
-			return undefined;
+		if (this.#r.o.repos || !r) return undefined;
+		// One at a time: a clone still being made is no clone yet.
+		return oneAtATime(`clone:${repoDir(r, this.root)}`, () => this.#clone(r));
+	}
+
+	async #clone(r: Repo): Promise<string | undefined> {
+		if (existsSync(repoDir(r, this.root))) return undefined;
+		const { name } = r;
 		const set = await this.repoSettings(name);
 		if (!set.ok) return `Clone refused for ${name}: ${set.error}`;
 		const dir = repoDir(set.settings, this.root);
@@ -131,6 +143,29 @@ export class Repos {
 		await initRepo(s.name, s.url, dir);
 		this.#r.log(`repo ${s.name}: created at ${dir}, pushed to ${s.url}`);
 		return { name: s.name, dir };
+	}
+
+	/** The .md files of a listed repo's lore/ (FOX-305). */
+	async lore({ repo }: RepoLore): Promise<RepoLoreFiles> {
+		return { files: (await this.#openLore(repo)).files };
+	}
+
+	/** One of them, or a character's reference picture; anything else is refused. */
+	async readFile({ repo, path }: RepoRead): Promise<RepoFile> {
+		return (await this.#openLore(repo)).read(path);
+	}
+
+	/** Its lore as fox-sync has it now; cloned here first if need be. */
+	#openLore(name: string): Promise<Lore> {
+		const r = repoByName(name, this.list);
+		if (!r) throw new Error("That repo is not on the repo list");
+		const dir = repoDir(r, this.root);
+		// The key other fetches in this checkout wait on (accept.ts).
+		return oneAtATime(dir, async () => {
+			const problem = await this.cloneProblem(name);
+			if (problem) throw new Error(problem);
+			return openLore(dir);
+		});
 	}
 
 	/**

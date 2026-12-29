@@ -15,6 +15,7 @@ import type { BrowserConn } from "./conn.ts";
 import "./diff-view.ts";
 import { answer, busyUntil, el, reconcile, setText } from "./dom.ts";
 import { formText } from "./form.ts";
+import "./lore.ts";
 import { createRepo, newRepoFields, newRepoSettings } from "./repos.ts";
 import { navigate } from "./router.ts";
 import { fillRunnerSelect } from "./runner-select.ts";
@@ -50,7 +51,8 @@ const repoLine = (label: string, value: Node) =>
  * 「Write with agent」 (FOX-131) opens a chat that writes the script (then
  * fires `fox-open-session`); what it proposes shows there as its note and a
  * diff against the current script, for 「Use proposal」 (fills the box; Save
- * signs it as always) or 「Discard」. Add and Save sign the
+ * signs it as always) or 「Discard」. `<fox-lore>` (FOX-305) shows the repo's
+ * lore/, read again each time the page is opened. Add and Save sign the
  * settings with this browser's device key (the runners check that
  * signature); the hub stores them and tells every page and runner. The
  * page sets `key` and `conn`, calls `show(name?)` for the route and `load()` on a
@@ -68,6 +70,8 @@ export class FoxRepos extends HTMLElement {
 	/** The repo whose settings the boxes hold (filled once per repo, so a reload never eats typing). */
 	#filled?: string;
 	#loads = 0;
+	/** The repo whose lore was asked for since the page was opened. */
+	#loreOf?: string;
 	readonly #toasts = new ToastFeed(this);
 	readonly #cards = new Map<string, HTMLAnchorElement>();
 	readonly #list = el("div.runner-cards.repo-list");
@@ -86,6 +90,7 @@ export class FoxRepos extends HTMLElement {
 		variant: "danger",
 	});
 	readonly #deleteCard = el("section.runner-card.repo-delete");
+	readonly #lore = el("fox-lore");
 	readonly #url = el("input", { name: "url", required: true });
 	readonly #deploy = el("textarea.repo-deploy", { name: "deploy", rows: "12" });
 
@@ -215,7 +220,8 @@ export class FoxRepos extends HTMLElement {
 			),
 			this.#delete,
 		);
-		this.#detail.append(back, form, this.#deleteCard);
+		this.#lore.toasts = this.#toasts;
+		this.#detail.append(back, form, this.#lore, this.#deleteCard);
 	}
 
 	/** Delete the open repo (FOX-134), then back to the list. */
@@ -388,6 +394,7 @@ export class FoxRepos extends HTMLElement {
 			this.#toggleWriter(false);
 		}
 		this.#open = name;
+		this.#loreOf = undefined;
 		this.#render();
 		void this.load();
 	}
@@ -421,6 +428,11 @@ export class FoxRepos extends HTMLElement {
 			this.#filled = undefined;
 		if (this.#open === undefined) return;
 		this.#deleteCard.hidden = !open;
+		this.#lore.hidden = !open;
+		if (open && this.conn && this.#loreOf !== open.name) {
+			this.#loreOf = open.name;
+			this.#lore.show(this.conn, open.name);
+		}
 		setText(this.#title, this.#open);
 		setText(
 			this.#path,
