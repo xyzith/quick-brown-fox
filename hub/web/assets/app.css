@@ -1,6 +1,8 @@
 /*
- * Dark theme only (FOX-28). Two sets of variables, all oklch:
- * theme colors (swap these to retheme; shades are derived from them with
+ * Two dark themes (FOX-28, FOX-288): Plain, the default, and Fox
+ * (data-theme="fox" on <html>, theme.ts). Two sets of variables, all oklch:
+ * theme colors (Fox's are the --fox-* ones, put in their place under
+ * [data-theme="fox"]; shades are derived from them with
  * oklch(from var(--x) …) or color-mix(in oklch, …)) and signal colors,
  * which stay put when the theme changes. No color literal outside :root.
  */
@@ -21,7 +23,19 @@
 	--syn-kw: oklch(0.75 0.13 300);
 	--syn-str: oklch(0.8 0.11 80);
 	--syn-num: oklch(0.78 0.1 200);
+	/* The same in the Fox theme (FOX-288); the syntax colors stay. */
+	--fox-bg: oklch(0.2 0.03 55);
+	--fox-panel: oklch(0.25 0.035 55);
+	--fox-text: oklch(0.94 0.02 80);
+	--fox-muted: oklch(0.78 0.04 70);
+	--fox-line: oklch(0.37 0.045 55);
+	--fox-accent: oklch(0.79 0.14 70);
+	--fox-user: oklch(0.33 0.06 55);
+	--fox-code: oklch(0.3 0.04 55);
+	--fox-on-accent: oklch(0.98 0.01 80);
 	/* Derived from the theme colors. */
+	/* What a panel in the page is painted with; what floats over other text keeps the solid --panel. */
+	--surface: oklch(from var(--panel) l c h);
 	/*
 	 * Buttons (FOX-110): the one solid button (primary) on a darker accent,
 	 * so --on-accent text reads at ≥ 4.5:1; the open tab is a faint tint.
@@ -66,6 +80,22 @@
 	--quota-cold: oklch(from var(--good) 0.77 0.14 h);
 	--quota-hot: oklch(from var(--bad) 0.77 0.14 h);
 }
+/*
+ * The Fox theme (FOX-288): its colors, and the picture behind the page. The
+ * page's own text stands on a veil over the picture (main), panels on a
+ * see-through --surface; both dark enough for --muted at 4.5:1.
+ */
+:root[data-theme="fox"] {
+	--bg: var(--fox-bg); --panel: var(--fox-panel); --text: var(--fox-text); --muted: var(--fox-muted);
+	--line: var(--fox-line); --accent: var(--fox-accent); --user: var(--fox-user); --code: var(--fox-code);
+	--on-accent: var(--fox-on-accent);
+	--surface: oklch(from var(--panel) l c h / 0.65);
+}
+[data-theme="fox"] body { background: var(--bg) url("fox/bg-wide.webp") center bottom / cover no-repeat; }
+[data-theme="fox"] main { background: oklch(from var(--bg) l c h / 0.55); }
+/* A column of its own for the mascot, so she stands over no button or text. */
+@media (width > 760px) { [data-theme="fox"] main { margin-right: var(--mascot-width); } }
+@media (width <= 760px) { [data-theme="fox"] body { background-image: url("fox/bg-tall.webp"); } }
 /* Scrollbars hidden everywhere and taking no room (FOX-48); wheel, touch and keys still scroll. */
 * { box-sizing: border-box; scrollbar-width: none; }
 html, body { margin: 0; height: 100%; }
@@ -81,7 +111,7 @@ fox-app {
 }
 header {
 	display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-	padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+	padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
 }
 header h1 { font-size: 16px; margin: 0; }
 .status { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -190,13 +220,13 @@ fox-pair { display: block; }
 fox-chat { display: block; height: 100%; }
 fox-tickets { display: block; height: 100%; }
 fox-ask-card { display: block; }
-.card { max-width: 480px; margin: 32px auto; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 14px; }
+.card { max-width: 480px; margin: 32px auto; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 14px; }
 .card h2 { margin: 0; font-size: 18px; }
 .card ol { margin: 0; padding-left: 20px; }
 .code { font: 600 40px/1.2 ui-monospace, monospace; letter-spacing: .12em; text-align: center; padding: 12px; background: var(--code); border-radius: 10px; }
 
 .layout { display: grid; grid-template-columns: 280px 1fr; height: 100%; }
-.sessions { border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); }
+.sessions { border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
 .session { display: grid; gap: 2px; }
 .session .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* FOX-234: a chat's title takes up to two lines, then is cut. */
@@ -278,7 +308,7 @@ fox-session-list { display: flex; flex-direction: column; gap: 6px; }
 .outbox { display: contents; }
 .msg.user.pending { opacity: 0.7; border: 1px dashed var(--line); }
 .msg.user.pending .meta { margin-top: 4px; }
-.composer { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--panel); align-items: end; flex-wrap: wrap; }
+.composer { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); align-items: end; flex-wrap: wrap; }
 /* images (FOX-15): the box's attachments sit in a row above it */
 .composer fox-attach { display: contents; }
 .composer fox-thumbs { order: -1; flex-basis: 100%; }
@@ -312,13 +342,15 @@ dialog.lightbox img { display: block; max-width: 95vw; max-height: 95vh; object-
 	header nav.tabs button { flex: 1; min-width: 24px; max-width: 48px; }
 	.status, fox-runner-status { display: contents; }
 	.runners-toggle { order: -1; display: flex; gap: 8px; align-items: center; margin-left: auto; min-height: 32px; }
+	/* On the tabs' line too, not under the runners' details. */
+	header button.theme { order: -1; }
 	.runner-details, .runner-warn { flex-basis: 100%; }
 	.runner-details { display: grid; gap: 2px; }
 	.back { display: inline-block; justify-self: start; }
 	.composer textarea { min-height: 44px; }
 }
 
-.ask { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--panel); }
+.ask { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--surface); }
 .ask.done { border-color: var(--line); background: none; }
 .ask.declined .ask-title { color: var(--muted); }
 .ask-title { font-weight: 600; }
@@ -345,7 +377,7 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
  * The ticket detail (FOX-110): one column of cards, the same on a phone and a
  * desktop; the pane's grid gap spaces them. Each card has a title bar.
  */
-.ticket-card { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.ticket-card { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .ticket-card > h3 { margin: 0 -14px 2px; padding: 0 14px 8px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .ticket-card label.priority, .ticket-card :is(div.depends, div.booking) { margin: 0; }
 .ticket .story { white-space: pre-wrap; margin: 0; }
@@ -392,7 +424,7 @@ p.filtered { margin: 4px 0; }
 .daily { overflow-wrap: anywhere; }
 .daily h3 { margin: 6px 0 0; font-size: 15px; }
 .daily-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.daily-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: var(--panel); }
+.daily-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); }
 .daily-row.failed { border-color: var(--bad); }
 .daily-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .daily-skip { color: var(--muted); }
@@ -430,7 +462,7 @@ fox-table { display: block; }
 .runners h3 { margin: 6px 0 0; font-size: 15px; }
 /* FOX-224: what every agent takes; scrolls in its own box, the agents' column stays. */
 fox-ability-matrix { display: block; min-inline-size: 0; }
-.ability-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.ability-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .ability-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ability-scroll table { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .ability-scroll th, .ability-scroll td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
@@ -440,10 +472,10 @@ fox-ability-matrix { display: block; min-inline-size: 0; }
 .ability-scroll .ability-runner > * { background: var(--table-head-bg); font-weight: 600; }
 .ability-scroll input { accent-color: var(--accent); margin: 0; vertical-align: middle; }
 .runner-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.runner { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: var(--panel); }
+.runner { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); }
 .runner.pending { border-color: var(--accent); }
 .runner-cards { display: grid; gap: 10px; }
-.runner-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--panel); }
+.runner-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--surface); }
 /* The Repos tab (FOX-130): cards like the Runner tab's; long paths and URLs wrap instead of widening the page. */
 .repos .runner-card { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 a.repo-card { color: inherit; text-decoration: none; }
@@ -572,7 +604,7 @@ fox-multi-select { font-size: 13px; }
 span.manual-pending { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; color: var(--on-signal); background: var(--ask); }
 .wt-row span.manual-pending { margin-left: 0; padding: 0; font-size: inherit; font-weight: inherit; color: var(--bad); background: none; }
 .daily-repos { display: grid; gap: 6px; }
-.daily-repo { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--panel); }
+.daily-repo { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--surface); }
 .daily-repo.failed { border-color: var(--bad); }
 .daily-repo summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .daily-repo-name { font-weight: 600; }
@@ -595,3 +627,21 @@ span.manual-pending { display: inline-block; margin-left: 6px; padding: 0 6px; b
 .weekly-row.drafted .weekly-result { color: var(--good); }
 .weekly-row.not-run .weekly-result { color: var(--ask); }
 .daily-reason { margin: 6px 0 0; overflow-x: auto; white-space: pre-wrap; font-size: 12px; }
+
+/*
+ * <fox-mascot> (FOX-288): a layer over the page that takes no click and clips
+ * what runs across it. Empty in the Plain theme.
+ */
+body { --mascot-width: clamp(110px, 14vw, 200px); }
+fox-mascot { position: fixed; inset: 0; overflow: clip; pointer-events: none; z-index: 10; }
+fox-mascot .mascot { position: absolute; right: 0; bottom: 0; width: var(--mascot-width); aspect-ratio: 560 / 800; }
+fox-mascot .mascot img { position: absolute; inset: 0; width: 100%; height: 100%; }
+fox-mascot .mascot img:not(.on) { visibility: hidden; }
+/* run.webp: six frames side by side, 600 ms for all of them. */
+fox-mascot .mascot-run {
+	position: absolute; left: 0; bottom: 0; width: 200px; aspect-ratio: 1;
+	background: url("fox/run.webp") 0 0 / 600% 100%;
+	animation: mascot-stride 600ms steps(6, jump-none) infinite, mascot-cross 2s linear forwards;
+}
+@keyframes mascot-stride { to { background-position-x: 100%; } }
+@keyframes mascot-cross { from { translate: -100%; } to { translate: 100vw; } }

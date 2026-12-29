@@ -12,6 +12,7 @@ import "./chat.ts";
 import "./concepts-tab.ts";
 import "./daily.ts";
 import "./login-expired.ts";
+import "./mascot.ts";
 import "./pair.ts";
 import "./repos-tab.ts";
 import "./runner-status.ts";
@@ -20,6 +21,7 @@ import { navigate, type Route, readRoute, routeHash } from "./router.ts";
 import type { FoxRunners } from "./runners.ts";
 import "./runners.ts";
 import { TAB_NAMES, type Tab, tabButton } from "./tab-button.ts";
+import { themeButton } from "./theme-button.ts";
 import "./tickets.ts";
 import "./usage.ts";
 
@@ -58,6 +60,7 @@ class FoxApp extends HTMLElement {
 	#tabs = el("nav.tabs");
 	#tickets = el("fox-tickets");
 	#main = el("main");
+	#mascot = el("fox-mascot");
 	/** The element that is a tab's pane. */
 	#panes = {
 		chat: this.#chat,
@@ -96,9 +99,11 @@ class FoxApp extends HTMLElement {
 
 	connectedCallback() {
 		this.#refresh.onclick = () => location.reload();
+		const title = el("h1", {}, APP_NAME);
 		this.replaceChildren(
-			el("header", {}, el("h1", {}, APP_NAME), this.#tabs, this.#status),
+			el("header", {}, title, this.#tabs, this.#status, themeButton()),
 			this.#main,
+			this.#mascot,
 		);
 		void this.#boot();
 	}
@@ -135,6 +140,7 @@ class FoxApp extends HTMLElement {
 				});
 				return { code: p.code, done };
 			};
+			this.#mascot.watch(this.#conn, this.#chat);
 			this.#conn.onStatus(() => this.#onStatus());
 			this.#conn.on((m, from) => {
 				if (this.#view === "ready") this.#chat.runnerMsg(m, from);

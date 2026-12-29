@@ -15,6 +15,7 @@ lucide:grip-vertical
 lucide:image-plus
 lucide:lightbulb
 lucide:message-square
+lucide:palette
 lucide:refresh-cw
 lucide:server
 lucide:ticket

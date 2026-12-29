@@ -780,6 +780,7 @@ export function createApp({
 <link rel="icon" type="image/png" sizes="48x48" href="${FAVICON}">
 <link rel="manifest" href="/admin/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="stylesheet" href="/admin/assets/${v}/app.css">
+<script type="module" blocking="render" src="/admin/static/${v}/hub/web/src/theme.js"></script>
 <script type="module" src="/admin/static/${v}/hub/web/src/app.js"></script>
 </head>
 <body><fox-app></fox-app></body>

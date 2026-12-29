@@ -43,7 +43,7 @@ import { navigate, routeHash } from "./router.ts";
 import { fillAgentSelect, fillRunnerSelect } from "./runner-select.ts";
 import { runnerTag } from "./session-list.ts";
 import { ToastFeed } from "./toast-feed.ts";
-import { READ_KEY, ReadMarks, type Unread } from "./unread.ts";
+import { READ_KEY, ReadMarks, sessionState, type Unread } from "./unread.ts";
 import { type ChatItem, Transcript } from "./view.ts";
 
 /** What is put back into a session's box (taken-back messages). */
@@ -455,8 +455,12 @@ export class FoxChat extends HTMLElement {
 		this.#announce();
 	}
 
-	/** Tells the page how many sessions are unread (for its title). */
+	/** Tells the page how many sessions are unread (for its title) and whether one waits for an answer (for the mascot). */
 	#announce() {
+		const waiting = this.#sessions.some(
+			(s) => !s.archived && sessionState(s) === "waiting",
+		);
+		this.dispatchEvent(new CustomEvent("fox-waiting", { detail: waiting }));
 		const n = this.#sessions.filter(this.#unread).length;
 		if (n === this.#told) return;
 		this.#told = n;
@@ -1444,5 +1448,7 @@ declare global {
 	interface HTMLElementEventMap {
 		/** How many sessions are unread on this device. */
 		"fox-unread": CustomEvent<number>;
+		/** Whether a session waits for the owner's answer; fired on every look, changed or not. */
+		"fox-waiting": CustomEvent<boolean>;
 	}
 }

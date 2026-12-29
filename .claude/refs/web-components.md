@@ -87,7 +87,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/chat.ts`
 - DOM：light
 - 用途：對話分頁：session 列表、逐字稿、輸入框與 slash 選單、新對話表單、全部關閉流程。
-- 介面：property `conn: BrowserConn`、`store: Store`、`repos: readonly Repo[]`；method `show(id?, compose?)`（路由；`compose`＝`#/chat/new`，FOX-139）、`open(id?, fetch?, compose?)`、`refresh()`、`reset()`、`runnerMsg(m: RunnerMsg, from: RunnerId)`；event `fox-unread`（`number`，未讀數）。
+- 介面：property `conn: BrowserConn`、`store: Store`、`repos: readonly Repo[]`；method `show(id?, compose?)`（路由；`compose`＝`#/chat/new`，FOX-139）、`open(id?, fetch?, compose?)`、`refresh()`、`reset()`、`runnerMsg(m: RunnerMsg, from: RunnerId)`；event `fox-waiting`（有沒有 session 在等 owner 回答，`boolean`；沒變也會發）、`fox-unread`（`number`，未讀數）。
 
 ### `fox-close-review`
 
@@ -144,6 +144,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - DOM：light
 - 用途：header 的「登入已過期」橫幅與「重新登入」按鈕（FOX-53）；只有按鈕會整頁重新載入。
 - 介面：無（放進去就顯示）。
+
+### `fox-mascot`
+
+- 檔案：`hub/web/src/mascot.ts`
+- DOM：light
+- 用途：狐狸主題的看板娘（FOX-288）：蓋在頁面上、不接點擊的一層。寬螢幕右下角依狀態換姿勢（等回答 > 剛完成 30 秒 > 工作中 > 待命），工單變成 Running 時跑過畫面一次；手機不放立繪，減少動態效果時不跑、姿勢不動。素色主題下是空的，不下載圖也不讀工單。姿勢判斷與每格時間在 `mascot-pose.ts`（純函式）。
+- 介面：method `watch(conn, chat)`：聽 hub 的工單提示與 `<fox-chat>` 的 `fox-waiting`；主題由 window 的 `fox-theme` 得知。
 
 ### `fox-multi-select`
 

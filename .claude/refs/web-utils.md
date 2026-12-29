@@ -294,6 +294,18 @@
 - 簽名：`backButton(onclick: () => void): HTMLButtonElement`
 - 用途：回到分頁清單的返回按鈕（FOX-273）：只有左箭頭，「List」在 `aria-label` 與 `title`；只在手機顯示，Repos 分頁則一直顯示（app.css 的 `.back`）。
 
+### `themeButton`
+
+- 檔案：`hub/web/src/theme-button.ts`
+- 簽名：`themeButton(): HTMLButtonElement`
+- 用途：頁首切換素色／狐狸主題的按鈕（FOX-288）；`aria-pressed` 是目前是否為狐狸主題。
+
+### `toggleTheme`
+
+- 檔案：`hub/web/src/theme.ts`
+- 簽名：`toggleTheme(): void`
+- 用途：換成另一個主題、存進 localStorage，並在 window 發 `fox-theme`；目前主題用同檔的 `foxTheme()` 讀。
+
 ### `startPlanner`
 
 - 檔案：`hub/web/src/start-planner.ts`
