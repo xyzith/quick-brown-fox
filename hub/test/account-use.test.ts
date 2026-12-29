@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import {
 	generateSigningKey,
+	type RunnerSettings,
 	type RunnerView,
 	type SigningKey,
 } from "@fox/shared";
@@ -140,6 +141,11 @@ describe("5-hour totals at the relay (FOX-196)", () => {
 			}),
 		);
 
+	const setTotal = (agent: string, total: unknown) =>
+		relay.setSettings("nova", {
+			agents: { [agent]: { total } },
+		} as RunnerSettings);
+
 	beforeEach(async () => {
 		store = new RunnerStore(":memory:");
 		key = await generateSigningKey();
@@ -182,9 +188,9 @@ describe("5-hour totals at the relay (FOX-196)", () => {
 		await status({ one: { ...one, use: 0.1, spent: 4 } });
 		const total = () =>
 			relay.schedulingState("nova", "one").quota?.fiveHourTotal;
-		relay.setTotal("nova", "one", 123);
+		setTotal("one", 123);
 		assert.equal(total(), 123);
-		relay.setTotal("nova", "one", null);
+		setTotal("one", null);
 		near(total(), 40);
 	});
 
@@ -193,9 +199,9 @@ describe("5-hour totals at the relay (FOX-196)", () => {
 			one: { account: "acct-a", use: 0, spent: 0 },
 			none: { use: 0, spent: 0 },
 		});
-		for (const bad of [0, -1, "5", undefined])
-			assert.throws(() => relay.setTotal("nova", "one", bad), RunnerError);
-		assert.throws(() => relay.setTotal("nova", "gone", 5), /no agent gone/);
-		assert.throws(() => relay.setTotal("nova", "none", 5), /not logged in/);
+		for (const bad of [0, -1, "5"])
+			assert.throws(() => setTotal("one", bad), RunnerError);
+		assert.throws(() => setTotal("gone", 5), /no agent gone/);
+		assert.throws(() => setTotal("none", 5), /not logged in/);
 	});
 });

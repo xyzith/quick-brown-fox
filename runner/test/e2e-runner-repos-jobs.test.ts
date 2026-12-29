@@ -9,7 +9,7 @@
  * World: fixtures/repo-runners.ts (NOVA and Rho, repos fox and
  * `win-app`, a made-up stand-in for the spec's Windows-only repo).
  * Shapes this file assumes (FOX-149 leaves them open):
- * - `PUT /admin/api/runners/:id/repos {repos: {<repo>: bool}}` (`rrSetRepos`);
+ * - `PUT /admin/api/runners/:id/settings {repos: {<repo>: bool}}` (`rrSetRepos`);
  * - the skipped repo's daily record (`GET /admin/api/daily` records)
  *   carries the text 「does not handle this repo」 (anywhere in it), and
  *   the Daily tests tab shows it in that repo's row, which is not

@@ -116,8 +116,10 @@ export async function totalSet(
 	agent: string,
 	total: number,
 ) {
-	const path = `/runners/${runner}/agents/${agent}/total`;
-	const r = await agentApi(w.http, "PUT", path, { total });
+	const path = `/runners/${runner}/settings`;
+	const r = await agentApi(w.http, "PUT", path, {
+		agents: { [agent]: { total } },
+	});
 	assert.equal(r.status, 200, `PUT ${path}: ${r.json.error}`);
 }
 

@@ -230,6 +230,29 @@ export class RunnerStore {
 		return r;
 	}
 
+	/**
+	 * Runs `write` in one transaction: if it throws, nothing it wrote stays.
+	 * Inside another `atomic` it is part of that one.
+	 */
+	atomic(write: () => void): void {
+		if (this.#db.isTransaction) {
+			write();
+			return;
+		}
+		this.#db.exec("BEGIN");
+		try {
+			write();
+			this.#db.exec("COMMIT");
+		} catch (e) {
+			this.#db.exec("ROLLBACK");
+			// The setters read their value back, so these may hold what was undone.
+			this.#limits = undefined;
+			this.#testLimits = undefined;
+			this.#repoOff = undefined;
+			throw e;
+		}
+	}
+
 	/** The owner renamed a runner (unique among those not revoked). */
 	rename(id: RunnerId, name: unknown): PairedRunner {
 		const r = this.list().find((x) => x.id === id);
@@ -363,17 +386,12 @@ export class RunnerStore {
 			throw new RunnerError(
 				`limits give runners each a whole number ${RUNNER_LIMIT_MIN}–${RUNNER_LIMIT_MAX}`,
 			);
-		this.#db.exec("BEGIN");
-		try {
-			const ins = this.#db.prepare(
-				`INSERT OR REPLACE INTO ${table} (id, max) VALUES (?, ?)`,
-			);
+		const ins = this.#db.prepare(
+			`INSERT OR REPLACE INTO ${table} (id, max) VALUES (?, ?)`,
+		);
+		this.atomic(() => {
 			for (const [id, max] of Object.entries(limits)) ins.run(id, max);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 	}
 
 	/**
@@ -461,15 +479,10 @@ export class RunnerStore {
 		const off = this.#db.prepare(
 			"INSERT OR REPLACE INTO runner_repo_off (id, repo) VALUES (?, ?)",
 		);
-		this.#db.exec("BEGIN");
-		try {
+		this.atomic(() => {
 			for (const [repo, handles] of Object.entries(repos))
 				(handles ? on : off).run(id, repo);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.#repoOff = undefined;
 		return this.repoOff()[id] ?? [];
 	}

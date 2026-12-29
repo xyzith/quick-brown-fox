@@ -373,12 +373,14 @@ describe("per-runner limits and the quota estimate (FOX-54)", () => {
 	afterEach(() => settle());
 
 	test("limits set through the hub are stored in hub.db and survive a hub restart [FOX-54 AC1]", async () => {
-		const put = await fetch(`${http}/admin/api/runners/limits`, {
-			method: "PUT",
-			headers: { ...(await ownerHeaders()), "X-Fox": "1" },
-			body: JSON.stringify({ limits: { nova: 2, rho: 2 } }),
-		});
-		assert.equal(put.status, 200);
+		for (const id of ["nova", "rho"]) {
+			const put = await fetch(`${http}/admin/api/runners/${id}/settings`, {
+				method: "PUT",
+				headers: { ...(await ownerHeaders()), "X-Fox": "1" },
+				body: JSON.stringify({ limit: 2 }),
+			});
+			assert.equal(put.status, 200);
+		}
 		assert.deepEqual(runners.limits(), { nova: 2, rho: 2 });
 		// A restarted hub opens the same file.
 		const again = new RunnerStore(dbPath);
@@ -428,18 +430,18 @@ describe("per-runner limits and the quota estimate (FOX-54)", () => {
 
 	test("out-of-range limits sent to the hub are refused and nothing changes [FOX-54 AC2]", async () => {
 		relay.setLimits({ nova: 2, rho: 1 });
-		for (const limits of [
-			{ nova: 0, rho: 1 },
-			{ nova: 6, rho: 1 },
-			{ nova: 2, rho: 0 },
-			{ nova: 2, rho: 6 },
+		for (const [id, limit] of [
+			["nova", 0],
+			["nova", 6],
+			["rho", 0],
+			["rho", 6],
 		]) {
-			const res = await fetch(`${http}/admin/api/runners/limits`, {
+			const res = await fetch(`${http}/admin/api/runners/${id}/settings`, {
 				method: "PUT",
 				headers: { ...(await ownerHeaders()), "X-Fox": "1" },
-				body: JSON.stringify({ limits }),
+				body: JSON.stringify({ limit }),
 			});
-			assert.equal(res.status, 400, JSON.stringify(limits));
+			assert.equal(res.status, 400, `${id} ${limit}`);
 			assert.match(((await res.json()) as { error: string }).error, /1–5/);
 		}
 		assert.deepEqual(runners.limits(), { nova: 2, rho: 1 });

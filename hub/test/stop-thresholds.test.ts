@@ -5,6 +5,7 @@ import {
 	generateSigningKey,
 	type RunnerView,
 	type SigningKey,
+	type StopThresholds,
 } from "@fox/shared";
 import { Relay } from "../src/relay.ts";
 import { RunnerError, RunnerStore } from "../src/runners.ts";
@@ -98,7 +99,7 @@ describe("stop thresholds at the relay (FOX-197)", () => {
 		};
 		assert.equal(relay.schedulingState("nova", "one").quota?.ok, false);
 		const t = { five_hour: 95, seven_day: 97 };
-		assert.deepEqual(relay.setThresholds("nova", "one", t), t);
+		relay.setSettings("nova", { agents: { one: { thresholds: t } } });
 		assert.equal(runs, 1);
 		assert.deepEqual(runner.take(), [
 			{ t: "thresholds", accounts: [{ account: "acct-a", ...t }] },
@@ -117,8 +118,8 @@ describe("stop thresholds at the relay (FOX-197)", () => {
 		await status({ one: "acct-a", none: undefined });
 		const t = { five_hour: 95, seven_day: 97 };
 		runner.take();
-		const set = (agent: string, v: unknown) => () =>
-			relay.setThresholds("nova", agent, v);
+		const set = (agent: string, thresholds: StopThresholds) => () =>
+			relay.setSettings("nova", { agents: { [agent]: { thresholds } } });
 		assert.throws(set("one", { ...t, five_hour: 101 }), /from 1 to 100/);
 		assert.throws(set("gone", t), /no agent gone/);
 		assert.throws(set("none", t), /not logged in to an account/);

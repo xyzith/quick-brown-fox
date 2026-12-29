@@ -597,10 +597,12 @@ describe("multi-runner nits left by FOX-106 (FOX-126)", () => {
 			order: ["nova", "lab"],
 		});
 		assert.equal(order.status, 200, order.json.error ?? "");
-		const limits = await ownerApi(w, "PUT", "/runners/limits", {
-			limits: { nova: 1, lab: 1 },
-		});
-		assert.equal(limits.status, 200, limits.json.error ?? "");
+		for (const id of ["nova", "lab"]) {
+			const set = await ownerApi(w, "PUT", `/runners/${id}/settings`, {
+				limit: 1,
+			});
+			assert.equal(set.status, 200, set.json.error ?? "");
+		}
 		await upNit(w, "nova");
 		await upNit(w, "lab");
 		const d = await nitDevice(w);

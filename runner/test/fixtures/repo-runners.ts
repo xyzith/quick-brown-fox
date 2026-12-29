@@ -438,20 +438,22 @@ export async function rrRepoOff(w: RrWorld): Promise<Record<string, string[]>> {
 }
 
 /**
- * Assumed (FOX-149): `PUT /admin/api/runners/:id/repos {repos: {<name>:
- * bool}}` (a patch, like caps) answers `{repoOff: string[]}`, the repos
- * runner `id` does not handle now.
+ * Assumed (FOX-149): `PUT /admin/api/runners/:id/settings {repos:
+ * {<name>: bool}}` (a patch, FOX-303). → the repos runner `id` does not
+ * handle now.
  */
 export async function rrSetRepos(
 	w: RrWorld,
 	id: RunnerId,
 	repos: Record<string, boolean>,
 ): Promise<string[]> {
-	const r = await rrApi(w, "PUT", `/runners/${id}/repos`, { repos });
-	assert.equal(r.status, 200, `PUT /admin/api/runners/${id}/repos: ${r.text}`);
-	const off = r.json.repoOff;
-	assert.ok(Array.isArray(off), `answers repoOff: ${r.text}`);
-	return off as string[];
+	const r = await rrApi(w, "PUT", `/runners/${id}/settings`, { repos });
+	assert.equal(
+		r.status,
+		200,
+		`PUT /admin/api/runners/${id}/settings: ${r.text}`,
+	);
+	return (await rrRepoOff(w))[id] ?? [];
 }
 
 export const rrTicket = (w: RrWorld, id: number) => w.tickets.get(id) as Ticket;

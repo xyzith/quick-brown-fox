@@ -522,7 +522,11 @@ describe("the shared toast in the Runner and 每日測試 tabs (FOX-86)", () => 
 		"Runner: a refused 上限 save and a 上限 out of range show in its <fox-toast>; no error line in the tab [FOX-86 AC4]",
 		async (page) => {
 			await toRunners(page);
-			await refusePut(page, "**/admin/api/runners/limits", "AC4 上限被拒");
+			await refusePut(
+				page,
+				"**/admin/api/runners/nova/settings",
+				"AC4 上限被拒",
+			);
 			await limitsBox(page).fill("2");
 			const limits = novaCard(page);
 			await button(limits, "Save").click();

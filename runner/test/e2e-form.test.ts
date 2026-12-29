@@ -574,7 +574,7 @@ describe("同時執行上限 on <fox-form> (FOX-61)", () => {
 				1,
 			);
 			await sleep(300);
-			assert.deepEqual(sentNow("PUT /admin/api/runners/limits"), []);
+			assert.deepEqual(sentNow("PUT /admin/api/runners/nova/settings"), []);
 			// Only NOVA is paired: the store lists its limit only (FOX-106).
 			assert.deepEqual(runnerStore.limits(), { nova: 3 });
 			// Fixed: the frame and the range line go.
@@ -927,9 +927,9 @@ describe("every migrated form sends what it did before (FOX-61)", () => {
 		assert.equal(await inFoxForm(nova), true);
 		await nova.fill("2");
 		await button(limits, "Save").click();
-		const s = await last("PUT /admin/api/runners/limits");
-		// FOX-106: the card's own runner only.
-		assert.deepEqual(s.body, { limits: { nova: 2 } });
+		const s = await last("PUT /admin/api/runners/nova/settings");
+		// FOX-303: only what changed.
+		assert.deepEqual(s.body, { limit: 2 });
 		await waitFor(() => runnerStore.limits().nova === 2, "stored");
 		relay.setLimits({ nova: 3, rho: 1 });
 		await page.keyboard.press("Escape");

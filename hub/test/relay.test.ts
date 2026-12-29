@@ -897,10 +897,10 @@ describe("new chats and the repos a runner handles (FOX-167)", () => {
 		// Status frames to the runners are not commands.
 		const cmds = (q: FakePeer) => q.take().filter((f) => f.t === "cmd").length;
 		const sent = () => [cmds(rho), cmds(nova)];
-		r.setRepos("rho", { "win-app": false });
+		r.setSettings("rho", { repos: { "win-app": false } });
 		send({ cwd: "work/win-app", prompt: "hi" });
 		assert.deepEqual(sent(), [0, 1], "auto: NOVA handles it");
-		r.setRepos("nova", { "win-app": false });
+		r.setSettings("nova", { repos: { "win-app": false } });
 		send({ cwd: "work/win-app", prompt: "hi", planner: true });
 		assert.deepEqual(sent(), [1, 0], "auto: nobody handles it, the first");
 		b.take();
