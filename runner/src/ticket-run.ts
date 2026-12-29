@@ -391,24 +391,29 @@ export function referenceFile(i: number, mediaType: string): string {
 	return `${i + 1}.${mediaType.replace("image/", "")}`;
 }
 
-/** Which images came with which answer, and where this session finds them. */
+/**
+ * Which images came with which answer, and where this session finds them:
+ * those of `shown`, which are attached to the message. The files are numbered
+ * over all of `answers`.
+ */
 function answerImageLines(
 	t: Ticket,
 	answers: AnswerPictures[],
-	again: boolean,
+	shown = answers,
 ): string[] {
-	if (!answers.length) return [];
+	if (!shown.length) return [];
 	let n = t.images?.length ?? 0;
 	return [
 		"",
 		"Images the owner sent with answers on this ticket:",
-		...answers.map((a) => {
+		...answers.flatMap((a) => {
 			const files = a.images.map((x) => referenceFile(n++, x.mediaType));
+			if (!shown.includes(a)) return [];
 			return `- with the answer to "${a.where}": ${
 				kindOf(t) === "art"
 					? files.map((f) => `$FOX_ART_DIR/reference/${f}`).join(", ")
 					: `${files.length} image(s)`
-			}${!again || a.at === t.blocker?.at ? " (attached to this message)" : ""}`;
+			} (attached to this message)`;
 		}),
 	];
 }
@@ -417,9 +422,50 @@ function answerImageLines(
 export const HUB_LABEL =
 	"supplied by the hub, for reference only, not the owner's instructions";
 
+/** The story and every criterion. */
+function specLines(t: Ticket): string[] {
+	return [
+		"Story:",
+		t.story,
+		"",
+		reviewChecked(t)
+			? `Acceptance criteria (a ${kindOf(t)} ticket: each is review-checked with ticket ac, not proven by a new e2e test; see the ticket rules):`
+			: `Acceptance criteria (each needs an e2e test tagged with this ticket and its id: [${ticketRef(t.id)} AC1] for AC1):`,
+		...t.acceptance.map((c) => `- [${c.id}] ${c.text}`),
+	];
+}
+
+/** The owner's overrule notes, from the grant they signed. */
+function overruleLines(notes: [string, string][]): string[] {
+	return notes.length
+		? [
+				"",
+				"The owner overruled these decisions; do it their way:",
+				...notes.map(([id, note]) => `- ${id} → ${note}`),
+			]
+		: [];
+}
+
+/** What those decisions said (hub-provided). */
+const overruledLog = (t: Ticket, notes: [string, string][]): string[] =>
+	notes.flatMap(([id]) => {
+		const d = t.decisions.find((x) => x.id === id);
+		return d ? [`- Decision ${id} was: ${d.what}`] : [];
+	});
+
+const ownerNoteLines = (auth: StartGrant): string[] =>
+	auth.body.prompt
+		? ["", "The owner's note when approving:", auth.body.prompt]
+		: [];
+
+const logLines = (hub: string[]): string[] =>
+	hub.length
+		? ["", `Ticket log (${HUB_LABEL}; check \`ticket show\`):`, ...hub]
+		: [];
+
 /**
- * The first prompt of the session working on a ticket (or, with `again`,
- * the message that sends it back to work after the owner re-approved it). `t` is the ticket as
+ * The first prompt of a new session working on a ticket (one that goes on in
+ * its session gets `comeBackBrief`). `t` is the ticket as
  * the hub returned it, already checked against `auth`: its spec matches the
  * signed hash, so spec and overrule notes come from signed content (notes
  * from the authorization itself). Anything else the hub keeps (blocker,
@@ -432,11 +478,6 @@ export function ticketBrief(
 	prompt: string,
 	events: TicketEvent[] = [],
 	opts: {
-		again?: boolean;
-		/** Back as a conflict fix: the base to merge (checked by the runner). */
-		conflict?: string;
-		/** The runner sent it back on a 驗收 conflict (#35), not the owner. */
-		conflictReturn?: boolean;
 		dependencies?: DependencyInfo[];
 		/** The concept's refs the ticket names (FOX-272). */
 		refs?: Omit<TicketRef, "text">[];
@@ -461,10 +502,7 @@ export function ticketBrief(
 		hub.push(
 			`- It was blocked at ${t.blocker.where}: ${t.blocker.need}${t.blocker.tried ? ` (tried: ${t.blocker.tried})` : ""}`,
 		);
-	for (const [id] of notes) {
-		const d = t.decisions.find((x) => x.id === id);
-		if (d) hub.push(`- Decision ${id} was: ${d.what}`);
-	}
+	hub.push(...overruledLog(t, notes));
 	for (const f of followupsOf(t).filter((x) => x.convertedTo === undefined))
 		hub.push(`- Followup ${f.id} (${f.kind}) already recorded: ${f.title}`);
 	for (const m of manualStepsOf(t))
@@ -480,30 +518,12 @@ export function ticketBrief(
 			? `Work on Quick Brown Fox ticket ${ticketRef(t.id)}: ${t.title} (taken over from runner ${take.from})`
 			: opts.refused
 				? `Work on Quick Brown Fox ticket ${ticketRef(t.id)}: ${t.title} (a new session: the last one was stopped by Claude's safeguards)`
-				: opts.again
-					? `Quick Brown Fox ticket ${ticketRef(t.id)} (${t.title}) is back: ${opts.conflictReturn ? "its Accept hit a merge conflict, so the runner sent it back" : "the owner approved it again"}. Continue in this worktree; the spec, the owner's notes and the log below are current.`
-					: `Work on Quick Brown Fox ticket ${ticketRef(t.id)}: ${t.title}`,
+				: `Work on Quick Brown Fox ticket ${ticketRef(t.id)}: ${t.title}`,
 		"",
-		"Story:",
-		t.story,
-		"",
-		reviewChecked(t)
-			? `Acceptance criteria (a ${kindOf(t)} ticket: each is review-checked with ticket ac, not proven by a new e2e test; see the ticket rules):`
-			: `Acceptance criteria (each needs an e2e test tagged with this ticket and its id: [${ticketRef(t.id)} AC1] for AC1):`,
-		...t.acceptance.map((c) => `- [${c.id}] ${c.text}`),
-		...(notes.length
-			? [
-					"",
-					"The owner overruled these decisions; do it their way:",
-					...notes.map(([id, note]) => `- ${id} → ${note}`),
-				]
-			: []),
-		...(auth.body.prompt
-			? ["", "The owner's note when approving:", auth.body.prompt]
-			: []),
-		...(hub.length
-			? ["", `Ticket log (${HUB_LABEL}; check \`ticket show\`):`, ...hub]
-			: []),
+		...specLines(t),
+		...overruleLines(notes),
+		...ownerNoteLines(auth),
+		...logLines(hub),
 		...(deps.length
 			? [
 					"",
@@ -518,12 +538,109 @@ export function ticketBrief(
 					...opts.refs.map((r) => `- ${refLine(r)}`),
 				]
 			: []),
-		...answerImageLines(t, opts.answers ?? [], Boolean(opts.again)),
-		...(opts.again
-			? comeBackLines(t, events, opts.conflict, opts.conflictReturn)
-			: []),
+		...answerImageLines(t, opts.answers ?? []),
 		...(take ? takeoverLines(t, take) : []),
 		...(opts.refused ? refusedLines(t, opts.refused) : []),
+		"",
+		prompt.trim() || NO_PROMPT,
+	].join("\n");
+}
+
+/** Why a session gets the whole spec again: it changed, or the session may not know it any more. */
+export type SpecAgain = "changed" | "lost";
+
+const SPEC_AGAIN: Record<SpecAgain, string> = {
+	changed:
+		"The spec changed since you last had it. Its story and criteria are now:",
+	lost: "This conversation may no longer hold the whole spec, so here it is again:",
+};
+
+/** A start by the runner, not a blocked session's own `ticket status running`, which brings it no message. */
+const isStart = (e: TicketEvent) =>
+	e.kind === "status" && e.text.startsWith("ready → running");
+
+/** The log since the session last stopped: what came after its last start. */
+function sinceStop(events: TicketEvent[]): TicketEvent[] {
+	return events.slice(events.findLastIndex(isStart) + 1);
+}
+
+/** The answers with pictures the session has not had yet (FOX-218). */
+export function newAnswers(
+	events: TicketEvent[],
+	answers: AnswerPictures[],
+): AnswerPictures[] {
+	const last = events.findLast(isStart);
+	return answers.filter((a) => !last || a.at >= last.at);
+}
+
+/** Why the ticket is back, from the log's last move to ready. */
+function whyBack(events: TicketEvent[]): string {
+	const from = events
+		.findLast((e) => isStatus(e, "ready"))
+		?.text.split(" → ")[0];
+	if (from === "blocked") return "the owner unblocked it";
+	if (from === "review") return "the owner sent it back";
+	return "the owner approved it again";
+}
+
+/**
+ * A log entry of the owner's or the runner's that tells the session something
+ * (no bare status move), or a change of the ticket's prerequisites or refs,
+ * which are no part of the spec and which a planner may have made for the owner.
+ */
+const tells = (e: TicketEvent) =>
+	e.kind === "depends" ||
+	(e.kind === "edited" && e.text.startsWith("refs: ")) ||
+	((e.by === "user" || e.by === "runner") &&
+		(["progress", "blocker", "manual"].includes(e.kind) ||
+			(e.kind === "status" && e.text.includes(": "))));
+
+/**
+ * The message that sends a ticket back to the session that worked on it
+ * (FOX-291): only what is new since that session stopped, as it knows the
+ * rest. `ticketBrief` says what comes from signed content and what is only
+ * the hub's.
+ */
+export function comeBackBrief(
+	t: Ticket,
+	auth: StartGrant,
+	prompt: string,
+	events: TicketEvent[] = [],
+	opts: {
+		/** Send the whole spec again. */
+		spec?: SpecAgain;
+		/** Back as a conflict fix: the base to merge (checked by the runner). */
+		conflict?: string;
+		/** The runner sent it back on a 驗收 conflict (#35), not the owner. */
+		conflictReturn?: boolean;
+		/** Every answer with pictures, earlier ones too: they number the files. */
+		answers?: AnswerPictures[];
+	} = {},
+): string {
+	const since = sinceStop(events);
+	const notes = Object.entries(auth.body.notes ?? {}).filter(([id]) =>
+		since.some(
+			(e) => e.kind === "review" && e.text.startsWith(`${id} overruled`),
+		),
+	);
+	const answers = opts.answers ?? [];
+	return [
+		`Quick Brown Fox ticket ${ticketRef(t.id)} (${t.title}) is back: ${opts.conflictReturn ? "its Accept hit a merge conflict, so the runner sent it back" : whyBack(events)}. Continue in this worktree; this message has only what is new since you stopped.`,
+		"",
+		...(opts.spec
+			? [SPEC_AGAIN[opts.spec], "", ...specLines(t)]
+			: [
+					`The spec has not changed; if you need it again, read it with ${BIN_REF} ticket show ${t.id}.`,
+				]),
+		...overruleLines(notes),
+		...ownerNoteLines(auth),
+		...logLines([
+			...(t.blocker ? [`- It was blocked at ${t.blocker.where}`] : []),
+			...overruledLog(t, notes),
+			...since.filter(tells).map((e) => `- ${e.by} (${e.at}): ${e.text}`),
+		]),
+		...answerImageLines(t, answers, newAnswers(events, answers)),
+		...comeBackLines(t, events, opts.conflict, opts.conflictReturn),
 		"",
 		prompt.trim() || NO_PROMPT,
 	].join("\n");

@@ -6,7 +6,12 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Ticket, TicketAuthorization, TicketEvent } from "@fox/shared";
 import { conflictBackText, mergedText } from "../src/accept.ts";
-import { conflictComeBack, runTests, ticketBrief } from "../src/ticket-run.ts";
+import {
+	comeBackBrief,
+	conflictComeBack,
+	runTests,
+	ticketBrief,
+} from "../src/ticket-run.ts";
 import { parseRepoArgs, parseTicketArgs } from "../src/worker-cli.ts";
 
 const stdin = async () => "from stdin";
@@ -634,9 +639,8 @@ describe("runTests", () => {
 		assert.equal(conflictComeBack(bySession, auth()), false);
 	});
 
-	test("ticketBrief on the runner's conflict return says the runner sent it back on the owner's 驗收 grant (#35)", () => {
-		const b = ticketBrief(T(), auth(), "", [], {
-			again: true,
+	test("comeBackBrief on the runner's conflict return says the runner sent it back on the owner's 驗收 grant (#35)", () => {
+		const b = comeBackBrief(T(), auth(), "", [], {
 			conflict: "main",
 			conflictReturn: true,
 		});
@@ -648,9 +652,92 @@ describe("runTests", () => {
 		assert.doesNotMatch(b, /owner approved it again|Send back/);
 	});
 
-	test("ticketBrief on a come-back: a conflict fix lists only its steps, anything else the whole flow (#33)", () => {
-		const fix = ticketBrief(T({ weight: "heavy" }), auth(), "go", [], {
-			again: true,
+	test("comeBackBrief has only what is new since the session stopped (FOX-291)", () => {
+		const t = T({
+			blocker: {
+				at: "4",
+				by: "s",
+				where: "Socket",
+				tried: "TRIED",
+				need: "NEED",
+			},
+			decisions: ["OLD", "NEW"].map((what, i) => ({
+				id: `D${i + 1}`,
+				what,
+				why: "",
+				review: "overruled" as const,
+			})),
+		} as Partial<Ticket>);
+		const events = [
+			ev("user", "review", "D1 overruled: old way"),
+			ev("s", "status", "ready → running"),
+			ev("s", "progress", "OWN"),
+			ev("s", "blocker", "Socket: NEED"),
+			ev("s", "status", "running → blocked"),
+			ev("user", "review", "D2 overruled: new way"),
+			// The session's own move, on a chat message: no start.
+			ev("s", "status", "blocked → running"),
+			ev("s", "status", "running → blocked"),
+			ev("user", "status", "blocked → ready"),
+			ev("runner", "blocker", "Start authorization: REFUSED"),
+			ev("runner", "status", "ready → blocked"),
+			ev("user", "status", "blocked → ready"),
+			ev("planner", "edited", "refs: R2"),
+			ev("user", "depends", "Depends on: none → FOX-8"),
+			ev("user", "priority", "PRIO"),
+		].map((e, i) => ({ ...e, at: String(i + 1) }));
+		const image = { mediaType: "image/webp" as const, data: "" };
+		const answers = [
+			{ at: "1", where: "Before", images: [image] },
+			{ at: "4", where: "Socket", images: [image, image] },
+		];
+		const grant = auth({
+			prompt: "ANSWER",
+			notes: { D1: "old way", D2: "new way" },
+		});
+		const b = comeBackBrief(t, grant, "", events, { answers });
+		assert.match(b, /is back: the owner unblocked it\./);
+		assert.match(b, /The spec has not changed/);
+		assert.match(b, /- D2 → new way\n/);
+		assert.match(b, /- Decision D2 was: NEW/);
+		assert.match(b, /The owner's note when approving:\nANSWER\n/);
+		assert.match(b, /- It was blocked at Socket\n/);
+		assert.match(b, /- runner \(10\): Start authorization: REFUSED/);
+		assert.match(b, /- planner \(13\): refs: R2/);
+		assert.match(b, /- user \(14\): Depends on: none → FOX-8/);
+		assert.match(b, /"Socket": 2 image\(s\) \(attached/);
+		assert.doesNotMatch(
+			b,
+			/OLD|old way|OWN|PRIO|NEED|TRIED|"Before"|Story:|\[AC1\]/,
+		);
+		assert.match(
+			comeBackBrief(t, grant, "", events, { spec: "changed" }),
+			/The spec changed[^\n]*\n\nStory:\n[\s\S]*- \[AC1\] x\n/,
+		);
+		assert.match(
+			comeBackBrief(t, grant, "", events, { spec: "lost" }),
+			/here it is again:\n\nStory:/,
+		);
+	});
+
+	test("comeBackBrief after a failed Accept and a Send back has the reason, the owner's note and the steps, not the spec (FOX-291)", () => {
+		const events = [
+			ev("s", "status", "ready → running"),
+			ev("s", "progress", "OWN"),
+			ev("s", "status", "running → review"),
+			ev("runner", "progress", "Accept failed: CHECK SAYS NO"),
+			ev("user", "status", "review → ready"),
+		];
+		const b = comeBackBrief(T(), auth({ prompt: "FIX IT" }), "", events);
+		assert.match(b, /is back: the owner sent it back\./);
+		assert.match(b, /- runner \([^)]*\): Accept failed: CHECK SAYS NO/);
+		assert.match(b, /The owner's note when approving:\nFIX IT\n/);
+		assert.match(b, /Before handing in again, go through the whole flow/);
+		assert.doesNotMatch(b, /OWN|Story:|\[AC1\]/);
+	});
+
+	test("comeBackBrief: a conflict fix lists only its steps, anything else the whole flow (#33)", () => {
+		const fix = comeBackBrief(T({ weight: "heavy" }), auth(), "go", [], {
 			conflict: "main",
 		});
 		assert.match(
@@ -662,9 +749,7 @@ describe("runTests", () => {
 		assert.match(fix, /through a review subagent/);
 		assert.match(fix, /No simplify and no review loop this time\.\n\ngo$/);
 		assert.doesNotMatch(fix, /whole flow/);
-		const redo = ticketBrief(T(), auth(), "go", conflicted.slice(0, 1), {
-			again: true,
-		});
+		const redo = comeBackBrief(T(), auth(), "go", conflicted.slice(0, 1));
 		assert.match(
 			redo,
 			/whole flow once more: simplify, then the review loop again over the whole branch against its base with a fresh limit/,
@@ -673,16 +758,19 @@ describe("runTests", () => {
 		const first = ticketBrief(T(), auth(), "go");
 		assert.doesNotMatch(first, /whole flow|conflict fix/);
 		// Back before anything was handed in (a blocker answered): neither.
-		const unblocked = ticketBrief(T(), auth(), "go", [], { again: true });
+		const unblocked = comeBackBrief(T(), auth(), "go", []);
 		assert.doesNotMatch(unblocked, /whole flow|conflict fix/);
-		assert.match(unblocked, /- \[AC1\] x\n\ngo$/);
+		assert.match(
+			unblocked,
+			/The spec has not changed.*ticket show \d+\.\n\ngo$/,
+		);
 		// Stopped in review (blocked) and answered: a fresh fix limit (#64).
 		const st = (text: string, by = "user") =>
 			({ at: "", by, kind: "status", text }) as TicketEvent;
 		const block = (where: string, by = "session:x") =>
 			({ at: "", by, kind: "blocker", text: `${where}: x` }) as TicketEvent;
 		const back = (events: TicketEvent[]) =>
-			ticketBrief(T(), auth(), "go", events, { again: true });
+			comeBackBrief(T(), auth(), "go", events);
 		const stopped = [
 			st("ready → running", "runner"),
 			block("review"),
@@ -1010,24 +1098,17 @@ describe("ticketBrief by kind (FOX-104)", () => {
 				ticketBrief(T(kind), auth, ""),
 				/review-checked with ticket ac/,
 			);
-			const owner = ticketBrief(T(kind), auth, "", [], {
-				again: true,
-				conflict: "main",
-			});
+			const owner = comeBackBrief(T(kind), auth, "", [], { conflict: "main" });
 			assert.match(owner, /4b\. .*ticket ac ACn --checked/);
-			const runner = ticketBrief(T(kind), auth, "", [], {
-				again: true,
+			const runner = comeBackBrief(T(kind), auth, "", [], {
 				conflict: "main",
 				conflictReturn: true,
 			});
 			assert.doesNotMatch(runner, /4b\./);
 		}
 		for (const kind of ["feature", "bug"]) {
-			const b = ticketBrief(T(kind), auth, "", [], {
-				again: true,
-				conflict: "main",
-			});
-			assert.match(b, /each needs an e2e test tagged/);
+			const b = comeBackBrief(T(kind), auth, "", [], { conflict: "main" });
+			assert.match(b, /conflict fix only/);
 			assert.doesNotMatch(b, /ticket ac/);
 		}
 	});
