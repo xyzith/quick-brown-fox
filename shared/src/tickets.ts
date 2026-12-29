@@ -127,6 +127,12 @@ export interface Blocker {
 	images?: BlockerImage[];
 	/** The last this many of `images` are shown to compare with only, not to pick (FOX-218). */
 	comparisons?: number;
+	/**
+	 * What the candidates (`images` less the comparisons) are of, when the
+	 * session said (FOX-292): the first `images` of them are of the first
+	 * resource, and so on, all of them covered.
+	 */
+	resources?: { name: string; images: number }[];
 }
 
 /**

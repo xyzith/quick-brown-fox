@@ -4,7 +4,7 @@
  * listed media type (view.ts / imageProblem checked them), so they make no
  * request. A click shows the image big in a <dialog>; Esc or a click closes
  * it. With `removable`, each thumbnail has a remove button (an x icon) that fires `fox-thumb-remove`
- * with its index. With `numbered`, each shows its number, from 1: "Image"
+ * with its index. With `numbered`, each shows its number, from `first` (1): "Image"
  * for pictures the owner picks from by it (FOX-176), "Comparison" for ones only
  * to compare with, which say so on the thumbnail (FOX-218). An animation
  * (FOX-293) plays in its thumbnail, and big with controls (<fox-animation>).
@@ -21,6 +21,7 @@ export class FoxThumbs extends HTMLElement {
 	#images: Shown[] = [];
 	#removable = false;
 	#numbered?: "Image" | "Comparison";
+	#first = 1;
 	/** Built nodes by image, so a change keeps the others (and their focus). */
 	#nodes = new WeakMap<Shown, HTMLElement>();
 
@@ -36,6 +37,13 @@ export class FoxThumbs extends HTMLElement {
 
 	set numbered(v: "Image" | "Comparison") {
 		this.#numbered = v;
+		this.#nodes = new WeakMap();
+		this.#render();
+	}
+
+	/** The first image's number (FOX-292: a resource's share of a round). */
+	set first(v: number) {
+		this.#first = v;
 		this.#nodes = new WeakMap();
 		this.#render();
 	}
@@ -63,7 +71,7 @@ export class FoxThumbs extends HTMLElement {
 				: el("img.thumb", { src: imageSrc(img), alt: "Image" });
 		thumb.onclick = () => this.#show(img);
 		if (this.#numbered) {
-			const n = this.#images.indexOf(img) + 1;
+			const n = this.#images.indexOf(img) + this.#first;
 			thumb.alt = `${this.#numbered} ${n}`;
 			return el(
 				"span.thumb-box",

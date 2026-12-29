@@ -105,6 +105,37 @@ describe("parseTicketArgs", () => {
 		);
 	});
 
+	test("a blocker's --resource takes the --image flags after it (FOX-292)", async () => {
+		const { args } = await parseTicketArgs(
+			[
+				...["blocker", "--where", "W", "--need", "N"],
+				...["--resource", "Lamp", "--image", "/a/1.png", "--image", "/a/2.png"],
+				...["--compare", "/a/now.png"],
+				...["--resource", "Clock", "--image", "/a/3.png:80,/a/4.png:120"],
+			],
+			stdin,
+		);
+		assert.deepEqual(args, {
+			where: "W",
+			need: "N",
+			images: [
+				"/a/1.png",
+				"/a/2.png",
+				// An animation is one of its resource's images (FOX-293).
+				[
+					{ file: "/a/3.png", ms: 80 },
+					{ file: "/a/4.png", ms: 120 },
+				],
+				"/a/now.png",
+			],
+			comparisons: 1,
+			resources: [
+				{ name: "Lamp", images: 2 },
+				{ name: "Clock", images: 1 },
+			],
+		});
+	});
+
 	test("FILE:MS,FILE:MS makes one animation of its cells (FOX-293)", async () => {
 		const base = ["blocker", "--where", "W", "--need", "N"];
 		const parsed = await parseTicketArgs(

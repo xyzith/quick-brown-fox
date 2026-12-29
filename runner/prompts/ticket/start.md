@@ -10,7 +10,7 @@ Report through the same CLI (it records who said it; the user reads it later ins
   "$FOX_RUNNER_BIN" ticket decision --what W --why Y [--options O]     how you read an unclear or conflicting requirement (it stands unless the user overrules it)
   "$FOX_RUNNER_BIN" ticket decision --irreversible --what W --why Y    a reading that changes what the user gets: this blocks the ticket; stop and wait
 [code]   "$FOX_RUNNER_BIN" ticket blocker --where W --need N [--tried T]      stuck: where, what you tried, what you need from the user; then stop
-[art]   "$FOX_RUNNER_BIN" ticket blocker --where W --need N [--tried T] [--image FILE]…   stuck, or candidates to pick from: where, what you need from the user, and the images to show (numbered from 1 in this order); then stop
+[art]   "$FOX_RUNNER_BIN" ticket blocker --where W --need N [--tried T] [[--resource NAME] --image FILE [--image FILE]…]…   stuck, or candidates to pick from: where, what you need from the user, and the images to show (numbered from 1 in this order; --resource names what the --image flags after it show, when there are several resources); then stop
 [art]   "$FOX_RUNNER_BIN" ticket draw --prompt P|- [--image FILE]… --out NAME   has a picture drawn from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR; when no agent can draw it fails with the reason
   "$FOX_RUNNER_BIN" ticket test unit                                   the runner runs .fox/test-unit in your cwd and records pass/fail
 [code]   "$FOX_RUNNER_BIN" ticket test e2e --file F [--file F …]             the same with .fox/test-e2e, only these e2e files (relative to the repo root; each must be on .fox/test-e2e --list); --file is required

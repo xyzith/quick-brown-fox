@@ -6,6 +6,8 @@ import {
 	candidateAnswerText,
 	candidateCount,
 	picksCandidate,
+	resourceAnswersText,
+	resourceGroups,
 } from "../src/index.ts";
 
 const img = { mediaType: "image/png", data: "iVBORw0KGgo=" };
@@ -44,6 +46,43 @@ describe("answers to candidates", () => {
 		assert.equal(
 			candidateAnswerText(b, { action: "answer", image: 3, text: "shorter" }),
 			'The owner\'s answer to "Round 3: fox": image 3 is picked, and the owner writes:\nshorter',
+		);
+	});
+
+	test("a round of several resources: numbers go on, each answer stands under its name (FOX-292)", () => {
+		const resources = [
+			{ name: "Lamp", images: 2 },
+			{ name: "Clock", images: 1 },
+			{ name: "Door", images: 3 },
+		];
+		assert.deepEqual(resourceGroups({ resources }), [
+			{ name: "Lamp", first: 1, count: 2 },
+			{ name: "Clock", first: 3, count: 1 },
+			{ name: "Door", first: 4, count: 3 },
+		]);
+		assert.deepEqual(resourceGroups({}), []);
+		assert.deepEqual(resourceGroups({ resources: resources.slice(1, 2) }), []);
+		assert.equal(
+			resourceAnswersText(
+				blocker(),
+				[
+					{ name: "Lamp", answer: { action: "use", image: 2, text: "" } },
+					{ name: "Clock", answer: { action: "redraw", text: "too thin" } },
+					{ name: "Door" },
+				],
+				" all warmer\n",
+			),
+			[
+				'The owner\'s answer to "Round 3: fox", one resource at a time:',
+				"Lamp: use image 2. It is the final pick.",
+				"Clock: none of them. Only this resource is rejected; redraw it. The reason:\ntoo thin",
+				"Door: not answered yet.",
+				"The owner's comment on the whole round:\nall warmer",
+			].join("\n\n"),
+		);
+		assert.doesNotMatch(
+			resourceAnswersText(blocker(), [{ name: "Lamp" }], " "),
+			/whole round/,
 		);
 	});
 

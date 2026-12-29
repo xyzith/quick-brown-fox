@@ -94,7 +94,7 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket ref R1   (a reference document this ticket names, in full; no other can be read)
   fox-runner ticket progress TEXT|-
   fox-runner ticket decision --what W --why Y [--options O] [--irreversible]
-  fox-runner ticket blocker --where W --need N [--tried T] [--image FILE]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; FILE:MS,FILE:MS,… instead of FILE is one animated picture: its cells in playing order, each with its time in ms; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; the runner sends small copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together)
+  fox-runner ticket blocker --where W --need N [--tried T] [[--resource NAME] --image FILE [--image FILE]...]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; FILE:MS,FILE:MS,… instead of FILE is one animated picture: its cells in playing order, each with its time in ms; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; --resource: what the --image flags after it, up to the next --resource, are pictures of, so that the owner answers each resource on its own; the runner sends small copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together)
   fox-runner ticket draw --prompt P|- [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; fails with the reason when none can draw)
   fox-runner ticket followup --title T --note N [--kind existing|unfinished]   (default existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
   fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only)
@@ -288,6 +288,8 @@ export async function parseTicketArgs(
 	const images: ImageFiles[] = [];
 	// `ticket blocker --compare F` (FOX-218).
 	const compare: ImageFiles[] = [];
+	// `ticket blocker --resource NAME` (FOX-292): owns the --image flags after it.
+	const resources: { name: string; images: number }[] = [];
 	let irreversible = false;
 	// FOX-179: `ticket test e2e --red`, a feature ticket's RED run.
 	let red = false;
@@ -304,9 +306,13 @@ export async function parseTicketArgs(
 			const v = rest[++i];
 			if (v === undefined) throw new Error(`${a} needs a value`);
 			if (a === "--file") files.push(v);
-			else if (a === "--image" && (op === "blocker" || op === "draw"))
+			else if (a === "--resource" && op === "blocker")
+				resources.push({ name: v, images: 0 });
+			else if (a === "--image" && (op === "blocker" || op === "draw")) {
 				images.push(op === "blocker" ? imageFiles(v) : resolve(v));
-			else if (a === "--compare" && op === "blocker")
+				const of = resources.at(-1);
+				if (of) of.images++;
+			} else if (a === "--compare" && op === "blocker")
 				compare.push(imageFiles(v));
 			else if (a === "--status" && op === "list") statuses.push(v);
 			else flags[a.slice(2)] = v === "-" ? await stdin() : v;
@@ -383,6 +389,7 @@ export async function parseTicketArgs(
 					// The ones to compare with come last (Blocker.comparisons).
 					...(images.length && { images: [...images, ...compare] }),
 					...(compare.length && { comparisons: compare.length }),
+					...(resources.length && { resources }),
 				},
 			};
 		case "followup":

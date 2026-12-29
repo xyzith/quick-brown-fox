@@ -37,6 +37,8 @@ import {
 	priorityOf,
 	quotaNextChange,
 	reassignBlock,
+	resourceAnswersText,
+	resourceGroups,
 	reviewChecked,
 	runnersInOrder,
 	sumContextStats,
@@ -52,10 +54,12 @@ import {
 } from "../../../shared/src/index.ts";
 import { backButton } from "./back-button.ts";
 import "./attach.ts";
+import type { FoxAttach } from "./attach.ts";
 import "./confirm.ts";
 import type { FoxConfirm } from "./confirm.ts";
 import { answer, BusyKeys, el, reconcile, request, setText } from "./dom.ts";
 import { type FormSubmit, formText } from "./form.ts";
+import "./resource-pick.ts";
 import { conceptHref, sessionHref, ticketHref } from "./router.ts";
 import { fillRunnerSelect } from "./runner-select.ts";
 import "./tag.ts";
@@ -295,7 +299,11 @@ export class FoxTicketDetail extends HTMLElement {
 	}
 
 	/** What the blocker shows to pick from, each with its number, then what to compare with. */
-	#blockerImages(b: Blocker) {
+	#blockerImages(t: Ticket & { blocker: Blocker }) {
+		const b = t.blocker;
+		// FOX-292: the form shows each resource's own.
+		if (t.status === "blocked" && picksCandidate(t) && resourceGroups(b).length)
+			return [];
 		// Set once per blocker: every load has new objects, which would build the
 		// thumbnails anew and start an animation over (FOX-293).
 		const of = `${b.by} ${b.at}`;
@@ -424,7 +432,7 @@ export class FoxTicketDetail extends HTMLElement {
 					),
 					el("div", {}, `Needs from you: ${t.blocker.need}`),
 					t.blocker.tried ? el("div.sub", {}, `Tried: ${t.blocker.tried}`) : "",
-					...this.#blockerImages(t.blocker),
+					...this.#blockerImages({ ...t, blocker: t.blocker }),
 					this.#holdNote(t),
 				),
 			// FOX-110: the actions first, so they show without scrolling.
@@ -856,6 +864,7 @@ export class FoxTicketDetail extends HTMLElement {
 	 * blocker, so a new round starts with nothing picked or typed.
 	 */
 	#pickForm(b: Blocker): HTMLElement {
+		if (resourceGroups(b).length) return this.#resourceForm(b);
 		return this.#field(`pick:${b.at}`, () => {
 			const picks = Array.from({ length: candidateCount(b) }, (_, i) =>
 				el("input", {
@@ -920,17 +929,78 @@ export class FoxTicketDetail extends HTMLElement {
 					b,
 					action === "redraw" ? { action, text } : { action, image, text },
 				);
-				// One that cannot be attached is said in the toast; nothing is sent.
-				if (!(await attach.settled())) return;
-				await this.#act({
-					a: "move",
-					to: "ready",
-					prompt,
-					images: attach.images,
-				});
+				await this.#sendAnswer(prompt, attach);
 			};
 			return form;
 		});
+	}
+
+	/**
+	 * The answer to a round of several resources (FOX-292): one section each
+	 * with its candidates, then what is only to compare with and a comment on
+	 * the whole round, all sent at once. Built once per blocker too.
+	 */
+	#resourceForm(b: Blocker): HTMLElement {
+		return this.#field(`pick:${b.at}`, () => {
+			const images = b.images ?? [];
+			const attach = el("fox-attach");
+			const picks = resourceGroups(b).map((group) => {
+				const start = group.first - 1;
+				const pick = Object.assign(el("fox-resource-pick"), {
+					group,
+					images: images.slice(start, start + group.count),
+				});
+				attach.pasteFrom(pick.box);
+				return pick;
+			});
+			const overall = el("textarea", {
+				name: "overall",
+				rows: "3",
+				"data-missing": "Answer at least one resource, or write a comment",
+			});
+			attach.pasteFrom(overall);
+			const form = el(
+				"fox-form",
+				{},
+				...picks,
+				Object.assign(el("fox-thumbs"), {
+					numbered: "Comparison" as const,
+					images: images.slice(candidateCount(b)),
+				}),
+				el("fox-field", { label: "Overall comment" }, overall),
+				el(
+					"div.actions",
+					{},
+					attach,
+					el("button.primary", { type: "submit" }, "Send answers"),
+				),
+			);
+			// Before the form's own check: what is needed follows the actions.
+			form.addEventListener(
+				"submit",
+				() => {
+					for (const p of picks) p.prepare();
+					overall.required = picks.every((p) => !p.answer);
+				},
+				{ capture: true },
+			);
+			form.submit = async (d) => {
+				const prompt = resourceAnswersText(
+					b,
+					picks.map((p) => ({ name: p.group.name, answer: p.answer })),
+					formText(d, "overall"),
+				);
+				await this.#sendAnswer(prompt, attach);
+			};
+			return form;
+		});
+	}
+
+	/** Unblocks with the owner's answer and its images. */
+	async #sendAnswer(prompt: string, attach: FoxAttach) {
+		// One that cannot be attached is said in the toast; nothing is sent.
+		if (!(await attach.settled())) return;
+		await this.#act({ a: "move", to: "ready", prompt, images: attach.images });
 	}
 
 	/** 解除卡點 (blocked), 驗收 (review with a delivery) or 開工 (ready). */

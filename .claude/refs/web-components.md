@@ -173,6 +173,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 用途：配對卡：裝置名稱、開始配對、顯示要在該 runner 輸入的碼並等確認；未配對頁的（任一台在線的 runner，多台在線時有「Runner」選單，預設是 owner 順序中第一台在線的，FOX-106），以及 Runner 分頁對任一台 runner 的（FOX-59）。
 - 介面：property `pair?: (name: string) => Promise<PairStart>`、`online: boolean`、`runner: RunnerId`、`runnerName: string`（畫面上的名稱）；後三個由 Runner 分頁直接設；method `statusChanged(conn: DeviceConn)`（未配對頁用，`fox-app` 在連線狀態改變與畫出未配對頁時呼叫：卡片自己列出在線的 runner（兩台以上才顯示選單）、挑預設的那台並設好那三個）；event `fox-paired`（`{pub, runner}`）。
 
+### `fox-resource-pick`
+
+- 檔案：`hub/web/src/resource-pick.ts`
+- DOM：light
+- 用途：art 工單一輪有多個資源時，其中一個資源的回答區塊（FOX-292）：名稱、它的候選圖、要選／要改／都不行／還不回答、選哪張、意見框。放在工單詳細頁的 `<fox-form>` 裡，一個資源一個。
+- 介面：property `group: ResourceGroup`、`images: BlockerImage[]`（放進頁面前設好），唯讀 `box`（意見框，給 `attach.pasteFrom`）、`answer: ResourceAnswer | undefined`（undefined = 還沒回答）；method `prepare()`（表單檢查前呼叫：依選的動作設必填與缺少時的說明）。
+
 ### `fox-repos`
 
 - 檔案：`hub/web/src/repos-tab.ts`
@@ -262,13 +269,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/thumbs.ts`
 - DOM：light
 - 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。逐格動畫（FOX-293）在縮圖裡就循環播放，大圖多一列控制（`fox-animation`）。
-- 介面：property `images: (ChatImage | Animation)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）；event `fox-thumb-remove`（`number`，第幾張）。
+- 介面：property `images: (ChatImage | Animation)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
 
 ### `fox-ticket-detail`
 
 - 檔案：`hub/web/src/ticket-detail.ts`
 - DOM：light
-- 用途：單張工單的詳細頁，標題列（最前面是優先序圖示 `prioIcon`，與列表相同，FOX-237）與卡點下是一欄 `section.ticket-card.card-<名稱>` 卡片（FOX-110，各有 h3 標題列；順序：Actions（狀態動作、補充指示、開工框、優先序與前提）→ Story → Acceptance criteria → Tests → Decisions → Follow-ups → Manual steps → Session → Log）：規格（含工單圖片的縮圖 `<fox-thumbs>`，點開 lightbox，FOX-97）、卡點（有候選圖時附編號縮圖，FOX-176；art 工單的候選圖另有選圖回答表單 `#pickForm`：選定、指定修改、全部退回或直接寫，可附圖，FOX-218；回答附的圖在「Images sent with answers」卡片）、優先序、前提、條件（refactor／docs／art 工單顯示「Review-checked」與說明，不顯示 e2e 狀態，FOX-104）、測試、決定、後續事項、人工步驟（勾選、新增、刪除，FOX-75）、狀態移動、開工／驗收（有未完成的驗收前人工步驟時停用；runner 回報驗收進行中時忙碌，FOX-96）、session 與紀錄。
+- 用途：單張工單的詳細頁，標題列（最前面是優先序圖示 `prioIcon`，與列表相同，FOX-237）與卡點下是一欄 `section.ticket-card.card-<名稱>` 卡片（FOX-110，各有 h3 標題列；順序：Actions（狀態動作、補充指示、開工框、優先序與前提）→ Story → Acceptance criteria → Tests → Decisions → Follow-ups → Manual steps → Session → Log）：規格（含工單圖片的縮圖 `<fox-thumbs>`，點開 lightbox，FOX-97）、卡點（有候選圖時附編號縮圖，FOX-176；art 工單的候選圖另有選圖回答表單 `#pickForm`：選定、指定修改、全部退回或直接寫，可附圖，FOX-218；一輪有多個資源時改成每個資源一區的 `#resourceForm`，候選圖在表單裡，FOX-292；回答附的圖在「Images sent with answers」卡片）、優先序、前提、條件（refactor／docs／art 工單顯示「Review-checked」與說明，不顯示 e2e 狀態，FOX-104）、測試、決定、後續事項、人工步驟（勾選、新增、刪除，FOX-75）、狀態移動、開工／驗收（有未完成的驗收前人工步驟時停用；runner 回報驗收進行中時忙碌，FOX-96）、session 與紀錄。
 - 介面：property `data: {ticket, events, list, answerImages?}`、`runner: RunnerBoard`（`{runners, order}`：各 runner 的狀態、名稱、上限與順序，FOX-106；開工是否停用，FOX-54；沒有 ranOn 的 ready 工單在開工旁有「開工於」runner 選單，FOX-59；有 ranOn 的 ready 工單有「改派到 X」，不能改派時停用並在 `span.reassign-off` 說明原因，FOX-65）、`repos: readonly Repo[]`、唯讀 `ticketId`；event `fox-ticket-action`（`TicketActionDetail`；含 `reassign {runner}`，FOX-65；以 `request` 發出，聽的一方用 `answer` 交回請求的 promise，發的按鈕忙碌到它結束（FOX-84））、`fox-ticket-edit`（`number`）、`fox-ticket-back`（`null`）、`fox-open-session`（`string`）。
 
 ### `fox-ticket-form`

@@ -1398,6 +1398,12 @@ export class TicketStore {
 					...b,
 					...(images?.length && { images }),
 					...(comparisons && { comparisons }),
+					...(args.resources !== undefined && {
+						resources: resourcesIn(
+							args.resources,
+							(images?.length ?? 0) - comparisons,
+						),
+					}),
 				});
 				this.#event(id, by, "blocker", `${b.where}: ${b.need}`);
 				return this.#status(t, "blocked", by);
@@ -1815,6 +1821,27 @@ function comparisonsIn(args: Record<string, unknown>, images: number): number {
 	if (!Number.isInteger(n) || Number(n) < 0 || Number(n) > images)
 		throw new TicketError("comparisons must be a number of the images");
 	return Number(n);
+}
+
+/** Which resource each of a blocker's candidates is of, in their order (FOX-292). */
+function resourcesIn(
+	v: unknown,
+	candidates: number,
+): NonNullable<Blocker["resources"]> {
+	const list = (Array.isArray(v) ? v : []).map((r) => ({
+		name: typeof r?.name === "string" ? r.name.trim() : "",
+		images: r?.images,
+	}));
+	if (
+		!list.length ||
+		list.some((r) => !r.name || !Number.isInteger(r.images) || r.images < 1) ||
+		new Set(list.map((r) => r.name)).size < list.length ||
+		list.reduce((n, r) => n + r.images, 0) !== candidates
+	)
+		throw new TicketError(
+			"resources: each needs a name of its own and its images right after it, and every image to pick from belongs to one",
+		);
+	return list;
 }
 
 function criteria(texts: string[]): Criterion[] {

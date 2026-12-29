@@ -174,4 +174,26 @@ describe("the owner's answer to candidates (FOX-218)", () => {
 			/a number of the images/,
 		);
 	});
+
+	test("resources cover the candidates, each with a name of its own (FOX-292)", () => {
+		const of = (...list: [string, number][]) =>
+			list.map(([name, images]) => ({ name, images }));
+		const { s, id } = blocked("art", {
+			resources: of([" Lamp ", 1], ["Clock", 1]),
+		});
+		assert.deepEqual(
+			s.get(id)?.blocker?.resources,
+			of(["Lamp", 1], ["Clock", 1]),
+		);
+		for (const args of [
+			{ resources: of(["Lamp", 1]) },
+			{ resources: of(["Lamp", 1], ["Lamp", 1]) },
+			{ resources: of(["Lamp", 2], ["Clock", 0]) },
+			{ resources: of(["", 1], ["Clock", 1]) },
+			{ resources: of(["Lamp", 1], ["Clock", 1]), comparisons: 1 },
+			{ resources: [null, null] },
+			{ resources: "Lamp" },
+		])
+			assert.throws(() => blocked("art", args), /a name of its own/);
+	});
 });

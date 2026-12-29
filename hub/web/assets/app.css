@@ -401,7 +401,14 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .decision.overruled strong { text-decoration: line-through; }
 .picks { border: 0; margin: 0; padding: 0; display: flex; gap: 4px 14px; flex-wrap: wrap; }
 .picks label { color: var(--text); }
+/* One resource of a round and the owner's answer about it (FOX-292). */
+.resource { min-width: 0; margin: 0; padding: 8px 10px 10px; display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.resource:has([aria-invalid="true"]) { border-color: var(--bad); }
+.resource legend { padding: 0 4px; font-weight: 600; }
+.resource fox-thumbs { margin-top: 0; }
 .ticket .actions, .decision .actions, .followup .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* An attached picture makes the row taller, not its buttons (FOX-292). */
+.ticket .actions:has(> fox-attach) { align-items: center; }
 .ticket .actions input.approve-input { flex: 1; min-width: 12em; }
 .wt-row .approve-note { flex-basis: 100%; white-space: pre-wrap; }
 .ticket .log { list-style: none; padding: 0; font-size: 13px; }
