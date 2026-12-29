@@ -8,6 +8,7 @@ import {
 	RUNNER_LIMIT_MIN,
 	type RunnerId,
 	type RunnerInstall,
+	type RunnerSettings,
 	type RunnerShutdown,
 } from "../../../shared/src/index.ts";
 import type { AgentCardView } from "./agent-card.ts";
@@ -24,8 +25,10 @@ import {
 	setText,
 } from "./dom.ts";
 import { formText } from "./form.ts";
+import { HubValue } from "./hub-value.ts";
 import { type RunnerCommand, runCommand } from "./runner-command.ts";
 import type { PairedRunner } from "./runners.ts";
+import { emit } from "./ticket-util.ts";
 
 /** What the page knows of a runner now (the hub's {t:"runner"} frame). */
 export interface RunnerCardView {
@@ -55,16 +58,23 @@ export interface RunnerCardView {
 const shutdownText = ({ busy }: RunnerShutdown) =>
 	busy ? `preparing to shut down · ${busy} busy` : "safe to shut down";
 
-/** detail of `fox-runner-limit` and `fox-runner-test-limit`. */
-export interface RunnerLimitDetail {
-	runner: RunnerId;
-	limit: number;
-}
+/** A setting that is a whole number from `min` to `max`. */
+const numberBox = (name: string, min: number, max: number) =>
+	new HubValue(
+		el("input", {
+			type: "number",
+			name,
+			required: true,
+			min: String(min),
+			max: String(max),
+			step: "1",
+		}),
+	);
 
-/** detail of `fox-runner-repos`: the repos the owner turned on or off (FOX-149). */
-export interface RunnerReposDetail {
+/** detail of `fox-runner-settings`: what the owner changed, saved all or nothing (FOX-303). */
+export interface RunnerSettingsDetail {
 	runner: RunnerId;
-	repos: Record<string, boolean>;
+	settings: RunnerSettings;
 }
 
 /** detail of `fox-runner-rename`. */
@@ -76,25 +86,26 @@ export interface RunnerRenameDetail {
 /**
  * <fox-runner-card>: one runner's card in the Runner tab (FOX-105; FOX-106:
  * one per pairing record, any number). The card itself (FOX-165) shows only
- * a grip to drag it by (`<fox-runners>` does the reordering), its name,
- * online, the auto-start state with its switch and 「Prepare to shut down」
- * (FOX-262), its claude CLI's version (FOX-223), its agents (FOX-177: one
- * `<fox-agent-card>` each, with its login and quota; 「No agents yet」 when
- * it has none), 「Add agent」 and 「Details」. The
- * details dialog (a modal `<dialog>`) holds the rest: 「Rename」, pairing
- * code, install, max concurrent tickets and test jobs, retention, its repos
- * (FOX-149), one `<fox-agent-details>` per agent (FOX-224: thresholds,
- * 5-hour total, label, Delete), 「Pair with this browser」 and Revoke; it is
- * updated in place like the card. What the runner and its agents take is
- * set in `<fox-ability-matrix>`.
+ * a row with a grip to drag it by (`<fox-runners>` does the reordering), its
+ * name, online, its claude CLI's version (FOX-223) and 「Details」; a row with
+ * the auto-start state, its switch and 「Prepare to shut down」 (FOX-262); its
+ * agents (FOX-177: one `<fox-agent-card>` each, with its login and quota;
+ * 「No agents yet」 when it has none); and 「Add agent」. The details dialog
+ * (a modal `<dialog>`) holds the rest: 「Rename」, pairing code, install, the
+ * settings, 「Pair with this browser」 and Revoke; it is updated in place
+ * like the card. What the runner and its agents take is set in
+ * `<fox-ability-matrix>`.
+ *
+ * The settings are one form with one Save (FOX-303), off while nothing is
+ * changed: max concurrent tickets and test jobs, retention, its repos
+ * (FOX-149) and one `<fox-agent-details>` per agent (FOX-224). Save sends
+ * only what was changed.
  *
  * `<fox-runners>` sets `record`, `view`, `command` and `pairable`; the card
- * fires `fox-runner-limit` and `fox-runner-test-limit` (FOX-122: max
- * concurrent test jobs) ({runner, limit}), `fox-runner-repos` ({runner,
- * repos}), `fox-runner-rename` ({runner, name}) and `fox-runner-revoke` (a
- * pub) with `request`, and `fox-runner-pair` (the runner id). Built once and
- * updated in place: the limit and name boxes, and each agent's boxes, keep
- * what is typed.
+ * fires `fox-runner-settings` ({runner, settings}: the hub's settings),
+ * `fox-runner-rename` ({runner, name}) and `fox-runner-revoke` (a pub) with
+ * `request`, `fox-runner-pair` (the runner id) and `fox-runner-error`.
+ * Built once and updated in place: every box keeps what is typed.
  */
 export class FoxRunnerCard extends HTMLElement {
 	#record?: PairedRunner;
@@ -139,54 +150,27 @@ export class FoxRunnerCard extends HTMLElement {
 		...AGENT_KINDS.map((k) => el("option", { value: k }, k)),
 	);
 	readonly #addAgent = el("button.small", {}, "Add agent");
-	readonly #limit = el("input", {
-		type: "number",
-		name: "limit",
-		required: true,
-		min: String(RUNNER_LIMIT_MIN),
-		max: String(RUNNER_LIMIT_MAX),
-		step: "1",
-	});
-	readonly #limitSave = el("button.primary", { type: "submit" }, "Save");
-	/** The hub's limit the box last showed (a box still at it follows the hub). */
-	#limitShown = "";
-	readonly #testLimit = el("input", {
-		type: "number",
-		name: "testLimit",
-		required: true,
-		min: String(RUNNER_LIMIT_MIN),
-		max: String(RUNNER_LIMIT_MAX),
-		step: "1",
-	});
-	readonly #testLimitSave = el(
-		"button.primary",
-		{ type: "submit" },
-		"Save test jobs",
+	readonly #limit = numberBox("limit", RUNNER_LIMIT_MIN, RUNNER_LIMIT_MAX);
+	readonly #testLimit = numberBox(
+		"testLimit",
+		RUNNER_LIMIT_MIN,
+		RUNNER_LIMIT_MAX,
 	);
-	#testLimitShown = "";
-	readonly #retention = el("input", {
-		type: "number",
-		name: "retention",
-		required: true,
-		min: "0",
-		max: String(RETENTION_MAX_DAYS),
-		step: "1",
-	});
-	readonly #retentionSave = el(
-		"button.primary",
-		{ type: "submit" },
-		"Save days",
-	);
-	/** The runner's retention the box last showed (a box still at it follows it). */
-	#retentionShown = "";
+	/** FOX-108: a setting of the runner itself, so a signed command to it. */
+	readonly #retention = numberBox("retention", 0, RETENTION_MAX_DAYS);
+	/** The one Save of every setting in the dialog (FOX-303). */
+	readonly #save = el("button.small.primary", { type: "submit" }, "Save");
 	/** One checkbox per listed repo (FOX-149), by repo name. */
-	readonly #repoBoxes = new Map<string, HTMLLabelElement>();
+	readonly #repoBoxes = new Map<
+		string,
+		{ label: HTMLLabelElement; on: HubValue }
+	>();
 	readonly #repos = el("div.runner-repos");
 	readonly #reposText = document.createTextNode("Repos ");
 	readonly #autoState = el("span.autostart-state");
-	readonly #claudeVersion = el("div.runner-claude-version.sub");
-	readonly #autoToggle = el("button");
-	readonly #prepare = el("button", {}, "Prepare to shut down");
+	readonly #claudeVersion = el("span.runner-claude-version.sub");
+	readonly #autoToggle = el("button.small");
+	readonly #prepare = el("button.small", {}, "Prepare to shut down");
 	readonly #renameButton = el("button.small", {}, "Rename");
 	readonly #renameBox = el("input", {
 		name: "name",
@@ -235,65 +219,31 @@ export class FoxRunnerCard extends HTMLElement {
 					}),
 				),
 			);
-		const limitForm = el(
+		const settings = el(
 			"fox-form",
 			{},
 			el(
 				"div.wt-row",
 				{},
-				el("fox-field", { label: "Max concurrent tickets " }, this.#limit),
-				this.#limitSave,
-			),
-		);
-		this.#limit.oninput = () => this.#checkLimit();
-		limitForm.submit = (d) =>
-			request<RunnerLimitDetail>(this, "fox-runner-limit", {
-				runner: this.runner,
-				limit: Number(formText(d, "limit")),
-			});
-		const testLimitForm = el(
-			"fox-form",
-			{},
-			el(
-				"div.wt-row",
-				{},
+				el("fox-field", { label: "Max concurrent tickets " }, this.#limit.box),
 				el(
 					"fox-field",
 					{ label: "Max concurrent test jobs " },
-					this.#testLimit,
+					this.#testLimit.box,
 				),
-				this.#testLimitSave,
-			),
-		);
-		this.#testLimit.oninput = () => this.#checkLimit();
-		testLimitForm.submit = (d) =>
-			request<RunnerLimitDetail>(this, "fox-runner-test-limit", {
-				runner: this.runner,
-				limit: Number(formText(d, "testLimit")),
-			});
-		// FOX-108: a setting of the runner itself, so a signed command to it.
-		const retentionForm = el(
-			"fox-form",
-			{},
-			el(
-				"div.wt-row",
-				{},
 				el(
 					"fox-field",
 					{ label: "Delete archived sessions after (days, 0 = never) " },
-					this.#retention,
+					this.#retention.box,
 				),
-				this.#retentionSave,
 			),
+			this.#repos,
+			this.#agentDetails,
+			el("div.runner-actions", {}, this.#save),
 		);
-		retentionForm.form.classList.add("runner-retention");
-		this.#retention.oninput = () => this.#checkRetention();
-		retentionForm.submit = async (d) => {
-			const days = Number(formText(d, "retention"));
-			await runCommand(this, () =>
-				this.command?.("runner.retention", { days }),
-			);
-		};
+		settings.submit = () => this.#saveSettings();
+		settings.settled = () => this.#checkSave();
+		settings.addEventListener("input", () => this.#checkSave());
 		const cancelRename = el("button", { type: "button" }, "Cancel");
 		cancelRename.onclick = () => {
 			this.#renameForm.hidden = true;
@@ -356,11 +306,7 @@ export class FoxRunnerCard extends HTMLElement {
 			this.#renameForm,
 			el("div.sub", {}, "Pairing code ", this.#code, " · ", this.#approved),
 			this.#install,
-			limitForm,
-			testLimitForm,
-			retentionForm,
-			this.#repos,
-			this.#agentDetails,
+			settings,
 			this.#actions,
 		);
 		this.#article.append(
@@ -375,6 +321,7 @@ export class FoxRunnerCard extends HTMLElement {
 				this.#name,
 				" ",
 				this.#online,
+				this.#claudeVersion,
 				details,
 			),
 			el(
@@ -384,7 +331,6 @@ export class FoxRunnerCard extends HTMLElement {
 				this.#autoToggle,
 				this.#prepare,
 			),
-			this.#claudeVersion,
 			this.#agents,
 			el("div.runner-actions", {}, this.#kind, this.#addAgent),
 			this.#dialog,
@@ -393,37 +339,95 @@ export class FoxRunnerCard extends HTMLElement {
 		this.#render();
 	}
 
-	/**
-	 * The owner ticked or cleared a repo (FOX-149): off while the hub saves
-	 * it; refused, the box goes back to the hub's value (the toast says why).
-	 */
-	async #saveRepo(repo: string, box: HTMLInputElement) {
-		box.disabled = true;
-		try {
-			await request<RunnerReposDetail>(this, "fox-runner-repos", {
-				runner: this.runner,
-				repos: { [repo]: box.checked },
+	/** What was edited of the hub's settings, undefined when nothing was. */
+	#edited(): RunnerSettings | undefined {
+		const s: RunnerSettings = {};
+		if (this.#limit.changed) s.limit = Number(this.#limit.value);
+		if (this.#testLimit.changed) s.testLimit = Number(this.#testLimit.value);
+		const repos = [...this.#repoBoxes].filter(([, { on }]) => on.changed);
+		if (repos.length)
+			s.repos = Object.fromEntries(
+				repos.map(([name, { on }]) => [name, on.box.checked]),
+			);
+		const agents = [...this.#agentParts].flatMap(([id, [, details]]) => {
+			const of = details.settings;
+			return of ? [[id, of] as const] : [];
+		});
+		if (agents.length) s.agents = Object.fromEntries(agents);
+		return Object.keys(s).length ? s : undefined;
+	}
+
+	/** What was edited of the runner's own settings, as the commands that save it. */
+	#editedOfRunner(): { what: string; send: () => Promise<unknown> }[] {
+		const edits: { what: string; send: () => Promise<unknown> }[] = [];
+		if (this.#retention.changed) {
+			const days = Number(this.#retention.value);
+			edits.push({
+				what: "Archived sessions",
+				send: () => this.#command("runner.retention", { days }),
 			});
-		} catch {}
-		box.disabled = false;
-		this.#render();
+		}
+		for (const [agent, [, details]] of this.#agentParts) {
+			const { label } = details;
+			if (label !== undefined)
+				edits.push({
+					what: `Account label of ${agent}`,
+					send: () => this.#command("agent.label", { agent, label }),
+				});
+		}
+		return edits;
+	}
+
+	/**
+	 * Saves every edited setting (FOX-303): the hub's in one request, the
+	 * runner's own as signed commands. What failed keeps its typed value (its
+	 * box still differs from the hub's), and the toast says why.
+	 */
+	async #saveSettings() {
+		const settings = this.#edited();
+		const commands = this.#editedOfRunner();
+		const saved = await Promise.allSettled([
+			settings &&
+				request<RunnerSettingsDetail>(this, "fox-runner-settings", {
+					runner: this.runner,
+					settings,
+				}),
+			...commands.map(({ what, send }) =>
+				send().catch((e: Error) => {
+					throw new Error(`${what}: ${e.message}`);
+				}),
+			),
+		]);
+		const errors = saved.flatMap((s) =>
+			s.status === "rejected" ? [(s.reason as Error).message] : [],
+		);
+		// After the hub's reload, which clears the toast.
+		if (errors.length || !settings)
+			emit(this, "fox-runner-error", errors.join("; "));
+	}
+
+	/** Save is on while a box differs from what the hub or runner has. */
+	#checkSave() {
+		if (this.#save.ariaBusy === "true") return;
+		this.#save.disabled = !this.#edited() && !this.#editedOfRunner().length;
 	}
 
 	/** One labelled checkbox per listed repo, kept by name (focus stays). */
 	#renderRepos(repos: { name: string; on: boolean }[]) {
 		const labels = repos.map(({ name, on }) => {
-			let label = this.#repoBoxes.get(name);
-			if (!label) {
+			let row = this.#repoBoxes.get(name);
+			if (!row) {
 				const box = el("input", { type: "checkbox", name: `repo-${name}` });
-				box.onchange = () => void this.#saveRepo(name, box);
-				label = el("label", {}, box, ` ${name}`);
-				this.#repoBoxes.set(name, label);
+				row = {
+					label: el("label", {}, box, ` ${name}`),
+					on: new HubValue(box),
+				};
+				this.#repoBoxes.set(name, row);
 			}
-			const box = label.querySelector("input") as HTMLInputElement;
-			if (!box.disabled) box.checked = on;
-			return label;
+			row.on.follow(String(on));
+			return row.label;
 		});
-		for (const [name, label] of this.#repoBoxes)
+		for (const [name, { label }] of this.#repoBoxes)
 			if (!labels.includes(label)) this.#repoBoxes.delete(name);
 		this.#repos.hidden = repos.length === 0;
 		reconcile(this.#repos, [this.#reposText, ...labels]);
@@ -460,20 +464,15 @@ export class FoxRunnerCard extends HTMLElement {
 		);
 		setText(this.#installRepos, dirText(i?.repoRoot, i?.repoRootDefault));
 		this.#renderAgents();
-		const limit = v.limit === undefined ? "" : String(v.limit);
-		if (this.#limit.value === this.#limitShown) this.#limit.value = limit;
-		this.#limitShown = limit;
-		const testLimit = v.testLimit === undefined ? "" : String(v.testLimit);
-		if (this.#testLimit.value === this.#testLimitShown)
-			this.#testLimit.value = testLimit;
-		this.#testLimitShown = testLimit;
-		this.#checkLimit();
-		const days = v.retentionDays === undefined ? "" : String(v.retentionDays);
-		if (this.#retention.value === this.#retentionShown)
-			this.#retention.value = days;
-		this.#retentionShown = days;
-		this.#checkRetention();
+		const text = (n?: number) => (n === undefined ? "" : String(n));
+		this.#limit.follow(text(v.limit));
+		this.#testLimit.follow(text(v.testLimit));
+		// Off until the runner said what it is, and while it cannot be told.
+		this.#retention.box.disabled =
+			!v.online || !v.commands || v.retentionDays === undefined;
+		this.#retention.follow(text(v.retentionDays));
 		this.#renderRepos(v.repos ?? []);
+		this.#checkSave();
 		const on = v.autoStart;
 		setText(
 			this.#autoState,
@@ -494,19 +493,20 @@ export class FoxRunnerCard extends HTMLElement {
 		this.#renderRecords(main);
 	}
 
+	readonly #command: RunnerCommand = (type, body, timeoutMs) =>
+		this.command
+			? this.command(type, body, timeoutMs)
+			: Promise.reject(new Error("Pair this browser with the runner first"));
+
 	/** Two sections per agent, kept by id (a box keeps its text). */
 	#renderAgents() {
 		const v = this.#view;
 		const name = this.#record?.name ?? "";
-		const command: RunnerCommand = (type, body, timeoutMs) =>
-			this.command
-				? this.command(type, body, timeoutMs)
-				: Promise.reject(new Error("Pair this browser with the runner first"));
 		const parts = v.agents.map((agent) => {
 			let part = this.#agentParts.get(agent.id);
 			if (!part) {
 				part = [el("fox-agent-card"), el("fox-agent-details")];
-				for (const p of part) p.command = command;
+				for (const p of part) p.command = this.#command;
 				this.#agentParts.set(agent.id, part);
 			}
 			const view: AgentCardView = {
@@ -529,26 +529,6 @@ export class FoxRunnerCard extends HTMLElement {
 			this.#agentDetails,
 			parts.map(([, details]) => details),
 		);
-	}
-
-	/** 儲存 is on once a box differs from the hub's limit (by number: "03" is 3). */
-	#checkLimit() {
-		const same = (box: HTMLInputElement, hub?: number) => {
-			const v = box.value.trim();
-			return v !== "" && Number(v) === hub;
-		};
-		this.#limitSave.disabled = same(this.#limit, this.#view.limit);
-		this.#testLimitSave.disabled = same(this.#testLimit, this.#view.testLimit);
-	}
-
-	/** Save is on while the runner can be told and the box differs from its value. */
-	#checkRetention() {
-		const v = this.#retention.value.trim();
-		const view = this.#view;
-		this.#retention.disabled = !view.online || !view.commands;
-		this.#retentionSave.disabled =
-			this.#retention.disabled ||
-			(v !== "" && Number(v) === view.retentionDays);
 	}
 
 	/** Revoke and pair; rebuilt only when they change. */
@@ -574,6 +554,7 @@ export class FoxRunnerCard extends HTMLElement {
 			confirm: "Confirm revoke",
 			cancel: "Cancel",
 			variant: "danger",
+			small: "",
 			title: `Disconnects ${p.name} (${p.code}) at once`,
 		});
 		b.addEventListener("fox-confirm", (e) =>
@@ -588,7 +569,7 @@ export class FoxRunnerCard extends HTMLElement {
 	}
 
 	#pairButton(): HTMLElement {
-		const b = el("button", {}, "Pair with this browser");
+		const b = el("button.small", {}, "Pair with this browser");
 		b.onclick = () => {
 			// The pairing card shows over the cards, not behind the modal.
 			this.#dialog.close();
@@ -610,9 +591,7 @@ declare global {
 		"fox-runner-card": FoxRunnerCard;
 	}
 	interface HTMLElementEventMap {
-		"fox-runner-limit": CustomEvent<RunnerLimitDetail>;
-		"fox-runner-test-limit": CustomEvent<RunnerLimitDetail>;
-		"fox-runner-repos": CustomEvent<RunnerReposDetail>;
+		"fox-runner-settings": CustomEvent<RunnerSettingsDetail>;
 		"fox-runner-rename": CustomEvent<RunnerRenameDetail>;
 		"fox-runner-revoke": CustomEvent<string>;
 		"fox-runner-pair": CustomEvent<RunnerId>;

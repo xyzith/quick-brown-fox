@@ -1,7 +1,7 @@
 import {
 	AGENT_LABEL_MAX,
+	type AgentSettings,
 	type AgentView,
-	type RunnerId,
 	STOP_THRESHOLD_MAX,
 	STOP_THRESHOLD_MIN,
 	type StopThresholds,
@@ -11,23 +11,10 @@ import {
 } from "../../../shared/src/index.ts";
 import type { AgentCardView } from "./agent-card.ts";
 import "./confirm.ts";
-import { answer, el, request, setText, showText } from "./dom.ts";
-import { formText } from "./form.ts";
+import { answer, el, setText, showText } from "./dom.ts";
+import "./field.ts";
+import { HubValue } from "./hub-value.ts";
 import { type RunnerCommand, runCommand } from "./runner-command.ts";
-
-/** detail of `fox-agent-thresholds`: where this agent's account stops new tickets (FOX-197). */
-export interface AgentThresholdsDetail {
-	runner: RunnerId;
-	agent: string;
-	thresholds: StopThresholds;
-}
-
-/** detail of `fox-agent-total`: what this agent's account's 5-hour window is worth, null = as measured (FOX-196). */
-export interface AgentTotalDetail {
-	runner: RunnerId;
-	agent: string;
-	total: number | null;
-}
 
 /** The threshold boxes, in the order they show. */
 const THRESHOLDS: [keyof StopThresholds, string][] = [
@@ -49,14 +36,15 @@ function totalText(total: AgentView["total"]): string {
  * (FOX-224), a `section.agent-details`: the use at which its account stops
  * new tickets (FOX-197) and its 5-hour total (FOX-196), both shared by every
  * agent of the account and not shown while no account is known, and Delete
- * (a two-step confirm; the runner or hub may refuse it, the toast says
- * why). A Grok account has only a weekly use (FOX-230): its agent shows the
- * 7-day threshold alone and no total, and has an account label box.
+ * (a trash icon, a two-step confirm; the runner or hub may refuse it, the
+ * toast says why). A Grok account has only a weekly use (FOX-230): its agent
+ * shows the 7-day threshold alone and no total, and has an account label box.
  *
- * `<fox-runner-card>` sets `view` and `command`; the section fires
- * `fox-agent-thresholds` and `fox-agent-total` with `request` and
- * `fox-runner-error` for a command's error ("" once one works). Built once
- * and updated in place: the boxes keep what is typed.
+ * It stands in the form of `<fox-runner-card>`, whose one Save saves these
+ * boxes too (FOX-303): the card sets `view` and `command` and reads what was
+ * edited from `settings` (the hub's) and `label` (the runner's). The section
+ * fires `fox-runner-error` for the delete command's error ("" once it
+ * works). Built once and updated in place: the boxes keep what is typed.
  */
 export class FoxAgentDetails extends HTMLElement {
 	#view?: AgentCardView;
@@ -64,16 +52,19 @@ export class FoxAgentDetails extends HTMLElement {
 	#built = false;
 	readonly #section = el("section.agent-details");
 	readonly #title = el("strong");
-	readonly #labelForm = el("fox-form");
-	readonly #labelBox = el("input", {
-		name: "label",
-		maxlength: String(AGENT_LABEL_MAX),
-		autocomplete: "off",
-		placeholder: "none",
-	});
-	/** As the thresholds' `shown`. */
-	#labelShown = "";
-	readonly #thresholdForm = el("fox-form");
+	readonly #label = new HubValue(
+		el("input", {
+			name: "label",
+			maxlength: String(AGENT_LABEL_MAX),
+			autocomplete: "off",
+			placeholder: "none",
+		}),
+	);
+	readonly #labelField = el(
+		"fox-field",
+		{ label: "Account label " },
+		this.#label.box,
+	);
 	readonly #thresholds = THRESHOLDS.map(([key, label]) => {
 		const box = el("input", {
 			type: "number",
@@ -85,30 +76,33 @@ export class FoxAgentDetails extends HTMLElement {
 		});
 		return {
 			key,
-			box,
+			value: new HubValue(box),
 			field: el("fox-field", { label: `${label} ` }, box),
-			/** What the box last showed of the hub's: one still at it follows the hub. */
-			shown: "",
 		};
 	});
+	readonly #total = new HubValue(
+		el("input", {
+			type: "number",
+			name: "total",
+			min: "0.01",
+			max: String(USD_MAX),
+			step: "any",
+			placeholder: "automatic",
+		}),
+	);
+	readonly #totalField = el(
+		"fox-field",
+		{ label: "5-hour total in USD (empty = automatic) " },
+		this.#total.box,
+	);
 	readonly #totalLine = el("p.sub");
-	readonly #totalForm = el("fox-form");
-	readonly #totalBox = el("input", {
-		type: "number",
-		name: "total",
-		min: "0.01",
-		max: String(USD_MAX),
-		step: "any",
-		placeholder: "automatic",
-	});
-	/** As the thresholds' `shown`. */
-	#totalShown = "";
 	readonly #delete = el("fox-confirm", {
 		label: "Delete",
 		confirm: "Confirm delete",
 		cancel: "Cancel",
 		variant: "danger",
 		small: "",
+		icon: "trash-2",
 		note: "Deletes this agent and its login",
 	});
 
@@ -116,95 +110,49 @@ export class FoxAgentDetails extends HTMLElement {
 		this.#view = v;
 		this.#render();
 	}
-	get agent(): string {
-		return this.#view?.agent.id ?? "";
+
+	/** What was edited of the hub's settings, undefined when nothing was. */
+	get settings(): AgentSettings | undefined {
+		const s: AgentSettings = {};
+		if (this.#thresholds.some((t) => t.value.changed))
+			// Both: a hidden one still has the hub's value.
+			s.thresholds = Object.fromEntries(
+				this.#thresholds.map((t) => [t.key, Number(t.value.value)]),
+			) as unknown as StopThresholds;
+		if (this.#total.changed)
+			s.total = this.#total.value ? Number(this.#total.value) : null;
+		return Object.keys(s).length ? s : undefined;
+	}
+
+	/** The account label if it was edited: a command to the runner sets it. */
+	get label(): string | undefined {
+		return this.#label.changed ? this.#label.value : undefined;
 	}
 
 	connectedCallback() {
 		if (this.#built) return;
 		this.#built = true;
-		this.#thresholdForm.append(
-			el(
-				"div.wt-row",
-				{},
-				...this.#thresholds.map((t) => t.field),
-				el("button", { type: "submit" }, "Save thresholds"),
-			),
-		);
-		this.#thresholdForm.submit = (d) =>
-			this.#saveThresholds({
-				five_hour: Number(formText(d, "five_hour")),
-				seven_day: Number(formText(d, "seven_day")),
-			});
-		this.#totalForm.append(
-			el(
-				"div.wt-row",
-				{},
-				el(
-					"fox-field",
-					{ label: "5-hour total in USD (empty = automatic) " },
-					this.#totalBox,
-				),
-				el("button", { type: "submit" }, "Save total"),
-			),
-		);
-		this.#totalForm.submit = (d) => {
-			const text = formText(d, "total").trim();
-			return this.#saveTotal(text ? Number(text) : null);
-		};
-		this.#labelForm.append(
-			el(
-				"div.wt-row",
-				{},
-				el("fox-field", { label: "Account label " }, this.#labelBox),
-				el("button", { type: "submit" }, "Save label"),
-			),
-		);
-		this.#labelForm.submit = (d) => this.#saveLabel(formText(d, "label"));
 		this.#delete.addEventListener("fox-confirm", (e) =>
 			answer(e, this.#deleteAgent()),
 		);
 		this.#section.append(
 			el("div.agent-head", {}, this.#title, this.#delete),
-			this.#labelForm,
-			this.#thresholdForm,
+			el(
+				"div.wt-row",
+				{},
+				this.#labelField,
+				...this.#thresholds.map((t) => t.field),
+				this.#totalField,
+			),
 			this.#totalLine,
-			this.#totalForm,
 		);
 		this.replaceChildren(this.#section);
 		this.#render();
 	}
 
 	#deleteAgent(): Promise<unknown> {
-		const agent = this.agent;
+		const agent = this.#view?.agent.id ?? "";
 		return runCommand(this, () => this.command?.("agent.delete", { agent }));
-	}
-
-	async #saveThresholds(thresholds: StopThresholds) {
-		const v = this.#view;
-		if (!v) return;
-		await request<AgentThresholdsDetail>(this, "fox-agent-thresholds", {
-			runner: v.runner,
-			agent: v.agent.id,
-			thresholds,
-		});
-	}
-
-	async #saveTotal(total: number | null) {
-		const v = this.#view;
-		if (!v) return;
-		await request<AgentTotalDetail>(this, "fox-agent-total", {
-			runner: v.runner,
-			agent: v.agent.id,
-			total,
-		});
-	}
-
-	async #saveLabel(label: string) {
-		const agent = this.agent;
-		await runCommand(this, () =>
-			this.command?.("agent.label", { agent, label }),
-		);
 	}
 
 	#render() {
@@ -217,25 +165,22 @@ export class FoxAgentDetails extends HTMLElement {
 		const fiveHour = known && !grok;
 		this.#section.dataset.agent = a.id;
 		setText(this.#title, `${a.kind} · ${a.id}`);
-		this.#labelForm.hidden = !grok;
-		const label = a.label ?? "";
-		if (this.#labelBox.value === this.#labelShown) this.#labelBox.value = label;
-		this.#labelShown = label;
-		this.#thresholdForm.hidden = !known;
+		// A hidden box is off too: it neither blocks the form nor counts as edited.
+		this.#labelField.hidden = !grok;
+		this.#label.box.disabled = !grok || !v.online || !v.commands;
+		this.#label.follow(a.label ?? "");
 		for (const t of this.#thresholds) {
-			// Hidden, it still sends the value the hub has.
-			t.field.hidden = grok && t.key === "five_hour";
-			const hubs = String(a.thresholds[t.key]);
-			if (t.box.value === t.shown) t.box.value = hubs;
-			t.shown = hubs;
+			const shown = t.key === "five_hour" ? fiveHour : known;
+			t.field.hidden = !shown;
+			t.value.box.disabled = !shown;
+			t.value.follow(String(a.thresholds[t.key]));
 		}
-		this.#totalForm.hidden = !fiveHour;
+		this.#totalField.hidden = !fiveHour;
+		this.#total.box.disabled = !fiveHour;
+		this.#total.follow(a.total?.manual ? String(a.total.usd) : "");
 		showText(this.#totalLine, fiveHour ? totalText(a.total) : "");
-		const typed = a.total?.manual ? String(a.total.usd) : "";
-		if (this.#totalBox.value === this.#totalShown) this.#totalBox.value = typed;
-		this.#totalShown = typed;
 		this.#delete.title = v.commands
-			? ""
+			? "Delete"
 			: "Pair this browser with this runner first";
 	}
 }
@@ -245,9 +190,5 @@ customElements.define("fox-agent-details", FoxAgentDetails);
 declare global {
 	interface HTMLElementTagNameMap {
 		"fox-agent-details": FoxAgentDetails;
-	}
-	interface HTMLElementEventMap {
-		"fox-agent-thresholds": CustomEvent<AgentThresholdsDetail>;
-		"fox-agent-total": CustomEvent<AgentTotalDetail>;
 	}
 }

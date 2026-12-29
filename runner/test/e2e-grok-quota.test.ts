@@ -16,6 +16,7 @@ import {
 	agentDetails,
 	agentPut,
 	agentViews,
+	detailsSave,
 } from "./fixtures/agents.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
 import {
@@ -42,7 +43,6 @@ import {
 	grokUsedUp,
 } from "./fixtures/grok.ts";
 import { runningOn } from "./fixtures/reassign.ts";
-import { button } from "./fixtures/tickets-ui.ts";
 import { waitFor } from "./fixtures/util.ts";
 
 const HOUR = 3_600_000;
@@ -99,7 +99,7 @@ describe("a Grok account's quota (FOX-175)", () => {
 			if (label) {
 				const section = await agentDetails(page, "nova", grok.nova);
 				await section.getByLabel("Account label").fill("shared");
-				await button(section, "Save label").click();
+				await detailsSave(section).click();
 				await page.keyboard.press("Escape");
 				await grokLabel(d, "rho", grok.rho, "shared");
 			}

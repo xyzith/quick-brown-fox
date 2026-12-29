@@ -71,7 +71,7 @@ const create = (env: Env, usd: number) =>
 
 /** The owner turns the repo off on a runner's card. */
 async function repoOff(w: FinishWorld, runner: RunnerId) {
-	const r = await agentApi(w.http, "PUT", `/runners/${runner}/repos`, {
+	const r = await agentApi(w.http, "PUT", `/runners/${runner}/settings`, {
 		repos: { fox: false },
 	});
 	assert.equal(r.status, 200, r.json.error ?? "");

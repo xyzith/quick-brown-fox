@@ -664,10 +664,12 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 			order: ["nova", "rho", "lab"],
 		});
 		assert.equal(order.status, 200, order.json.error ?? "");
-		const limits = await adminApi(w, "PUT", "/runners/limits", {
-			limits: { nova: 1, rho: 1, lab: 1 },
-		});
-		assert.equal(limits.status, 200, limits.json.error ?? "");
+		for (const id of ["nova", "rho", "lab"]) {
+			const set = await adminApi(w, "PUT", `/runners/${id}/settings`, {
+				limit: 1,
+			});
+			assert.equal(set.status, 200, set.json.error ?? "");
+		}
 		await bring(w, "nova");
 		await bring(w, "rho");
 		await bring(w, "lab");
@@ -703,10 +705,12 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 
 	test("Lab's limit set to 2 on its card: after a reload Lab shows 2 and the others 1, and Lab runs two tickets at once [FOX-106 AC4]", async () => {
 		const w = await anyWorld();
-		const set = await adminApi(w, "PUT", "/runners/limits", {
-			limits: { nova: 1, rho: 1, lab: 1 },
-		});
-		assert.equal(set.status, 200, set.json.error ?? "");
+		for (const id of ["nova", "rho", "lab"]) {
+			const set = await adminApi(w, "PUT", `/runners/${id}/settings`, {
+				limit: 1,
+			});
+			assert.equal(set.status, 200, set.json.error ?? "");
+		}
 		await bring(w, "nova");
 		await bring(w, "rho");
 		await bring(w, "lab");

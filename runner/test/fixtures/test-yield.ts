@@ -233,8 +233,8 @@ export async function yieldWorld(yieldMs: number): Promise<YieldWorld> {
 	}
 	runners.setOrder(["nova", "rho"]);
 	await yieldHub(w);
-	w.relay.setLimits({ nova: 1, rho: 1 });
-	w.relay.setTestLimits({ nova: 1, rho: 1 });
+	for (const id of ["nova", "rho"])
+		w.relay.setSettings(id, { limit: 1, testLimit: 1 });
 	w.relay.setCaps("nova", { tickets: false });
 	w.relay.setCaps("rho", { "test-e2e": false });
 	w.close = async () => {

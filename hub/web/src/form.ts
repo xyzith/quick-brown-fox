@@ -158,6 +158,8 @@ export class FoxForm extends HTMLElement {
 	readonly form = el("form", { novalidate: true });
 	/** Called with the form's values once every control is valid. */
 	submit?: FormSubmit;
+	/** Called once a submit's promise settled and the submit buttons are back on: a host that turns them off while nothing is changed does it here. */
+	settled?: () => void;
 	#built = false;
 	#busy = false;
 	/** A problem was reported (fox-form-invalid) and a control is still marked. */
@@ -271,6 +273,7 @@ export class FoxForm extends HTMLElement {
 			this.#busy = false;
 			busy?.removeAttribute("aria-busy");
 			for (const b of off) b.disabled = false;
+			this.settled?.();
 		}
 	}
 }

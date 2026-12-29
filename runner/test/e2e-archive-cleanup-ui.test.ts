@@ -1,7 +1,7 @@
 /**
  * FOX-108 in headless Chromium: the retention days on a runner's card in the
- * Runner tab (`form.runner-retention`, `input[name=retention]`, Save; in
- * the card's Details dialog since FOX-165).
+ * Runner tab (`input[name=retention]`, the one Save (FOX-303); in the
+ * card's Details dialog since FOX-165).
  *
  * Its own hub and NOVA runner with the fake claude and a fresh state dir;
  * archived sessions are written to the sessions dir directly. One page,
@@ -187,8 +187,7 @@ const novaCard = (page: Page) =>
 	page
 		.locator("fox-app main > fox-runners")
 		.locator('article.runner-card[data-runner="nova"]');
-const retentionForm = (page: Page) =>
-	novaCard(page).locator("form.runner-retention");
+
 describe("retention days on the runner card (FOX-108)", () => {
 	btest(
 		"the NOVA card's retention shows 30; set to 1 and Save: a session archived 2 days ago is deleted at once, one archived 12 hours ago stays, no restart [FOX-108 AC10]",
@@ -197,7 +196,7 @@ describe("retention days on the runner card (FOX-108)", () => {
 			const fresh = await archived(0.5, "FOX-108 半天前封存");
 			await tabButton(page, "Runners").click();
 			await runnerDetails(novaCard(page));
-			const box = retentionForm(page).locator("input[name=retention]");
+			const box = novaCard(page).locator("input[name=retention]");
 			await box.waitFor({ timeout: 5000 });
 			assert.equal(await box.getAttribute("type"), "number");
 			await waitFor(
@@ -207,8 +206,8 @@ describe("retention days on the runner card (FOX-108)", () => {
 			);
 			assert.ok(existsSync(join(sessionsDir(), old)), "not deleted at 30");
 			await box.fill("1");
-			await retentionForm(page)
-				.getByRole("button", { name: "Save days", exact: true })
+			await novaCard(page)
+				.getByRole("button", { name: "Save", exact: true })
 				.click();
 			await waitFor(
 				() => !existsSync(join(sessionsDir(), old)),

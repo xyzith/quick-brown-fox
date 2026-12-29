@@ -538,6 +538,8 @@ dialog.runner-dialog .runner-head > button.icon { margin-left: auto; }
 .runner-card .login-flow { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--accent); border-radius: 8px; }
 .runner-card .login-url { overflow-wrap: anywhere; }
 .runner-card .runner-others { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+/* FOX-303: as wide as the chosen kind, beside Add agent. */
+.runner-card .runner-actions > select { width: auto; field-sizing: content; }
 /* Wide enough for the largest value (3650 days) beside the spinner. */
 .runner-card input[type="number"] { width: 6em; }
 .runner-card .runner-agents, .runner-card .agents-details { display: grid; gap: 8px; }

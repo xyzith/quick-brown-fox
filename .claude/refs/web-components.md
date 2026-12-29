@@ -44,15 +44,15 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/agent-card.ts`
 - DOM：light
-- 用途：Runner 卡片上的一個 agent（FOX-177，一個 AI 帳號的登入，`section.runner-agent[data-agent]`，放在卡片的 `div.runner-agents`）：`kind · id`、登入狀態（`.agent-login`：方案、帳號 email、refresh token 到期，或「Not logged in」）、「Log in／Log in again」（FOX-105 的網頁登入流程：有工作在跑時先問、`div.login-flow` 的網址與 code、Cancel、`.login-error`）與在線時的 `<fox-quota>`。Grok agent（FOX-175）：登入流程顯示網址與 `strong.login-code`（沒有要貼回的 code），`<fox-quota>` 只有每週用量（7d，FOX-230），額度被拒時另外顯示「Quota used up, retry at …」。能力在 `fox-ability-matrix`，其餘設定在 `fox-agent-details`（FOX-224）。
+- 用途：Runner 卡片上的一個 agent（FOX-177，一個 AI 帳號的登入，`section.runner-agent[data-agent]`，放在卡片的 `div.runner-agents`），兩排（FOX-303）：第一排 `kind · id` 與在線時的 `<fox-quota>`，第二排登入狀態（`.agent-login`：方案、帳號 email、refresh token 到期，或「Not logged in」）、「Log in／Log in again」（FOX-105 的網頁登入流程：有工作在跑時先問、`div.login-flow` 的網址與 code、Cancel、`.login-error`，在兩排下面展開）。Grok agent（FOX-175）：登入流程顯示網址與 `strong.login-code`（沒有要貼回的 code），`<fox-quota>` 只有每週用量（7d，FOX-230），額度被拒時另外顯示「Quota used up, retry at …」。能力在 `fox-ability-matrix`，其餘設定在 `fox-agent-details`（FOX-224）。
 - 介面：property `view: AgentCardView`（`{agent: AgentView, runner, runnerName, online, commands}`）、`command?: RunnerCommand`（簽章送 `runner.login {agent}`）；event `fox-runner-error`（同 `fox-runner-card`）。
 
 ### `fox-agent-details`
 
 - 檔案：`hub/web/src/agent-details.ts`
 - DOM：light
-- 用途：runner 的 Details 裡一個 agent 的設定（FOX-224，`section.agent-details[data-agent]`）：帳號的停工門檻（FOX-197：「Stop at 5-hour usage (%)」「Stop at 7-day usage (%)」與「Save thresholds」）、帳號的 5 小時總額（FOX-196：`5-hour total: about $40.00 (automatic, from recent use)`，手填的標 `(manual)`；「5-hour total in USD (empty = automatic)」與「Save total」，清空存檔就回到自動），兩者同帳號的 agent 共用、帳號未知時不顯示；以及 Delete（`<fox-confirm>` 兩段式，簽章送 `agent.delete`；被拒的原因進分頁 toast）。Grok 帳號只有每週用量，所以 Grok agent 只顯示 7 天門檻，沒有 5 小時門檻與總額（FOX-230），另有「Account label」與「Save label」（簽章送 `agent.label`；沒有帳號 ID 時同標籤的 agent 共用額度）。打到一半的值不被蓋掉。
-- 介面：property `view: AgentCardView`、`command?: RunnerCommand`（同 `fox-agent-card`）；event `fox-agent-thresholds`（`{runner, agent, thresholds}`）、`fox-agent-total`（`{runner, agent, total}`，USD 或 null）（以 `request` 發出，`fox-runners` 用 `answer` 交回 PUT 的 promise）、`fox-runner-error`。
+- 用途：runner 的 Details 裡一個 agent 的設定（FOX-224，`section.agent-details[data-agent]`）：帳號的停工門檻（FOX-197：「Stop at 5-hour usage (%)」「Stop at 7-day usage (%)」）、帳號的 5 小時總額（FOX-196：`5-hour total: about $40.00 (automatic, from recent use)`，手填的標 `(manual)`；「5-hour total in USD (empty = automatic)」，清空存檔就回到自動；欄位同一排，估計文字在正下方），兩者同帳號的 agent 共用、帳號未知時不顯示；以及 Delete（垃圾桶圖示的 `<fox-confirm>` 兩段式，簽章送 `agent.delete`；被拒的原因進分頁 toast）。Grok 帳號只有每週用量，所以 Grok agent 只顯示 7 天門檻，沒有 5 小時門檻與總額（FOX-230），另有「Account label」（沒有帳號 ID 時同標籤的 agent 共用額度）。自己沒有 Save：放在 `fox-runner-card` 的設定表單裡，由那一顆 Save 一起存（FOX-303）。打到一半的值不被蓋掉。
+- 介面：property `view: AgentCardView`、`command?: RunnerCommand`（同 `fox-agent-card`）；唯讀 `settings: AgentSettings | undefined`（改過、要存到 hub 的）、`label: string | undefined`（改過的帳號標籤，runner 的設定）；event `fox-runner-error`（刪除指令的結果）。
 
 ### `fox-agent-order`
 
@@ -108,7 +108,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/confirm.ts`
 - DOM：light（通用 widget，照原則該用 shadow；例外：裡面三顆是原生按鈕，外觀要用 app.css 集中的按鈕區塊與變體（FOX-84），shadow root 進不去）
 - 用途：兩段式確認按鈕（FOX-91，原 FOX-60 F3）：按觸發鈕換成確認與取消兩顆、焦點移到確認；取消、Esc 或焦點離開這兩顆（點別處、Tab 出去）就收回（取消與 Esc 把焦點還給觸發鈕），沒有計時器。按確認發事件，確認鈕依忙碌約定忙到交回的 promise 結束（取消同時停用），之後回到觸發鈕。不帶領域知識。封存、全部封存、Runner 的撤銷、工單的取消工單用它。
-- 介面：attribute `label`（觸發文字）、`confirm`（確認文字，可隨時改，例如數量）、`cancel`（取消文字，預設 `Cancel`）、`variant`（確認鈕的變體 class，例如 `danger`）、`small`（三顆都加 `small`）、`note`（FOX-102：詢問時在兩顆上方另一行顯示的說明，例如取消工單會清掉什麼；沒設就不顯示）；method `reset()`（收回，送出中不理）、`wait(work: Promise<unknown>)`（直接顯示確認鈕忙到 `work` 結束：請求中途重建的同一顆用）；event `fox-confirm`（`null`；以 `request` 發出，聽的一方用 `answer` 交回請求的 promise）。
+- 介面：attribute `label`（觸發文字）、`confirm`（確認文字，可隨時改，例如數量）、`cancel`（取消文字，預設 `Cancel`）、`variant`（確認鈕的變體 class，例如 `danger`）、`small`（三顆都加 `small`）、`icon`（FOX-303：觸發鈕只顯示這個圖示，`label` 變成它的 `aria-label`；確認與取消仍是文字）、`note`（FOX-102：詢問時在兩顆上方另一行顯示的說明，例如取消工單會清掉什麼；沒設就不顯示）；method `reset()`（收回，送出中不理）、`wait(work: Promise<unknown>)`（直接顯示確認鈕忙到 `work` 結束：請求中途重建的同一顆用）；event `fox-confirm`（`null`；以 `request` 發出，聽的一方用 `answer` 交回請求的 promise）。
 
 ### `fox-daily`
 
@@ -136,7 +136,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/form.ts`
 - DOM：light
 - 用途：所有送出型表單（FOX-61）：包原生 `<form novalidate>`；送出按鈕或 Ctrl/⌘+Enter 送出；送出前用 Constraint Validation 檢查，不合格的欄位紅框（`aria-invalid`）、焦點移到第一個、發事件給 toast；送出中按鈕停用，送出的那顆標忙碌（`aria-busy`，FOX-84）。
-- 介面：property `submit: (data: FormData) => unknown`（回傳 promise 就忙到它結束）、唯讀 `form`（內層原生 form，之後的子節點改這裡）；event `fox-form-invalid`（`string`，第一個問題）、`fox-form-valid`（無 detail：標紅的欄位都改好，或表單離開頁面；`ToastFeed` 就拿掉它的問題）。
+- 介面：property `submit: (data: FormData) => unknown`（回傳 promise 就忙到它結束）、property `settled?: () => void`（送出結束、按鈕恢復後呼叫，讓擁有者重新決定送出鈕能不能按，FOX-303）、唯讀 `form`（內層原生 form，之後的子節點改這裡）；event `fox-form-invalid`（`string`，第一個問題）、`fox-form-valid`（無 detail：標紅的欄位都改好，或表單離開頁面；`ToastFeed` 就拿掉它的問題）。
 
 ### `fox-listbox`
 
@@ -226,8 +226,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/runner-card.ts`
 - DOM：light
-- 用途：Runner 分頁裡一台 runner（一筆配對紀錄，FOX-106）的卡（FOX-105，`article.runner-card[data-runner]`，可聚焦）。FOX-165 起卡上只有拖拉握把（`.grip`）、名稱、在線、Auto-start 狀態與開關、「Prepare to shut down」（FOX-262，簽章送 `runner.shutdown`；準備中狀態改顯示「preparing to shut down · N busy」，歸零為「safe to shut down」）、這台的 agent（FOX-177：`div.runner-agents` 裡每個 agent 一個 `<fox-agent-card>`，登入流程在那裡；沒有時「No agents yet」）、「Kind」下拉（claude／grok，FOX-175）與「Add agent」（簽章送 `agent.add {kind}`）與「Details」；其餘在 Details 開的 modal `<dialog.runner-dialog>`（就地更新，打到一半的字不被蓋掉）：名稱與「Rename」（開出名稱表單，Save／Cancel；重名由 hub 拒絕，原因進分頁 toast）、在線、配對碼、同時執行上限（1～5，沒改時「Save」停用；範圍外紅框並由 `fox-form-invalid` 說明範圍）、同時執行的測試 job 上限（FOX-122，「Max concurrent test jobs」，同樣 1～5）、每個 agent 一段 `<fox-agent-details>`（FOX-224；能力在 `fox-ability-matrix`）、「Pair with this browser」與撤銷。
-- 介面：property `record: PairedRunner`（這台的配對紀錄；唯讀 `runner` 是它的 id）、`view: RunnerCardView`（`{online, autoStart?, agents, limit?, testLimit?, repos?, commands}`，`repos`＝每個名單上的 repo 與這台是否處理它（FOX-149），`commands`＝這個瀏覽器能對它下指令）、`command?: RunnerCommand`（簽章送 `runner.autostart`、`agent.add`、`agent.delete`、`agent.label`、`runner.login` 給這台）、`pairable: boolean`；唯讀 `detailsOpen`（dialog 開著；`fox-runners` 重排時不移動這張）；event `fox-runner-limit`、`fox-runner-test-limit`（FOX-122）（`{runner, limit}`）、`fox-runner-repos`（FOX-149，`{runner, repos: {name: bool}}`，只帶改的那個）、`fox-runner-rename`（`{runner, name}`，聽的一方交回的 promise 成功時為 true，表單就收起）、`fox-runner-revoke`（pub）（這些以 `request` 發出，聽的一方用 `answer` 交回請求的 promise）、`fox-runner-pair`（`RunnerId`）、`fox-runner-error`（`string`，對 runner 的指令失敗的原因，"" ＝成功，`fox-runners` 交給 toast）。
+- 用途：Runner 分頁裡一台 runner（一筆配對紀錄，FOX-106）的卡（FOX-105，`article.runner-card[data-runner]`，可聚焦）。FOX-165 起卡上只有拖拉握把（`.grip`）、名稱、在線、Auto-start 狀態與開關、「Prepare to shut down」（FOX-262，簽章送 `runner.shutdown`；準備中狀態改顯示「preparing to shut down · N busy」，歸零為「safe to shut down」）、這台的 agent（FOX-177：`div.runner-agents` 裡每個 agent 一個 `<fox-agent-card>`，登入流程在那裡；沒有時「No agents yet」）、「Kind」下拉（claude／grok，FOX-175）與「Add agent」（簽章送 `agent.add {kind}`）與「Details」；卡片上這台自己的部分兩排：名稱、在線、Claude CLI 版本與 Details 一排，Auto-start 狀態與兩顆按鈕一排（FOX-303）。其餘在 Details 開的 modal `<dialog.runner-dialog>`（就地更新，打到一半的字不被蓋掉）：名稱與「Rename」（開出名稱表單，Save／Cancel；重名由 hub 拒絕，原因進分頁 toast）、在線、配對碼、一個設定表單（FOX-303）：同時執行上限（1～5）、同時執行的測試 job 上限（FOX-122，同樣 1～5）、封存對話的保留天數（FOX-108）、處理哪些 repo（FOX-149）、每個 agent 一段 `<fox-agent-details>`（FOX-224；能力在 `fox-ability-matrix`），共用一顆「Save」：沒有改動時停用，一次存所有改過的欄位（hub 的設定一個請求，全存或全不存；`runner.retention` 與 `agent.label` 是簽章指令，有改才送），沒存成的欄位保留打的值，原因進 toast；範圍外紅框並由 `fox-form-invalid` 說明範圍。還有「Pair with this browser」與撤銷。
+- 介面：property `record: PairedRunner`（這台的配對紀錄；唯讀 `runner` 是它的 id）、`view: RunnerCardView`（`{online, autoStart?, agents, limit?, testLimit?, repos?, commands}`，`repos`＝每個名單上的 repo 與這台是否處理它（FOX-149），`commands`＝這個瀏覽器能對它下指令）、`command?: RunnerCommand`（簽章送 `runner.autostart`、`runner.shutdown`、`runner.retention`、`agent.add`、`agent.delete`、`agent.label`、`runner.login` 給這台）、`pairable: boolean`；唯讀 `detailsOpen`（dialog 開著；`fox-runners` 重排時不移動這張）；event `fox-runner-settings`（FOX-303，`{runner, settings: RunnerSettings}`，只帶改過的）、`fox-runner-rename`（`{runner, name}`，聽的一方交回的 promise 成功時為 true，表單就收起）、`fox-runner-revoke`（pub）（這些以 `request` 發出，聽的一方用 `answer` 交回請求的 promise）、`fox-runner-pair`（`RunnerId`）、`fox-runner-error`（`string`，對 runner 的指令失敗的原因，"" ＝成功，`fox-runners` 交給 toast）。
 
 ### `fox-runners`
 

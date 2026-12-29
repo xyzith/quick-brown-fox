@@ -326,40 +326,15 @@ describe("/admin/api/runners", () => {
 		assert.equal((await agents({}, [a])).status, 403);
 		assert.equal((await agents({ "X-Fox": "1" }, [a, a])).status, 400);
 		assert.equal((await agents({ "X-Fox": "1" }, [a])).status, 200);
-		// An account's stop thresholds (FOX-197): the same gate; no such agent here.
-		const stop = (headers: Record<string, string>) =>
-			app.request("/admin/api/runners/nova/agents/claude/thresholds", {
+		// A runner's Details (FOX-303): the same gate; no such runner here.
+		const settings = (headers: Record<string, string>) =>
+			app.request("/admin/api/runners/nova/settings", {
 				method: "PUT",
 				headers: { "Cf-Access-Jwt-Assertion": owner, ...headers },
-				body: JSON.stringify({ five_hour: 95, seven_day: 97 }),
+				body: JSON.stringify({ limit: 2 }),
 			});
-		assert.equal((await stop({})).status, 403);
-		assert.equal((await stop({ "X-Fox": "1" })).status, 400);
-		// An account's 5-hour total (FOX-196): the same gate.
-		const total = (headers: Record<string, string>) =>
-			app.request("/admin/api/runners/nova/agents/claude/total", {
-				method: "PUT",
-				headers: { "Cf-Access-Jwt-Assertion": owner, ...headers },
-				body: JSON.stringify({ total: 40 }),
-			});
-		assert.equal((await total({})).status, 403);
-		assert.equal((await total({ "X-Fox": "1" })).status, 400);
-		// Per-runner limits (#54): the same gate; 1–5 whole numbers only.
-		const limits = (headers: Record<string, string>, l: unknown) =>
-			app.request("/admin/api/runners/limits", {
-				method: "PUT",
-				headers: { "Cf-Access-Jwt-Assertion": owner, ...headers },
-				body: JSON.stringify({ limits: l }),
-			});
-		assert.equal((await limits({}, { nova: 2, rho: 2 })).status, 403);
-		for (const bad of [
-			{ nova: 0, rho: 1 },
-			{ nova: 6, rho: 1 },
-		])
-			assert.equal((await limits({ "X-Fox": "1" }, bad)).status, 400);
-		// FOX-106: kept for runners paired later; none paired here, none listed.
-		const set = await limits({ "X-Fox": "1" }, { nova: 2, rho: 2 });
-		assert.deepEqual(await set.json(), { limits: {} });
+		assert.equal((await settings({})).status, 403);
+		assert.equal((await settings({ "X-Fox": "1" })).status, 400);
 	});
 });
 

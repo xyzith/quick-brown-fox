@@ -222,12 +222,40 @@ export class RunnerStore {
 				"INSERT OR REPLACE INTO runners (id, pub, name, approved_at, revoked_at) VALUES (?, ?, ?, ?, NULL)",
 			)
 			.run(r.id, r.pub, r.name, r.approvedAt);
+		this.#forget();
+		return r;
+	}
+
+	/**
+	 * Runs `write` in one transaction: if it throws, nothing it wrote stays.
+	 * Inside another `atomic` it is part of that one.
+	 */
+	atomic(write: () => void): void {
+		if (this.#db.isTransaction) {
+			write();
+			return;
+		}
+		this.#db.exec("BEGIN");
+		try {
+			write();
+			this.#db.exec("COMMIT");
+		} catch (e) {
+			this.#db.exec("ROLLBACK");
+			// The setters read their value back, so the caches may hold what was undone.
+			this.#forget();
+			throw e;
+		}
+	}
+
+	/** Drops what was read from hub.db; each is read again when asked for. */
+	#forget() {
 		this.#order = undefined;
+		this.#agentOrder = undefined;
 		this.#limits = undefined;
 		this.#testLimits = undefined;
 		this.#caps = undefined;
 		this.#repoOff = undefined;
-		return r;
+		this.#agents = undefined;
 	}
 
 	/** The owner renamed a runner (unique among those not revoked). */
@@ -265,18 +293,13 @@ export class RunnerStore {
 	setOrder(order: unknown): RunnerId[] {
 		if (!isRunnerOrder(order))
 			throw new RunnerError("order lists runner ids, each once");
-		this.#db.exec("BEGIN");
-		try {
+		this.atomic(() => {
 			this.#db.exec("DELETE FROM runner_order");
 			const ins = this.#db.prepare(
 				"INSERT INTO runner_order (pos, id) VALUES (?, ?)",
 			);
 			for (const [i, id] of order.entries()) ins.run(i, id);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.#order = undefined;
 		return this.order();
 	}
@@ -297,18 +320,13 @@ export class RunnerStore {
 	setAgentOrder(order: unknown) {
 		if (!isAgentOrder(order))
 			throw new RunnerError("order lists agents ({runner, agent}), each once");
-		this.#db.exec("BEGIN");
-		try {
+		this.atomic(() => {
 			this.#db.exec("DELETE FROM agent_order");
 			const ins = this.#db.prepare(
 				"INSERT INTO agent_order (pos, runner, agent) VALUES (?, ?, ?)",
 			);
 			for (const [i, a] of order.entries()) ins.run(i, a.runner, a.agent);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.#agentOrder = undefined;
 	}
 
@@ -363,17 +381,12 @@ export class RunnerStore {
 			throw new RunnerError(
 				`limits give runners each a whole number ${RUNNER_LIMIT_MIN}–${RUNNER_LIMIT_MAX}`,
 			);
-		this.#db.exec("BEGIN");
-		try {
-			const ins = this.#db.prepare(
-				`INSERT OR REPLACE INTO ${table} (id, max) VALUES (?, ?)`,
-			);
+		const ins = this.#db.prepare(
+			`INSERT OR REPLACE INTO ${table} (id, max) VALUES (?, ?)`,
+		);
+		this.atomic(() => {
 			for (const [id, max] of Object.entries(limits)) ins.run(id, max);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 	}
 
 	/**
@@ -407,15 +420,10 @@ export class RunnerStore {
 		const ins = this.#db.prepare(
 			"INSERT OR REPLACE INTO runner_caps (id, cap, enabled) VALUES (?, ?, ?)",
 		);
-		this.#db.exec("BEGIN");
-		try {
+		this.atomic(() => {
 			for (const [cap, on] of Object.entries(caps))
 				ins.run(id, cap, on ? 1 : 0);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.#caps = undefined;
 		return this.caps()[id];
 	}
@@ -461,15 +469,10 @@ export class RunnerStore {
 		const off = this.#db.prepare(
 			"INSERT OR REPLACE INTO runner_repo_off (id, repo) VALUES (?, ?)",
 		);
-		this.#db.exec("BEGIN");
-		try {
+		this.atomic(() => {
 			for (const [repo, handles] of Object.entries(repos))
 				(handles ? on : off).run(id, repo);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.#repoOff = undefined;
 		return this.repoOff()[id] ?? [];
 	}
@@ -525,15 +528,10 @@ export class RunnerStore {
 		const ins = this.#db.prepare(
 			"INSERT OR REPLACE INTO agent_settings (runner, agent, name, enabled) VALUES (?, ?, ?, ?)",
 		);
-		this.#db.exec("BEGIN");
-		try {
+		this.atomic(() => {
 			for (const [name, on] of Object.entries(patch))
 				ins.run(id, agent, name, on ? 1 : 0);
-			this.#db.exec("COMMIT");
-		} catch (e) {
-			this.#db.exec("ROLLBACK");
-			throw e;
-		}
+		});
 		this.#agents = undefined;
 		return agentSettingsOf(this.agentSettings(), id, agent);
 	}
@@ -560,7 +558,7 @@ export class RunnerStore {
 			: { ...DEFAULT_STOP_THRESHOLDS };
 	}
 
-	setThresholds(account: string, t: unknown): StopThresholds {
+	setThresholds(account: string, t: unknown): void {
 		if (!isStopThresholds(t))
 			throw new RunnerError(
 				`Thresholds must be whole numbers from ${STOP_THRESHOLD_MIN} to ${STOP_THRESHOLD_MAX}`,
@@ -570,7 +568,6 @@ export class RunnerStore {
 				"INSERT OR REPLACE INTO account_thresholds (account, five_hour, seven_day) VALUES (?, ?, ?)",
 			)
 			.run(account, t.five_hour, t.seven_day);
-		return this.thresholdsOf(account);
 	}
 
 	/**
@@ -588,7 +585,7 @@ export class RunnerStore {
 	}
 
 	/** The owner's 5-hour total for an account; null = back to the measured one. */
-	setTotal(account: string, usd: unknown): AccountTotal | undefined {
+	setTotal(account: string, usd: unknown): void {
 		if (usd !== null && !isUsd(usd))
 			throw new RunnerError(
 				`The 5-hour total must be more than $0 and at most $${USD_MAX}`,
@@ -603,7 +600,6 @@ export class RunnerStore {
 					"INSERT OR REPLACE INTO account_totals (account, usd) VALUES (?, ?)",
 				)
 				.run(account, usd);
-		return this.totalOf(account);
 	}
 
 	/** An account's use as measured so far (account-use.ts). */
@@ -644,11 +640,7 @@ export class RunnerStore {
 					)
 					.run(this.#now(), pub).changes,
 			) > 0;
-		this.#order = undefined;
-		this.#limits = undefined;
-		this.#testLimits = undefined;
-		this.#caps = undefined;
-		this.#repoOff = undefined;
+		this.#forget();
 		return done;
 	}
 }

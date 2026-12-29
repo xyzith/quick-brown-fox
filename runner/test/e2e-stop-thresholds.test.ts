@@ -2,7 +2,7 @@
  * FOX-197 end to end: the owner sets, on an agent's card, at which 5-hour and
  * 7-day use its Claude account stops starting tickets. The real page in
  * Chromium, the real hub scheduler, real runners with fake claude. World:
- * fixtures/agent-gates.ts. The card's names are in `fieldOf`, `saveOf`,
+ * fixtures/agent-gates.ts. The card's names are in `fieldOf`,
  * `alertsOn` below (one place to adjust them).
  */
 
@@ -25,6 +25,7 @@ import {
 	agentShows,
 	agentViews,
 	detailsClose,
+	detailsSave,
 } from "./fixtures/agents.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
 import { claudePid, processAlive } from "./fixtures/cancel-cleanup.ts";
@@ -55,9 +56,6 @@ const LABEL: Shown = {
 /** A threshold's box in an agent's section. */
 const fieldOf = (section: Locator, f: Field) =>
 	section.getByLabel(LABEL[f], { exact: true });
-/** The section's button that saves both thresholds. */
-const saveOf = (section: Locator) =>
-	section.getByRole("button", { name: "Save thresholds", exact: true });
 /** Every error the page shows now (the toast's text is a role=alert). */
 const alertsOn = (page: Page) =>
 	page.locator('[role="alert"]:visible').filter({ hasText: /\S/ });
@@ -100,11 +98,10 @@ async function save(section: Locator, v: Partial<Shown>) {
 		const x = v[f];
 		if (x !== undefined) await fieldOf(section, f).fill(x);
 	}
-	const b = saveOf(section);
+	const b = detailsSave(section);
 	await b.click({ timeout: 5000 });
 	await waitFor(
-		async () =>
-			(await b.isEnabled()) && (await b.getAttribute("aria-busy")) !== "true",
+		async () => (await b.getAttribute("aria-busy")) !== "true",
 		"the save is over",
 		5000,
 	);

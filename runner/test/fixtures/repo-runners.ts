@@ -381,20 +381,24 @@ const rrCard = (page: Page, id: RunnerId) =>
 		.locator(`article.runner-card[data-runner="${id}"]`);
 
 /**
- * Assumed (FOX-149): `PUT /admin/api/runners/:id/repos {repos: {<name>:
- * bool}}` (a patch, like caps) answers `{repoOff: string[]}`, the repos
- * runner `id` does not handle now.
+ * `PUT /admin/api/runners/:id/settings {repos: {<name>: bool}}` (a patch,
+ * FOX-303). → the repos runner `id` does not handle now, from the
+ * `repoOff` of `GET /admin/api/runners`.
  */
 export async function rrSetRepos(
 	w: RrWorld,
 	id: RunnerId,
 	repos: Record<string, boolean>,
 ): Promise<string[]> {
-	const r = await rrApi(w, "PUT", `/runners/${id}/repos`, { repos });
-	assert.equal(r.status, 200, `PUT /admin/api/runners/${id}/repos: ${r.text}`);
-	const off = r.json.repoOff;
-	assert.ok(Array.isArray(off), `answers repoOff: ${r.text}`);
-	return off as string[];
+	const r = await rrApi(w, "PUT", `/runners/${id}/settings`, { repos });
+	assert.equal(
+		r.status,
+		200,
+		`PUT /admin/api/runners/${id}/settings: ${r.text}`,
+	);
+	const list = await rrApi(w, "GET", "/runners");
+	assert.equal(list.status, 200, list.text);
+	return (list.json.repoOff as Record<string, string[]>)[id] ?? [];
 }
 
 export const rrTicket = (w: RrWorld, id: number) => w.tickets.get(id) as Ticket;

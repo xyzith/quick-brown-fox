@@ -261,6 +261,12 @@ export async function agentDetails(page: Page, runner: string, agent: string) {
 	return s;
 }
 
+/** The one Save of the Details dialog that `part` is in (FOX-303). */
+export const detailsSave = (part: Locator) =>
+	part
+		.locator("xpath=ancestor-or-self::dialog[1]")
+		.getByRole("button", { name: "Save", exact: true });
+
 /** Closes a runner's Details, if one is open. */
 export async function detailsClose(page: Page) {
 	const open = page.locator("dialog.runner-dialog:visible");

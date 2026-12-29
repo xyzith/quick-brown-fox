@@ -1,5 +1,4 @@
 import {
-	type AccountTotal,
 	type AgentCaps,
 	type AgentRef,
 	type AgentStatus,
@@ -33,6 +32,7 @@ import {
 	type RunnerId,
 	type RunnerInstall,
 	type RunnerLimits,
+	type RunnerSettings,
 	type RunnerShutdown,
 	type RunnerState,
 	type RunnerView,
@@ -40,7 +40,6 @@ import {
 	repoOffText,
 	runnerKeyCode,
 	type StartTicketFrame,
-	type StopThresholds,
 	sameAgent,
 	standbyFor,
 	type TestJobFrame,
@@ -627,33 +626,45 @@ export class Relay {
 	}
 
 	/**
-	 * The owner set where the account of this agent stops new tickets (its
-	 * runner's Details, FOX-197). Every runner hears it before the scheduler
-	 * runs, so none drops a start the new thresholds allow.
+	 * The owner saved a runner's Details (FOX-303): only what they changed,
+	 * all of it or, when one value is refused, nothing.
 	 */
-	setThresholds(id: RunnerId, agent: string, t: unknown): StopThresholds {
-		const saved = this.#store.setThresholds(this.#agentAccount(id, agent), t);
-		const f = this.#thresholdsFrame();
-		for (const c of this.#live.values()) send(c.peer, f);
+	setSettings(id: RunnerId, settings: RunnerSettings): void {
+		if (!this.#store.has(id)) throw new RunnerError("no such runner");
+		const { limit, testLimit, repos } = settings;
+		const agents = Object.entries(settings.agents ?? {});
+		this.#store.atomic(() => {
+			if (limit !== undefined) this.#store.setLimits({ [id]: limit });
+			if (testLimit !== undefined)
+				this.#store.setTestLimits({ [id]: testLimit });
+			if (repos !== undefined) this.#setRepos(id, repos);
+			for (const [agent, { thresholds, total }] of agents) {
+				const account = this.#agentAccount(id, agent);
+				if (thresholds !== undefined)
+					this.#store.setThresholds(account, thresholds);
+				if (total !== undefined) this.#store.setTotal(account, total);
+			}
+		});
+		// Every runner hears new thresholds before the scheduler runs, so none
+		// drops a start they allow (FOX-197).
+		if (agents.some(([, a]) => a.thresholds !== undefined)) {
+			const f = this.#thresholdsFrame();
+			for (const c of this.#live.values()) send(c.peer, f);
+		}
 		this.#runnersChanged();
 		this.#broadcastStatus();
 		this.onSchedulingChange?.();
-		return saved;
 	}
 
-	/**
-	 * The owner typed what the 5-hour window of this agent's account is
-	 * worth (its card, FOX-196), or null for the measured one.
-	 */
-	setTotal(
-		id: RunnerId,
-		agent: string,
-		usd: unknown,
-	): AccountTotal | undefined {
-		const saved = this.#store.setTotal(this.#agentAccount(id, agent), usd);
-		this.#broadcastStatus();
-		this.onSchedulingChange?.();
-		return saved;
+	/** Which repos a runner handles (FOX-149): `{name: handles}`, names from the repo list. */
+	#setRepos(id: RunnerId, repos: unknown): void {
+		if (repos && typeof repos === "object" && !Array.isArray(repos)) {
+			const known = new Set(this.#repos().map((r) => r.name));
+			const bad = Object.keys(repos).find((n) => !known.has(n));
+			if (bad !== undefined)
+				throw new RunnerError(`${bad} is not on the repo list`);
+		}
+		this.#store.setRepos(id, repos);
 	}
 
 	/** Counts what the agents of `id` just reported in their accounts' 5-hour totals. → whether one moved. */
@@ -729,20 +740,12 @@ export class Relay {
 		return this.runnerState(id).caps?.chat !== false;
 	}
 
-	/** The owner set how many tickets each runner may run at once (Runner tab). */
+	/** How many tickets several runners may run at once, in one go (the tests set their worlds up with it). */
 	setLimits(limits: unknown): RunnerLimits {
 		const l = this.#store.setLimits(limits);
 		this.#runnersChanged();
 		this.#broadcastStatus(); // the 工單 tab's 執行中 N／M
 		this.onSchedulingChange?.();
-		return l;
-	}
-
-	/** The owner set how many test jobs each runner runs at once (its card, FOX-122). */
-	setTestLimits(limits: unknown): RunnerLimits {
-		const l = this.#store.setTestLimits(limits);
-		this.#runnersChanged();
-		this.onSchedulingChange?.(); // queued test jobs may go now
 		return l;
 	}
 
@@ -753,24 +756,6 @@ export class Relay {
 		this.#broadcastStatus(); // the cards, and the pick for new chats
 		this.onSchedulingChange?.();
 		return c;
-	}
-
-	/**
-	 * The owner ticked or unticked repos on a runner's card (FOX-149):
-	 * `{name: handles}`, names from the repo list.
-	 */
-	setRepos(id: RunnerId, repos: unknown): string[] {
-		if (repos && typeof repos === "object" && !Array.isArray(repos)) {
-			const known = new Set(this.#repos().map((r) => r.name));
-			const bad = Object.keys(repos).find((n) => !known.has(n));
-			if (bad !== undefined)
-				throw new RunnerError(`${bad} is not on the repo list`);
-		}
-		const off = this.#store.setRepos(id, repos);
-		this.#runnersChanged();
-		this.#broadcastStatus(); // the cards, the pickers and the scheduler's view
-		this.onSchedulingChange?.();
-		return off;
 	}
 
 	/** A repo left the list: no runner keeps it off, so one added again later starts handled. */

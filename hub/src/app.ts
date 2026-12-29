@@ -1126,13 +1126,11 @@ function runnerApi(relay: Relay) {
 		const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 		return c.json({ agentOrder: relay.setAgentOrder(b.order) });
 	});
-	api.put("/limits", async (c) => {
-		const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-		return c.json({ limits: relay.setLimits(b.limits) });
-	});
-	api.put("/test-limits", async (c) => {
-		const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-		return c.json({ testLimits: relay.setTestLimits(b.limits) });
+	// FOX-303: a runner's Details, only what changed; all of it or nothing.
+	api.put("/:id/settings", async (c) => {
+		const b = await c.req.json().catch(() => ({}));
+		relay.setSettings(c.req.param("id"), b ?? {});
+		return c.json({ ok: true });
 	});
 	api.put("/:id/caps", async (c) => {
 		const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1143,29 +1141,6 @@ function runnerApi(relay: Relay) {
 		return c.json({
 			agent: relay.setAgent(c.req.param("id"), c.req.param("agent"), b),
 		});
-	});
-	api.put("/:id/agents/:agent/thresholds", async (c) => {
-		const b = await c.req.json().catch(() => ({}));
-		return c.json({
-			thresholds: relay.setThresholds(
-				c.req.param("id"),
-				c.req.param("agent"),
-				b,
-			),
-		});
-	});
-	// FOX-196: `{total}` in USD, null = back to the measured one.
-	api.put("/:id/agents/:agent/total", async (c) => {
-		const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-		return c.json({
-			total:
-				relay.setTotal(c.req.param("id"), c.req.param("agent"), b.total) ??
-				null,
-		});
-	});
-	api.put("/:id/repos", async (c) => {
-		const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-		return c.json({ repoOff: relay.setRepos(c.req.param("id"), b.repos) });
 	});
 	api.delete("/:pub", (c) => {
 		relay.revoke(c.req.param("pub"));

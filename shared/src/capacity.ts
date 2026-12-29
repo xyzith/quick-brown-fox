@@ -759,3 +759,24 @@ export function startBlockText(
 		}
 	}
 }
+
+/**
+ * What one Save in a runner's Details sends the hub (FOX-303): only what
+ * changed. Thresholds and total go to the account the agent is logged in to.
+ */
+export interface RunnerSettings {
+	/** Tickets it runs at once. */
+	limit?: number;
+	/** Test jobs it runs at once. */
+	testLimit?: number;
+	/** Repo name → it handles it. */
+	repos?: Record<string, boolean>;
+	/** By agent id. */
+	agents?: Record<string, AgentSettings>;
+}
+
+export interface AgentSettings {
+	thresholds?: StopThresholds;
+	/** USD; null = back to the measured one. */
+	total?: number | null;
+}
