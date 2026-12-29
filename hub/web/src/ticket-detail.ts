@@ -258,6 +258,8 @@ export class FoxTicketDetail extends HTMLElement {
 	readonly #comparisons = Object.assign(el("fox-thumbs"), {
 		numbered: "Comparison" as const,
 	});
+	/** Whose pictures those two show (`#blockerImages`). */
+	#picturesOf = "";
 
 	/** `k` for the ticket shown: another ticket's button is not busy. */
 	#key(k: string): string {
@@ -294,10 +296,16 @@ export class FoxTicketDetail extends HTMLElement {
 
 	/** What the blocker shows to pick from, each with its number, then what to compare with. */
 	#blockerImages(b: Blocker) {
-		const images = b.images ?? [];
-		const n = candidateCount(b);
-		this.#candidates.images = images.slice(0, n);
-		this.#comparisons.images = images.slice(n);
+		// Set once per blocker: every load has new objects, which would build the
+		// thumbnails anew and start an animation over (FOX-293).
+		const of = `${b.by} ${b.at}`;
+		if (this.#picturesOf !== of) {
+			this.#picturesOf = of;
+			const images = b.images ?? [];
+			const n = candidateCount(b);
+			this.#candidates.images = images.slice(0, n);
+			this.#comparisons.images = images.slice(n);
+		}
 		return [this.#candidates, this.#comparisons];
 	}
 

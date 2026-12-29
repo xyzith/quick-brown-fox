@@ -61,6 +61,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 用途：Runner 分頁裡所有 runner 的 agent 的排程順序（FOX-178）：`ol.agent-order` 一列一個 agent（`li[data-runner][data-agent]`），抓握把拖拉或聚焦後按 ↑／↓ 移動。
 - 介面：property `agents: readonly AgentOrderRow[]`（依順序）；事件 `fox-agent-order`（detail：新順序 `{runner, agent}[]`），由 `fox-runners` 存到 hub 的 /agent-order。
 
+### `fox-animation`
+
+- 檔案：`hub/web/src/animation.ts`
+- DOM：light（通用 widget 的例外：裡面的原生按鈕要用 app.css 的按鈕區塊，同 `fox-confirm`）
+- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
+- 介面：property `cells: AnimationCell[]`、`alt: string`、`controls: boolean`，都在放進頁面前設好。
+
 ### `fox-app`
 
 - 檔案：`hub/web/src/app.ts`
@@ -254,8 +261,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/thumbs.ts`
 - DOM：light
-- 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。
-- 介面：property `images: ChatImage[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）；event `fox-thumb-remove`（`number`，第幾張）。
+- 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。逐格動畫（FOX-293）在縮圖裡就循環播放，大圖多一列控制（`fox-animation`）。
+- 介面：property `images: (ChatImage | Animation)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）；event `fox-thumb-remove`（`number`，第幾張）。
 
 ### `fox-ticket-detail`
 

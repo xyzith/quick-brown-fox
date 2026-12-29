@@ -1,12 +1,15 @@
 import { readFile } from "node:fs/promises";
 import {
+	type BlockerImage,
 	IMAGE_MAX_BYTES,
-	type ImageAttachment,
 	imageCountProblem,
 	SHRINK_MAX_EDGE,
 	SHRINK_WEBP_QUALITY,
 	sniffImage,
 } from "@fox/shared";
+
+/** A picture file, or the cells of an animation in playing order (FOX-293). */
+export type ImageFiles = string | { file: string; ms: number }[];
 
 /** The picture as a data URL, or an error that names the file. */
 async function dataUrl(path: string): Promise<string> {
@@ -26,18 +29,24 @@ async function dataUrl(path: string): Promise<string> {
 
 /**
  * Small WebP copies of the pictures a blocker shows (FOX-176), in order; all of
- * them together fit IMAGE_MAX_BYTES, each getting the same share. Chromium
+ * them together fit IMAGE_MAX_BYTES, each getting the same share, as does each
+ * cell of an animation. Chromium
  * draws them (the one the browser tests use): it reads every format, SVG too,
  * and no machine is sure to have another image tool.
  */
 export async function shrinkImages(
-	paths: string[],
-): Promise<ImageAttachment[]> {
-	const problem = imageCountProblem(paths.length, 0, "blocker");
+	images: ImageFiles[],
+): Promise<BlockerImage[]> {
+	const problem = imageCountProblem(images.length, 0, "blocker");
 	if (problem) throw new Error(problem);
-	const urls: string[] = [];
-	for (const p of paths) urls.push(await dataUrl(p));
-	const share = Math.floor(IMAGE_MAX_BYTES / paths.length);
+	const groups: { img: ImageFiles; paths: string[]; urls: string[] }[] = [];
+	for (const img of images) {
+		const paths = typeof img === "string" ? [img] : img.map((c) => c.file);
+		const urls: string[] = [];
+		for (const p of paths) urls.push(await dataUrl(p));
+		groups.push({ img, paths, urls });
+	}
+	const share = Math.floor(IMAGE_MAX_BYTES / images.flat().length);
 	const { chromium } = await import("playwright");
 	const browser = await chromium.launch().catch((e: Error) => {
 		throw new Error(
@@ -46,21 +55,29 @@ export async function shrinkImages(
 	});
 	try {
 		const page = await browser.newPage();
-		const out: ImageAttachment[] = [];
-		for (const [i, url] of urls.entries()) {
-			const data = await page
+		const out: BlockerImage[] = [];
+		for (const { img, paths, urls } of groups) {
+			const small = await page
 				.evaluate(shrinkInPage, {
-					url,
-					share,
+					urls,
+					budget: share * urls.length,
 					maxEdge: SHRINK_MAX_EDGE,
 					quality: SHRINK_WEBP_QUALITY,
 				})
 				.catch((e: Error) => {
 					throw new Error(
-						`cannot shrink ${paths[i]}: ${e.message.split("\n")[0]}`,
+						`cannot shrink ${paths.join(", ")}: ${e.message.split("\n")[0]}`,
 					);
 				});
-			out.push({ mediaType: "image/webp", data });
+			const pic = (k: number) => ({
+				mediaType: "image/webp",
+				data: small[k] as string,
+			});
+			out.push(
+				typeof img === "string"
+					? pic(0)
+					: { cells: img.map(({ ms }, k) => ({ ...pic(k), ms })) },
+			);
 		}
 		return out;
 	} finally {
@@ -68,42 +85,63 @@ export async function shrinkImages(
 	}
 }
 
-/** Runs in the page: no named inner function (tsx would wrap it in a helper the page lacks). */
+/**
+ * Runs in the page: no named inner function (tsx would wrap it in a helper the
+ * page lacks). The pictures of one group share one scale, so the cells of an
+ * animation do not change size while it plays.
+ */
 async function shrinkInPage(o: {
-	url: string;
-	share: number;
+	urls: string[];
+	budget: number;
 	maxEdge: number;
 	quality: number;
-}): Promise<string> {
-	const img = new Image();
-	img.src = o.url;
-	await img.decode();
-	// An SVG with no size of its own counts as a square.
-	const w = img.naturalWidth || o.maxEdge;
-	const h = img.naturalHeight || o.maxEdge;
-	const long = Math.max(w, h);
-	let edge = o.url.startsWith("data:image/svg")
-		? o.maxEdge
-		: Math.min(long, o.maxEdge);
+}): Promise<string[]> {
+	const pics: { img: HTMLImageElement; w: number; h: number }[] = [];
+	let scale = Number.POSITIVE_INFINITY;
+	for (const url of o.urls) {
+		const img = new Image();
+		img.src = url;
+		await img.decode();
+		// An SVG with no size of its own counts as a square.
+		const w = img.naturalWidth || o.maxEdge;
+		const h = img.naturalHeight || o.maxEdge;
+		pics.push({ img, w, h });
+		const fit = o.maxEdge / Math.max(w, h);
+		scale = Math.min(
+			scale,
+			url.startsWith("data:image/svg") ? fit : Math.min(1, fit),
+		);
+	}
 	for (;;) {
-		const cw = Math.max(1, Math.round((w * edge) / long));
-		const ch = Math.max(1, Math.round((h * edge) / long));
-		const canvas = new OffscreenCanvas(cw, ch);
-		const ctx = canvas.getContext("2d");
-		if (!ctx) throw new Error("no 2d canvas");
-		ctx.imageSmoothingQuality = "high";
-		ctx.drawImage(img, 0, 0, cw, ch);
-		const blob = await canvas.convertToBlob({
-			type: "image/webp",
-			quality: o.quality,
-		});
-		if (blob.size <= o.share) {
-			// In Chromium, not yet in Node 22's types.
-			const bytes = new Uint8Array(await blob.arrayBuffer()) as Uint8Array & {
-				toBase64(): string;
-			};
-			return bytes.toBase64();
+		const blobs: Blob[] = [];
+		let total = 0;
+		for (const { img, w, h } of pics) {
+			const cw = Math.max(1, Math.round(w * scale));
+			const ch = Math.max(1, Math.round(h * scale));
+			const canvas = new OffscreenCanvas(cw, ch);
+			const ctx = canvas.getContext("2d");
+			if (!ctx) throw new Error("no 2d canvas");
+			ctx.imageSmoothingQuality = "high";
+			ctx.drawImage(img, 0, 0, cw, ch);
+			const blob = await canvas.convertToBlob({
+				type: "image/webp",
+				quality: o.quality,
+			});
+			blobs.push(blob);
+			total += blob.size;
+			if (total > o.budget) break;
 		}
-		edge *= 0.75;
+		if (total <= o.budget) {
+			const out: string[] = [];
+			for (const blob of blobs) {
+				// In Chromium, not yet in Node 22's types.
+				const bytes = new Uint8Array(await blob.arrayBuffer()) as Uint8Array & {
+					toBase64(): string;
+				};
+				out.push(bytes.toBase64());
+			}
+			return out;
+		}
+		scale *= 0.75;
 	}
 }

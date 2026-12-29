@@ -3,10 +3,13 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+	type Animation,
 	type Blocker,
+	type BlockerImage,
 	BOOKING_REASON_MAX,
 	type Booking,
 	type BookingHistory,
+	blockerImagesProblem,
 	bookingBaseline,
 	bookingUsd,
 	type ConceptLink,
@@ -250,7 +253,7 @@ export class TicketStore {
 				.prepare("SELECT images FROM blocker_images WHERE ticket = ?")
 				.get(id);
 		if (t.blocker && pics)
-			t.blocker.images = JSON.parse(String(pics.images)) as ImageAttachment[];
+			t.blocker.images = JSON.parse(String(pics.images)) as BlockerImage[];
 		return withBaseline(t, this.#history());
 	}
 
@@ -1389,7 +1392,7 @@ export class TicketStore {
 					tried: text("tried", 10_000, false),
 					need: text("need", 10_000),
 				};
-				const images = imagesIn(args, "blocker");
+				const images = blockerImagesIn(args);
 				const comparisons = comparisonsIn(args, images?.length ?? 0);
 				this.#block(t, {
 					...b,
@@ -1753,29 +1756,55 @@ function checked(spec: unknown): TicketSpec {
 	return s;
 }
 
+function isAttachment(v: unknown): v is ImageAttachment {
+	const i = v as ImageAttachment | null;
+	return typeof i?.mediaType === "string" && typeof i.data === "string";
+}
+
 /**
  * The optional `images` of a body (FOX-97): absent → undefined; else a list
- * of {mediaType, data} within the ticket's (a blocker's, a message's) cap (imageProblem's reason).
+ * of {mediaType, data} within the ticket's (a message's) cap (imageProblem's reason).
  */
 function imagesIn(
 	body: unknown,
-	per: "ticket" | "blocker" | "message" = "ticket",
+	per: "ticket" | "message" = "ticket",
 ): ImageAttachment[] | undefined {
 	const v = (body as { images?: unknown } | null)?.images;
 	if (v === undefined) return undefined;
-	if (
-		!Array.isArray(v) ||
-		!v.every(
-			(i) =>
-				typeof i === "object" &&
-				i !== null &&
-				typeof i.mediaType === "string" &&
-				typeof i.data === "string",
-		)
-	)
+	if (!Array.isArray(v) || !v.every(isAttachment))
 		throw new TicketError("images must be a list of {mediaType, data}");
 	const images = plainImages(v);
 	const problem = imageProblem(images, per);
+	if (problem) throw new TicketError(problem);
+	return images;
+}
+
+/** A blocker's optional `images`: like a ticket's, but one may be an animation (FOX-293). */
+function blockerImagesIn(
+	args: Record<string, unknown>,
+): BlockerImage[] | undefined {
+	const v = args.images;
+	if (v === undefined) return undefined;
+	const isAnimation = (i: unknown): i is Animation =>
+		Array.isArray((i as Animation | null)?.cells) &&
+		(i as Animation).cells.every(isAttachment);
+	if (!Array.isArray(v) || !v.every((i) => isAttachment(i) || isAnimation(i)))
+		throw new TicketError(
+			"images must be a list of {mediaType, data} or {cells: [{mediaType, data, ms}]}",
+		);
+	const images = v.map(
+		(i: BlockerImage): BlockerImage =>
+			"cells" in i
+				? {
+						cells: i.cells.map(({ mediaType, data, ms }) => ({
+							mediaType,
+							data,
+							ms,
+						})),
+					}
+				: { mediaType: i.mediaType, data: i.data },
+	);
+	const problem = blockerImagesProblem(images);
 	if (problem) throw new TicketError(problem);
 	return images;
 }

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
 	BLOCKER_IMAGE_MAX_COUNT,
+	cellTimesProblem,
 	isFollowupKind,
 	isManualWhen,
 	isPriority,
@@ -17,6 +18,7 @@ import {
 	TICKET_KINDS,
 } from "@fox/shared";
 import type { ControlIn, ControlOut, WorkerOp } from "./runner/control.ts";
+import type { ImageFiles } from "./shrink-images.ts";
 
 export const WORKER_USAGE = `usage (from a manager session):
   fox-runner worker create [--cwd DIR] [--base REF] PROMPT|-
@@ -92,7 +94,7 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket ref R1   (a reference document this ticket names, in full; no other can be read)
   fox-runner ticket progress TEXT|-
   fox-runner ticket decision --what W --why Y [--options O] [--irreversible]
-  fox-runner ticket blocker --where W --need N [--tried T] [--image FILE]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; the runner sends small copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together)
+  fox-runner ticket blocker --where W --need N [--tried T] [--image FILE]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; FILE:MS,FILE:MS,… instead of FILE is one animated picture: its cells in playing order, each with its time in ms; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; the runner sends small copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together)
   fox-runner ticket draw --prompt P|- [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; fails with the reason when none can draw)
   fox-runner ticket followup --title T --note N [--kind existing|unfinished]   (default existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
   fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only)
@@ -253,6 +255,22 @@ function repoArg(v: string): string {
 	return /^[./~]/.test(v) ? resolve(v.replace(/^~(?=\/|$)/, homedir())) : v;
 }
 
+/** A blocker's `--image` / `--compare`: FILE, or FILE:MS,FILE:MS,… for an animation (FOX-293). */
+function imageFiles(v: string): ImageFiles {
+	const parts = v.split(",").map((p) => /^(.+):(\d+)$/.exec(p));
+	if (parts.every((m) => !m)) return resolve(v);
+	const cells = parts.map((m) => {
+		if (!m)
+			throw new Error(
+				`every cell of an animation needs its time, FILE:MS,FILE:MS,…: ${v}`,
+			);
+		return { file: resolve(m[1] as string), ms: Number(m[2]) };
+	});
+	const problem = cellTimesProblem(cells.map((c) => c.ms));
+	if (problem) throw new Error(`${problem}: ${v}`);
+	return cells;
+}
+
 /** argv after `ticket` → op + args. */
 export async function parseTicketArgs(
 	argv: string[],
@@ -267,9 +285,9 @@ export async function parseTicketArgs(
 	const files: string[] = [];
 	const statuses: string[] = [];
 	// `ticket blocker --image F` (FOX-176) too.
-	const images: string[] = [];
+	const images: ImageFiles[] = [];
 	// `ticket blocker --compare F` (FOX-218).
-	const compare: string[] = [];
+	const compare: ImageFiles[] = [];
 	let irreversible = false;
 	// FOX-179: `ticket test e2e --red`, a feature ticket's RED run.
 	let red = false;
@@ -287,8 +305,9 @@ export async function parseTicketArgs(
 			if (v === undefined) throw new Error(`${a} needs a value`);
 			if (a === "--file") files.push(v);
 			else if (a === "--image" && (op === "blocker" || op === "draw"))
-				images.push(resolve(v));
-			else if (a === "--compare" && op === "blocker") compare.push(resolve(v));
+				images.push(op === "blocker" ? imageFiles(v) : resolve(v));
+			else if (a === "--compare" && op === "blocker")
+				compare.push(imageFiles(v));
 			else if (a === "--status" && op === "list") statuses.push(v);
 			else flags[a.slice(2)] = v === "-" ? await stdin() : v;
 		} else pos.push(a);

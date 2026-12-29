@@ -60,6 +60,29 @@ describe("a blocker's images", () => {
 		assert.equal(await again(), undefined);
 	});
 
+	test("an animation keeps its cells and their times (FOX-293)", () => {
+		const s = new TicketStore(":memory:", undefined, TEST_REPOS);
+		const t = s.create(spec, "user");
+		s.sessionOp(t.id, S, "status", { status: "running" });
+		const cells = [
+			{ ...img("AAAA"), ms: 80 },
+			{ ...img("BBBB"), ms: 200 },
+		];
+		const block = (images: unknown) =>
+			s.sessionOp(t.id, S, "blocker", { where: "W", need: "N", images });
+		assert.throws(
+			() => block([{ cells: [cells[0], img("BBBB")] }]),
+			/whole number of ms/,
+		);
+		assert.throws(
+			() => block([{ cells: [cells[0], { ...cells[1], ms: 0 }] }]),
+			/whole number of ms/,
+		);
+		assert.equal(s.get(t.id)?.status, "running");
+		block([{ cells }, img("CCCC")]);
+		assert.deepEqual(s.get(t.id)?.blocker?.images, [{ cells }, img("CCCC")]);
+	});
+
 	test("one that is no image is refused and blocks nothing", () => {
 		const s = new TicketStore(":memory:", undefined, TEST_REPOS);
 		const t = s.create(spec, "user");

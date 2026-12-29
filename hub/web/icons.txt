@@ -7,6 +7,7 @@ lucide:chart-column
 lucide:check
 lucide:chevron-down
 lucide:chevron-left
+lucide:chevron-right
 lucide:chevron-up
 lucide:chevrons-up
 lucide:equal
@@ -16,6 +17,8 @@ lucide:image-plus
 lucide:lightbulb
 lucide:message-square
 lucide:palette
+lucide:pause
+lucide:play
 lucide:refresh-cw
 lucide:server
 lucide:ticket

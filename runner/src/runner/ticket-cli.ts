@@ -484,7 +484,7 @@ export class TicketCli {
 				// FOX-176: the session names files; the hub gets small copies.
 				if (msg.op === "blocker" && args.images !== undefined)
 					args.images = await shrinkImages(
-						Array.isArray(args.images) ? args.images.map(String) : [],
+						Array.isArray(args.images) ? args.images : [],
 					);
 				result = await this.#r.ticketCall(s.ticket, s.id, msg.op, args);
 			}

@@ -178,7 +178,8 @@ button.row.unread-done, button.row.unread-ask { animation: fox-unread 1.6s ease-
 /* The tab bar and its open tab: not a variant of their own. */
 nav.tabs button { padding: 4px 12px; font-size: 16px; border-color: transparent; }
 @media (max-width: 760px) { nav.tabs button { padding-inline: 0; } }
-nav.tabs button.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
+/* The open tab, and a toggle that is on (FOX-293). */
+button[aria-pressed="true"], nav.tabs button.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
 nav.tabs button.active:hover:not(:disabled) { background: var(--accent-tint-hover); }
 /*
  * Busy (FOX-84): aria-busy="true" + disabled while its request is out. The
@@ -322,6 +323,11 @@ img.thumb { width: 96px; height: 96px; object-fit: contain; background: var(--bg
 dialog.lightbox { padding: 0; border: 0; background: none; max-width: 95vw; max-height: 95vh; cursor: zoom-out; }
 dialog.lightbox::backdrop, dialog.runner-dialog::backdrop { background: var(--shadow); backdrop-filter: blur(2px); }
 dialog.lightbox img { display: block; max-width: 95vw; max-height: 95vh; object-fit: contain; }
+/* An animation (FOX-293): its thumbnail is an image like any other; big, a bar under it. */
+fox-animation { display: contents; }
+dialog.lightbox fox-animation { display: grid; justify-items: center; gap: 8px; }
+dialog.lightbox fox-animation img { max-height: calc(95vh - 60px); }
+.animation-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: default; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 760px) {
 	.layout { grid-template-columns: 1fr; }

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+	BLOCKER_IMAGE_MAX_COUNT,
+	blockerImagesProblem,
+	CELL_MAX_MS,
+	cellTimesProblem,
 	decodedSize,
 	IMAGE_MAX_BYTES,
 	imageProblem,
@@ -116,5 +120,44 @@ describe("images (FOX-15)", () => {
 				false,
 				JSON.stringify(bad),
 			);
+	});
+});
+
+describe("a blocker's animations (FOX-293)", () => {
+	const png = (pad = 0) => ({
+		mediaType: "image/png" as const,
+		data: b64(PNG, pad),
+	});
+	const animation = (cells: number, pad = 0) => ({
+		cells: Array.from({ length: cells }, () => ({ ...png(pad), ms: 100 })),
+	});
+
+	test("two cells at least, each with a whole number of ms", () => {
+		assert.equal(cellTimesProblem([1, CELL_MAX_MS]), undefined);
+		assert.match(cellTimesProblem([100]) ?? "", /at least 2 cells/);
+		for (const ms of [0, -1, 1.5, CELL_MAX_MS + 1, Number.NaN, "80", undefined])
+			assert.match(cellTimesProblem([100, ms]) ?? "", /whole number of ms/);
+	});
+
+	test("an animation counts as one picture, its bytes cell by cell", () => {
+		assert.equal(
+			blockerImagesProblem([animation(BLOCKER_IMAGE_MAX_COUNT + 1), png()]),
+			undefined,
+		);
+		assert.ok(
+			blockerImagesProblem(
+				Array.from({ length: BLOCKER_IMAGE_MAX_COUNT + 1 }, () => animation(2)),
+			),
+		);
+		const third = Math.ceil(IMAGE_MAX_BYTES / 3);
+		assert.equal(blockerImagesProblem([animation(2, third)]), undefined);
+		assert.ok(blockerImagesProblem([animation(3, third)]));
+		assert.ok(blockerImagesProblem([animation(2, third), png(third)]));
+	});
+
+	test("a cell that is no image is refused", () => {
+		const bad = animation(2);
+		bad.cells[1].data = b64(JPEG);
+		assert.ok(blockerImagesProblem([bad]));
 	});
 });

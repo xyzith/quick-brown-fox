@@ -6,23 +6,25 @@
  * it. With `removable`, each thumbnail has a remove button (an x icon) that fires `fox-thumb-remove`
  * with its index. With `numbered`, each shows its number, from 1: "Image"
  * for pictures the owner picks from by it (FOX-176), "Comparison" for ones only
- * to compare with, which say so on the thumbnail (FOX-218).
+ * to compare with, which say so on the thumbnail (FOX-218). An animation
+ * (FOX-293) plays in its thumbnail, and big with controls (<fox-animation>).
  */
 
-import type { ImageAttachment } from "../../../shared/src/index.ts";
+import type { Animation, ImageAttachment } from "../../../shared/src/index.ts";
+import { imageSrc } from "./animation.ts";
 import { el, icon, reconcile } from "./dom.ts";
 import type { ChatImage } from "./view.ts";
 
-const src = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
+type Shown = ChatImage | Animation;
 
 export class FoxThumbs extends HTMLElement {
-	#images: ChatImage[] = [];
+	#images: Shown[] = [];
 	#removable = false;
 	#numbered?: "Image" | "Comparison";
 	/** Built nodes by image, so a change keeps the others (and their focus). */
-	#nodes = new WeakMap<ChatImage, HTMLElement>();
+	#nodes = new WeakMap<Shown, HTMLElement>();
 
-	set images(v: ChatImage[]) {
+	set images(v: Shown[]) {
 		this.#images = v;
 		this.#render();
 	}
@@ -53,10 +55,13 @@ export class FoxThumbs extends HTMLElement {
 		);
 	}
 
-	#build(img: ChatImage): HTMLElement {
+	#build(img: Shown): HTMLElement {
 		if ("omitted" in img) return el("span.thumb-omitted", {}, "Image left out");
-		const thumb = el("img.thumb", { src: src(img), alt: "Image" });
-		thumb.onclick = () => this.#show(thumb.src);
+		const thumb =
+			"cells" in img
+				? Object.assign(el("fox-animation"), { cells: img.cells })
+				: el("img.thumb", { src: imageSrc(img), alt: "Image" });
+		thumb.onclick = () => this.#show(img);
 		if (this.#numbered) {
 			const n = this.#images.indexOf(img) + 1;
 			thumb.alt = `${this.#numbered} ${n}`;
@@ -91,11 +96,16 @@ export class FoxThumbs extends HTMLElement {
 		return el("span.thumb-box", {}, thumb, remove);
 	}
 
-	#show(url: string) {
+	#show(img: ImageAttachment | Animation) {
 		const dialog = el(
 			"dialog.lightbox",
 			{},
-			el("img", { src: url, alt: "Image" }),
+			"cells" in img
+				? Object.assign(el("fox-animation"), {
+						cells: img.cells,
+						controls: true,
+					})
+				: el("img", { src: imageSrc(img), alt: "Image" }),
 		);
 		dialog.onclick = () => dialog.close();
 		dialog.onclose = () => dialog.remove();

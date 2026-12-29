@@ -98,9 +98,9 @@ export async function artReady(
 	return id;
 }
 
-/** The images on a ticket's blocker. */
-export const blockerImages = (t: Ticket): ImageAttachment[] =>
-	t.blocker?.images ?? [];
+/** The images on a ticket's blocker, all static ones. */
+export const blockerImages = (t: Ticket) =>
+	(t.blocker?.images ?? []) as ImageAttachment[];
 
 /**
  * Ticket `id` stopped on a blocker at `where` and its session's turn is

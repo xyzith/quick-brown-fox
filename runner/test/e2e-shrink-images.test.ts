@@ -4,7 +4,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { decodedSize, IMAGE_MAX_BYTES, imageProblem } from "@fox/shared";
+import {
+	decodedSize,
+	IMAGE_MAX_BYTES,
+	type ImageAttachment,
+	imageProblem,
+} from "@fox/shared";
 import { shrinkImages } from "../src/shrink-images.ts";
 import { noisyPng } from "./fixtures/png.mjs";
 
@@ -23,7 +28,7 @@ describe("shrinkImages", () => {
 			'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><circle cx="5" cy="5" r="4"/></svg>',
 		);
 		await writeFile(files[2], noisyPng(900, 900, 256, 2));
-		const out = await shrinkImages(files);
+		const out = (await shrinkImages(files)) as ImageAttachment[];
 		assert.equal(out.length, 3);
 		assert.equal(imageProblem(out, "blocker"), undefined);
 		assert.ok(

@@ -105,6 +105,43 @@ describe("parseTicketArgs", () => {
 		);
 	});
 
+	test("FILE:MS,FILE:MS makes one animation of its cells (FOX-293)", async () => {
+		const base = ["blocker", "--where", "W", "--need", "N"];
+		const parsed = await parseTicketArgs(
+			[
+				...base,
+				"--image",
+				"/a/1.png:80,/a/2.png:120",
+				"--image",
+				"/a/still.png",
+				"--compare",
+				"/a/3.png:50,/a/4.png:60",
+			],
+			stdin,
+		);
+		assert.deepEqual(parsed.args.images, [
+			[
+				{ file: "/a/1.png", ms: 80 },
+				{ file: "/a/2.png", ms: 120 },
+			],
+			"/a/still.png",
+			[
+				{ file: "/a/3.png", ms: 50 },
+				{ file: "/a/4.png", ms: 60 },
+			],
+		]);
+		assert.equal(parsed.args.comparisons, 1);
+		for (const [value, why] of [
+			["/a/1.png:80,/a/2.png", /every cell of an animation needs its time/],
+			["/a/1.png:80", /at least 2 cells/],
+			["/a/1.png:80,/a/2.png:0", /whole number of ms/],
+		] as const)
+			await assert.rejects(
+				parseTicketArgs([...base, "--image", value], stdin),
+				why,
+			);
+	});
+
 	test("ops and flags", async () => {
 		assert.deepEqual(await parseTicketArgs(["show"], stdin), {
 			op: "show",

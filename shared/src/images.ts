@@ -36,6 +36,33 @@ export interface ImageAttachment {
 	data: string;
 }
 
+/** One cell of a frame-by-frame animation, shown for `ms` milliseconds. */
+export interface AnimationCell extends ImageAttachment {
+	ms: number;
+}
+
+/** Cells in playing order; it plays in a loop (FOX-293). */
+export interface Animation {
+	cells: AnimationCell[];
+}
+
+/** One picture of a blocker: an animation has one number, like a static one. */
+export type BlockerImage = ImageAttachment | Animation;
+
+/** The longest one cell may stand. */
+export const CELL_MAX_MS = 60_000;
+
+/** Why these times make no animation, or undefined. */
+export function cellTimesProblem(times: unknown[]): string | undefined {
+	if (times.length < 2) return "An animation needs at least 2 cells";
+	const bad = times.findIndex(
+		(ms) => !Number.isInteger(ms) || Number(ms) < 1 || Number(ms) > CELL_MAX_MS,
+	);
+	return bad < 0
+		? undefined
+		: `A cell's time must be a whole number of ms from 1 to ${CELL_MAX_MS}, not ${times[bad]}`;
+}
+
 export function isImageType(v: unknown): v is ImageType {
 	return (IMAGE_TYPES as readonly unknown[]).includes(v);
 }
@@ -111,4 +138,26 @@ export function imageProblem(
 		total += decodedSize(img.data);
 	}
 	return imageCountProblem(images.length, total, per);
+}
+
+/**
+ * Why a blocker cannot show these, or undefined: every cell counts towards the
+ * size cap, an animation as one picture towards the number (FOX-293).
+ */
+export function blockerImagesProblem(
+	images: BlockerImage[],
+): string | undefined {
+	let total = 0;
+	for (const img of images) {
+		if ("cells" in img) {
+			const problem = cellTimesProblem(img.cells.map((c) => c.ms));
+			if (problem) return problem;
+		}
+		for (const pic of "cells" in img ? img.cells : [img]) {
+			const problem = imageTypeProblem(pic);
+			if (problem) return problem;
+			total += decodedSize(pic.data);
+		}
+	}
+	return imageCountProblem(images.length, total, "blocker");
 }

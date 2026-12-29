@@ -27,6 +27,14 @@ describe("shrinkImages refuses (FOX-176)", () => {
 		);
 	});
 
+	test("a missing cell of an animation, by name (FOX-293)", async () => {
+		const cell = { file: join(dir, "cell-2.png"), ms: 80 };
+		await assert.rejects(
+			shrinkImages([[cell, cell]]),
+			/cannot read image .*cell-2\.png/,
+		);
+	});
+
 	test("more images than a blocker takes", async () => {
 		await assert.rejects(
 			shrinkImages(Array(BLOCKER_IMAGE_MAX_COUNT + 1).fill("/x.png")),
