@@ -12,6 +12,34 @@ import { foxTheme } from "./theme.ts";
  */
 const RUN = { frames: 12, frameMs: 50, stride: 112 / 1024 };
 
+/**
+ * The brake (FOX-308): brake.webp's cells, each with how long it shows and how
+ * far left of her place she is, as a share of her width; the last one is the
+ * stand. The run's last frame comes `from` before the first cell. The numbers
+ * are `at`, `ms` and `from` in art/characters/brom-fox/brake/keys.js.
+ */
+const BRAKE = {
+	from: 190 / 1024,
+	cells: [
+		{ at: -340 / 1024, ms: 60 },
+		{ at: -176 / 1024, ms: 70 },
+		{ at: -66 / 1024, ms: 80 },
+		{ at: -14 / 1024, ms: 100 },
+		{ at: 0, ms: 120 },
+		{ at: 0, ms: 500 },
+	],
+};
+
+/**
+ * Which cell of which picture .mascot-run shows. It has both as backgrounds,
+ * so neither flashes when they change; the other one is moved out of it.
+ */
+const cell = (name: "run" | "brake", i: number) => {
+	const count = name === "run" ? RUN.frames : BRAKE.cells.length;
+	const x = `${(i / (count - 1)) * 100}%`;
+	return name === "run" ? `${x}, 200%` : `200%, ${x}`;
+};
+
 /** One of the pictures in hub/web/assets/fox/, loaded and ready to draw. */
 async function picture(name: string): Promise<HTMLImageElement> {
 	const img = el("img", {
@@ -29,9 +57,9 @@ const pictureNames = (round: Frame[]) => [
 /**
  * <fox-mascot> (FOX-288): Brom Fox in the Fox theme. Beside the page she
  * stands in the pose of what goes on, and when a ticket starts she runs one
- * lap from there (FOX-302; not under reduced motion): there is only ever one
- * of her. On a phone it is empty; in the Plain theme too, and then it loads
- * nothing, neither pictures nor tickets.
+ * lap from there (FOX-302; not under reduced motion) and brakes at her place
+ * (FOX-308): there is only ever one of her. On a phone it is empty; in the
+ * Plain theme too, and then it loads nothing, neither pictures nor tickets.
  */
 class FoxMascot extends HTMLElement {
 	#phone = matchMedia("(width <= 760px)");
@@ -102,12 +130,12 @@ class FoxMascot extends HTMLElement {
 		);
 	}
 
-	/** One lap: out over the right edge, in over the left, back to her place. */
+	/** One lap: out over the right edge, in over the left, brake at her place, stand. */
 	async #run() {
 		if (this.#running || !this.#mayRun()) return;
 		this.#running = true;
 		try {
-			await picture("run"); // she turns into it at once
+			await Promise.all([picture("run"), picture("brake")]); // shown at once
 			if (!this.#mayRun()) return;
 			const run = el("div.mascot-run");
 			this.#pose = undefined; // one still loading must not replace the run
@@ -130,16 +158,43 @@ class FoxMascot extends HTMLElement {
 		// fixed, and a wider page takes longer.
 		const width = run.offsetWidth;
 		const stride = width * RUN.stride;
+		const last = BRAKE.cells[0].at - BRAKE.from; // where the run ends
 		const out = Math.ceil((this.clientWidth - run.offsetLeft) / stride);
-		const back = Math.ceil((run.offsetLeft + width) / stride);
-		const steps = out + back;
-		// Strides from her place: 0 up to out, then -back up to 0.
-		const keyframes = Array.from({ length: steps + 1 }, (_, i) => ({
-			translate: `${(i < out ? i : i - steps) * RUN.stride * 100}%`,
-			backgroundPositionX: `${((i % RUN.frames) / (RUN.frames - 1)) * 100}%`,
-			easing: "step-end",
-		}));
-		return run.animate(keyframes, steps * RUN.frameMs);
+		const back = Math.ceil(
+			(run.offsetLeft + width + last * width) / stride + 1,
+		);
+		// Whole rounds, so that the brake always follows the run's last frame; the
+		// strides too many are made off the page.
+		const strides = Math.ceil((out + back) / RUN.frames) * RUN.frames;
+		const shown = [
+			...Array.from({ length: strides }, (_, i) => ({
+				at:
+					i < strides - back
+						? i * RUN.stride
+						: last - (strides - 1 - i) * RUN.stride,
+				ms: RUN.frameMs,
+				x: cell("run", i % RUN.frames),
+			})),
+			...BRAKE.cells.map((c, i) => ({ ...c, x: cell("brake", i) })),
+		];
+		const total = shown.reduce((sum, { ms }) => sum + ms, 0);
+		let start = 0;
+		const keyframes = shown.map(({ at, ms, x }) => {
+			const offset = start / total;
+			start += ms;
+			return {
+				offset,
+				translate: `${at * 100}%`,
+				backgroundPositionX: x,
+				easing: "step-end",
+			};
+		});
+		// The stand holds to the end, and until the pose has replaced it.
+		const { translate, backgroundPositionX } = keyframes[keyframes.length - 1];
+		return run.animate(
+			[...keyframes, { offset: 1, translate, backgroundPositionX }],
+			{ duration: total, fill: "forwards" },
+		);
 	}
 
 	/** The only one on screen from now on; the pose before it plays no further. */

@@ -23,14 +23,14 @@ const parts = Object.fromEntries(["head", "torso", "arm", "leg", "skirt", "tail"
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const { sheet, cells } = await page.evaluate(async ({ rig, gait, parts }) => {
-	const { RIG, load, frame } = await import(rig);
+	const { RIG, load, frame, runPose } = await import(rig);
 	const { FRAMES, RUN } = await import(gait);
 	const pieces = await load(parts);
 	const base64 = async (canvas, type) => new Uint8Array(await (await canvas.convertToBlob({ type, quality: 1 })).arrayBuffer()).toBase64();
 	const COLS = 512; // of a frame in run.webp; the preview's stay 256
 	const sheet = new OffscreenCanvas(FRAMES * COLS, COLS), cells = [];
 	for (let k = 0; k < FRAMES; k++) {
-		sheet.getContext("2d").putImageData(frame(pieces, RIG, RUN, k / FRAMES, COLS), k * COLS, 0);
+		sheet.getContext("2d").putImageData(frame(pieces, RIG, runPose(RIG, RUN, k / FRAMES), COLS), k * COLS, 0);
 		const cell = new OffscreenCanvas(256, 256), g = cell.getContext("2d");
 		g.fillStyle = "#3c3e42"; g.fillRect(0, 0, 256, 256);
 		g.fillStyle = "#a66635"; g.fillRect(0, 253, 256, 1);

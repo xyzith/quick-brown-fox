@@ -1,5 +1,6 @@
 // Brom Fox's rig (FOX-294): bends her drawn pieces along a skeleton and draws one frame. Runs in the browser
 // (render.mjs loads it into a headless one). How it works and what to reuse: art/sprite-animation.md.
+// A movement gives poses: runPose makes one from a gait, keyPose from a key written by hand (../brake/).
 //
 // Units: 1/4 px of a 256 px frame (the frame is 1024 wide). Angles: 0 = straight down, positive = forward (right) / toe up.
 const SIZE = 1024, GROUND = 252 * 4, DEG = Math.PI / 180;
@@ -15,7 +16,7 @@ const smax = (a, b, k) => (a + b + Math.sqrt((a - b) ** 2 + k * k)) / 2;
 
 /** Where each piece's joints are, in its own pixels, and its size in the frame. */
 export const RIG = {
-	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, ball: 228, kneeBand: 105, ankleBand: 70 },
+	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, heel: [40, 1005], ball: 228, kneeBand: 105, ankleBand: 70 },
 	arm: { sx: 0.40, sy: 0.295, axis: 65, shoulder: 55, elbow: 455, wrist: 865, band: 230 },
 	torso: { s: 0.45, hip: [165, 560], shoulder: [100, 150], neck: [150, 48], waist: [170, 395] },
 	head: { s: 0.345, neck: [290, 545] },
@@ -49,26 +50,29 @@ function spine(start, a0, sy, rows, from, bends) {
 }
 const pointAt = (line, y) => { let i = line.findIndex((r) => r[0] >= y); if (i < 1) i = 1; const [y0, p0] = line[i - 1], [y1, p1] = line[i], t = (y - y0) / (y1 - y0); return [lerp(p0[0], p1[0], t), lerp(p0[1], p1[1], t)]; };
 
+const ballOff = (L, ft) => rot([(L.ball - L.axis) * L.sx, (L.sole - L.ankle) * L.sy], ft);
+/** Thigh, shin and foot angles that put the ankle at `target`: a two-bone reach, corrected for the soft knee. */
+function reach(L, hip, target, ft) {
+	const A = (L.knee - L.hip) * L.sy, B = (L.ankle - L.knee) * L.sy;
+	const line = (th, sh) => spine(hip, th, L.sy, 1030, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]);
+	const ballOf = (ln) => add(pointAt(ln, L.sole), rot([(L.ball - L.axis) * L.sx, 0], ft));
+	let goal = target, res;
+	for (let n = 0; n < 12; n++) {
+		const dx = goal[0] - hip[0], dy = goal[1] - hip[1], d = Math.min(Math.hypot(dx, dy), (A + B) * 0.9995), to = Math.atan2(dx, dy);
+		const k = Math.acos(Math.min(1, (A * A + d * d - B * B) / (2 * A * d))), th = to + k;
+		const kn = add(hip, dir(th).map((v) => v * A)), sh = Math.atan2(goal[0] - kn[0], goal[1] - kn[1]);
+		res = [th, sh, ft];
+		const got = ballOf(line(th, sh)), want = add(target, ballOff(L, ft));
+		goal = [goal[0] + want[0] - got[0], goal[1] + want[1] - got[1]];
+	}
+	return res;
+}
+
 /** Pose of one leg: thigh, shin and foot angles that put the foot where it must be. */
 function legAngles(R, G, p, hipAt) {
-	const L = R.leg, A = (L.knee - L.hip) * L.sy, B = (L.ankle - L.knee) * L.sy;
-	const line = (th, sh, ft, hip) => spine(hip, th, L.sy, 1030, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]);
-	const reach = (hip, target, ft) => { // two-bone reach, corrected for the soft knee
-		let goal = target, res;
-		for (let n = 0; n < 12; n++) {
-			const dx = goal[0] - hip[0], dy = goal[1] - hip[1], d = Math.min(Math.hypot(dx, dy), (A + B) * 0.9995), to = Math.atan2(dx, dy);
-			const k = Math.acos(Math.min(1, (A * A + d * d - B * B) / (2 * A * d))), th = to + k;
-			const kn = add(hip, dir(th).map((v) => v * A)), sh = Math.atan2(goal[0] - kn[0], goal[1] - kn[1]);
-			res = [th, sh, ft];
-			const got = ballOf(line(th, sh, ft, hip), ft), want = add(target, ballOff(ft));
-			goal = [goal[0] + want[0] - got[0], goal[1] + want[1] - got[1]];
-		}
-		return res;
-	};
-	const ballOff = (ft) => rot([(L.ball - L.axis) * L.sx, (L.sole - L.ankle) * L.sy], ft);
-	const ballOf = (ln, ft) => add(pointAt(ln, L.sole), rot([(L.ball - L.axis) * L.sx, 0], ft));
+	const L = R.leg;
 	// While the foot is down its ball stays on one spot of the ground, so in the frame it moves back by one step per frame.
-	const stance = (q) => { const t = q / G.down, ft = G.roll(t) * DEG, ball = [512 + G.front - q * 12 * G.step, GROUND]; const o = ballOff(ft); return reach(hipAt(q), [ball[0] - o[0], ball[1] - o[1]], ft); };
+	const stance = (q) => { const t = q / G.down, ft = G.roll(t) * DEG, ball = [512 + G.front - q * 12 * G.step, GROUND]; const o = ballOff(L, ft); return reach(L, hipAt(q), [ball[0] - o[0], ball[1] - o[1]], ft); };
 	if (p <= G.down) return stance(p);
 	const keys = [0, 1, 2].map((i) => { const e = 0.0005;
 		const k0 = stance(G.down)[i] / DEG, k0b = stance(G.down - e)[i] / DEG, k1 = stance(0)[i] / DEG, k1b = stance(e)[i] / DEG;
@@ -113,7 +117,7 @@ function mesh(tex, grid, shade = [1, 1, 1]) { // grid: rows of {p: place, s: sou
 }
 const over = (dst, src) => { for (let i = 0; i < dst.length; i += 4) { const k = 1 - src[i + 3] / 255; if (k === 1) continue; for (let q = 0; q < 4; q++) dst[i + q] = src[i + q] + dst[i + q] * k; } };
 const limb = (tex, line, axis, sx, shade) => mesh(tex, line.map(([y, p, a]) => [0, tex.w].map((x) => ({ p: add(p, rot([(x - axis) * sx, 0], a)), s: [x, y] }))), shade);
-const rigid = (tex, s, pivot, at, a, bend) => { const n = 24, g = [];
+const rigid = (tex, s, pivot, at, a, bend, n = 24) => { const g = [];
 	for (let r = 0; r <= n; r++) { const row = []; for (let c = 0; c <= n; c++) { const x = (tex.w * c) / n, y = (tex.h * r) / n, o = bend ? bend(x, y) : [0, 0]; row.push({ p: add(at, rot([(x - pivot[0]) * s + o[0], (y - pivot[1]) * s + o[1]], a)), s: [x, y] }); } g.push(row); }
 	return g; };
 
@@ -131,41 +135,84 @@ export async function load(urls) {
 	return T;
 }
 
-function pose(R, G, p) {
-	const hipAt = (q) => [512 + G.x, GROUND - G.hip + G.bob * wave(2 * (q - G.low))]; // lowest at phase G.low of each step
-	const hip = hipAt(p), lean = -(G.lean + G.leanSwing * wave(2 * (p - G.low))) * DEG;
-	const legs = [p, p + 0.5].map((q) => { const m = mod1(q); return legAngles(R, G, m, (z) => hipAt(z)); });
-	const arms = [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + lean * 0.5, up + lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; });
-	return { hip, lean, legs, arms };
+/** A point of the torso piece in the frame. `long` stretches the body along its own axis; the head never changes. */
+const onTorso = (R, { hip, lean, long }, pt) => add(hip, rot([((pt[0] - R.torso.hip[0]) * R.torso.s) / long, (pt[1] - R.torso.hip[1]) * R.torso.s * long], lean));
+
+/** Angle of the skirt's front (side 1) or back (-1) edge: it lies on the thigh that is out furthest. */
+function skirtEdge(R, { skirtOn, skirtOff, skirtRest }, P, side) {
+	const S = R.skirt, half = ((S.waist[1] - S.waist[0]) / 2) * S.sx;
+	const top = add(onTorso(R, P, R.torso.waist), rot([side * half, 0], P.lean));
+	const on = P.legs.map(([th]) => { const t = add(add(P.hip, dir(th).map((v) => v * skirtOn)), rot([side * skirtOff, 0], th)); return side * Math.atan2(t[0] - top[0], t[1] - top[1]); });
+	const cap = 46 * DEG, a = smax(smax(on[0], on[1], 0.15), skirtRest * DEG, 0.15);
+	return side * (cap - smax(cap - a, 0, 0.2)); // cloth does not follow a high knee all the way
 }
+
+/** The pose of gait G at phase p. */
+export function runPose(R, G, p) {
+	const hipAt = (q) => [512 + G.x, GROUND - G.hip + G.bob * wave(2 * (q - G.low))]; // lowest at phase G.low of each step
+	const body = (p) => {
+		const lean = -(G.lean + G.leanSwing * wave(2 * (p - G.low))) * DEG;
+		return { hip: hipAt(p), lean, long: 1, legs: [p, p + 0.5].map((q) => legAngles(R, G, mod1(q), hipAt)) };
+	};
+	const P = body(p), late = body(mod1(p - 0.05));
+	return {
+		...P,
+		arms: [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + P.lean * 0.5, up + P.lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; }),
+		head: (-G.head + G.headSwing * wave(2 * (p - G.low - 0.06))) * DEG,
+		hair: [-(G.hair + G.hairSwing * wave(2 * (p - G.low - 0.2))), -G.hairSwing * 0.6 * wave(2 * (p - G.low - 0.15))],
+		tail: (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG, tailTip: (t) => -G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t)),
+		skirt: [-1, 1].map((side) => [skirtEdge(R, G, P, side), skirtEdge(R, G, late, side)]), // at the waist, at the hem
+	};
+}
+
+/**
+ * The pose of a key written by hand, in degrees and frame units. hip: [x, height over the ground]. feet, near then
+ * far: [ankle x, angle (toe up is positive), how high its lowest point is]. arms, near then far: [upper arm, fore-
+ * arm]. head: positive = chin up. hair: how far its tips are thrown forward and down. tail: 0 = straight back,
+ * positive = up; tailTip lifts its end further. skirt: how far the hem is thrown forward.
+ */
+export function keyPose(R, K) {
+	const L = R.leg, hip = [K.hip[0], GROUND - K.hip[1]];
+	const legs = K.feet.map(([x, up, lift]) => {
+		const low = Math.max(...[L.heel, [L.ball, L.sole]].map(([x, y]) => rot([(x - L.axis) * L.sx, (y - L.ankle) * L.sy], up * DEG)[1]));
+		return reach(L, hip, [x, GROUND - lift - low], up * DEG);
+	});
+	const P = { hip, lean: -K.lean * DEG, long: K.long, legs };
+	return {
+		...P,
+		arms: K.arms.map((a) => a.map((v) => v * DEG)),
+		head: K.head * DEG, hair: K.hair, hairSide: keyHair, tail: -K.tail * DEG, tailTip: () => -K.tailTip,
+		skirt: [-1, 1].map((side) => { const a = skirtEdge(R, K, P, side); return [a, a + K.skirt * DEG]; }),
+	};
+}
+
+/** How much of the hair's throw a point of the head takes. The run's small swing may take the cheek along a little. */
+const runHair = (x) => Math.min(1, Math.abs(x - 340) / 200);
+/** A key's throw is large: the face (between the hair behind it and its jaw line) stays as drawn, only hair moves. */
+const keyHair = (x, y) => {
+	const jaw = 500 - Math.max(0, y - 455) * 1.05;
+	return x > jaw ? ease((x - jaw) / 130) : 0.6 * ease((250 - x) / 250);
+};
 
 /** What is on her far side is one step darker. */
 const FAR = [0.76, 0.74, 0.73];
 
-function draw(T, R, G, p) {
-	const P = pose(R, G, p), { hip, lean } = P, out = layer();
-	const onTorso = (pt) => add(hip, rot([(pt[0] - R.torso.hip[0]) * R.torso.s, (pt[1] - R.torso.hip[1]) * R.torso.s], lean));
-	const arm = (i, off, shade) => { const A = R.arm, at = add(onTorso(R.torso.shoulder), off), [u, f] = P.arms[i];
+function draw(T, R, P) {
+	const { hip, lean, long } = P, out = layer();
+	const arm = (i, off, shade) => { const A = R.arm, at = add(onTorso(R, P, R.torso.shoulder), off), [u, f] = P.arms[i];
 		return limb(T.arm, spine(at, u, A.sy, T.arm.h, A.shoulder, [[A.elbow, A.band, f]]), A.axis, A.sx, shade); };
 	const leg = (i, shade) => { const L = R.leg, [th, sh, ft] = P.legs[i];
 		return limb(T.leg, spine(hip, th, L.sy, T.leg.h, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]), L.axis, L.sx, shade); };
 	// far arm, tail, far leg, near leg
 	over(out, arm(1, [38, -2], FAR));
 	const tl = R.tail, tailAt = add(hip, rot([-38, -28], lean)), len = tl.root[0];
-	over(out, mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG,
-		(x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [0, -t * t * G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t))]; })));
+	over(out, mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, P.tail, (x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [0, t * t * P.tailTip(t)]; })));
 	over(out, leg(1, FAR)); over(out, leg(0));
 	// torso, then the skirt over the jumper, then the hoodie again over the skirt
-	const tg = rigid(T.torso, R.torso.s, R.torso.hip, hip, lean), body = mesh(T.torso, tg);
+	const tg = rigid(T.torso, R.torso.s, R.torso.hip, hip, lean, (x, y) => [(x - R.torso.hip[0]) * R.torso.s * (1 / long - 1), (y - R.torso.hip[1]) * R.torso.s * (long - 1)]), body = mesh(T.torso, tg);
 	over(out, body);
-	const S = R.skirt, W = onTorso(R.torso.waist), half = ((S.waist[1] - S.waist[0]) / 2) * S.sx, len2 = (S.bottom - S.top) * S.sy;
-	const edge = (q, side) => { // angle of the front (1) / back (-1) edge: lies on the thigh that is out furthest
-		const Q = pose(R, G, mod1(q)), top = add(add(Q.hip, rot([(R.torso.waist[0] - R.torso.hip[0]) * R.torso.s, (R.torso.waist[1] - R.torso.hip[1]) * R.torso.s], Q.lean)), rot([side * half, 0], Q.lean));
-		const on = Q.legs.map(([th]) => { const t = add(add(Q.hip, dir(th).map((v) => v * G.skirtOn)), rot([side * G.skirtOff, 0], th)); return side * Math.atan2(t[0] - top[0], t[1] - top[1]); });
-		const cap = 46 * DEG, a = smax(smax(on[0], on[1], 0.15), G.skirtRest * DEG, 0.15);
-		return side * (cap - smax(cap - a, 0, 0.2)); // cloth does not follow a high knee all the way
-	};
-	const aF = [edge(p, 1), edge(p - 0.05, 1)], aB = [edge(p, -1), edge(p - 0.05, -1)], grid = [], nv = 14, nu = 20;
+	const S = R.skirt, W = onTorso(R, P, R.torso.waist), half = ((S.waist[1] - S.waist[0]) / 2) * S.sx, len2 = (S.bottom - S.top) * S.sy;
+	const [aB, aF] = P.skirt, grid = [], nv = 14, nu = 20;
 	for (let r = 0; r <= nv; r++) { const v = r / nv, row = [];
 		for (let c = 0; c <= nu; c++) { const u = c / nu, a = (k) => lerp(aB[k], aF[k], u);
 			let q = add(W, rot([(u * 2 - 1) * half, 0], lean)); const m = 10;
@@ -181,16 +228,15 @@ function draw(T, R, G, p) {
 	grid.push(ext(grid[nv], grid[nv - 1]));
 	over(out, mesh(T.skirt, grid));
 	over(out, mesh(T.hoodie, tg));
-	const nk = onTorso(R.torso.neck), H = R.head;
-	const headAng = (-G.head + G.headSwing * wave(2 * (p - G.low - 0.06))) * DEG;
-	over(out, mesh(T.head, rigid(T.head, H.s, H.neck, nk, headAng, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = Math.min(1, Math.abs(x - 340) / 200); return [-t * t * side * (G.hair + G.hairSwing * wave(2 * (p - G.low - 0.2))), -t * t * side * G.hairSwing * 0.6 * wave(2 * (p - G.low - 0.15))]; })));
+	const nk = onTorso(R, P, R.torso.neck), H = R.head;
+	over(out, mesh(T.head, rigid(T.head, H.s, H.neck, nk, P.head, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? runHair)(x, y); return P.hair.map((v) => t * t * side * v); }, P.hairSide && 60)));
 	over(out, arm(0, [0, 0]));
 	return out;
 }
 
 /** One frame, `cols` px square (1024 / cols whole): each pixel a box of the big drawing, straight alpha. */
-export function frame(T, R, G, p, cols) {
-	const buf = draw(T, R, G, p), k = SIZE / cols, img = new ImageData(cols, cols);
+export function frame(T, R, P, cols) {
+	const buf = draw(T, R, P), k = SIZE / cols, img = new ImageData(cols, cols);
 	for (let y = 0; y < cols; y++) for (let x = 0; x < cols; x++) { const s = [0, 0, 0, 0];
 		for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const i = ((y * k + a) * SIZE + x * k + b) * 4; for (let q = 0; q < 4; q++) s[q] += buf[i + q]; }
 		const o = (y * cols + x) * 4, al = s[3]; for (let q = 0; q < 3; q++) img.data[o + q] = al ? (s[q] / al) * 255 : 0; img.data[o + 3] = al / (k * k); }
