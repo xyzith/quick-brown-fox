@@ -10,7 +10,8 @@
 // is until it is tracked):
 //  - only AGENTS.md, README.md and README.zh-TW.md (root), .claude/rules/**, .claude/skills/<name>/** and
 //    .claude/refs/** may hold a tracked one, and art/ its style and character
-//    settings (FOX-289) and how to make a sprite animation (FOX-294);
+//    settings (FOX-289) and how to make a sprite animation (FOX-294),
+//    and lore/ the background knowledge (FOX-304);
 //  - every rule has a non-empty `paths:` in its frontmatter, and each of
 //    its entries without a `*` is a file in the repo (FOX-127; globs are not
 //    checked);
@@ -62,6 +63,8 @@ function docKind(file) {
 	if (/^runner\/prompts\/.+\.[mM][dD]$/.test(file)) return "prompt";
 	// FOX-289, FOX-294: the art settings and process, read by whoever draws.
 	if (/^art\/(?:style|sprite-animation|characters\/[^/]+\/setting)\.md$/.test(file)) return "art";
+	// FOX-304: background knowledge (characters, world, glossary).
+	if (/^lore\/.+\.[mM][dD]$/.test(file)) return "lore";
 	return undefined;
 }
 
@@ -168,7 +171,7 @@ export function checkDocs(repo, files = repoFiles(repo)) {
 		if (!docKind(f) && tracked.has(f))
 			say(
 				f,
-				"AI 文件不能放在這裡：.md 只能放在根目錄 AGENTS.md（與給人看的 README.md、README.zh-TW.md）、.claude/rules/、.claude/skills/<名稱>/、.claude/refs/、runner/prompts/（見 AGENTS.md「文件規範」）",
+				"AI 文件不能放在這裡：.md 只能放在根目錄 AGENTS.md（與給人看的 README.md、README.zh-TW.md）、.claude/rules/、.claude/skills/<名稱>/、.claude/refs/、runner/prompts/、art/（限定的幾種）、lore/（見 AGENTS.md「文件規範」）",
 			);
 
 	for (const f of ofKind("rule")) {

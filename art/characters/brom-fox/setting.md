@@ -1,6 +1,6 @@
 # Brom Fox
 
-Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（全身，FOX-289 定案）；頭部的來源是 `hub/web/assets/app-any-512.png`。畫風見 `art/style.md`。
+Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（全身，FOX-289 定案）；頭部的來源是 `hub/web/assets/app-any-512.png`。畫風見 `art/style.md`。這份只寫她長什麼樣、怎麼畫；身分、個性和說話方式在 `lore/characters/brom-fox.md`。
 
 ## 外貌
 
@@ -10,9 +10,9 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 - 狐耳：頭頂兩隻大的三角耳，外緣同髮色，內側白色。
 - 尾巴：蓬鬆，從後腰長出，棕色，尾端奶油白，交界是鋸齒狀。
 
-## 個性
+## 表情
 
-- 偏冷、淡定，表情變化很小。得意時也只是單邊嘴角微微上揚。
+- 表情變化很小。得意時也只是單邊嘴角微微上揚。
 - 想引起注意時靠動作（湊近、揮手），臉還是面無表情。
 
 ## 服裝

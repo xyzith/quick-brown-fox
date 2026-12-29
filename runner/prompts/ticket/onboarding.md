@@ -1,6 +1,6 @@
 ---
 name: onboarding
-description: What a repo needs to work with Quick Brown Fox (the ticket system) - .fox/test-unit and test-e2e (TAP, --list, file arguments, FOX-N ACn tags), worktree-setup, accept-check, the owner's Repos settings and deploy script. Load when a .fox script is missing or has to be written.
+description: What a repo needs to work with Quick Brown Fox (the ticket system) - .fox/test-unit and test-e2e (TAP, --list, file arguments, FOX-N ACn tags), worktree-setup, accept-check, lore/ (background knowledge), the owner's Repos settings and deploy script. Load when a .fox script is missing or has to be written, or to set up lore/.
 ---
 
 # Connecting a repo to Quick Brown Fox
@@ -16,6 +16,7 @@ If your ticket does not ask for these files and one you need is missing, do not 
 | `.fox/worktree-setup` | committed in the repo | only if a fresh checkout needs a setup step, e.g. installing dependencies |
 | `.fox/accept-check` | committed in the repo | only if Accept should check the merged result before it pushes |
 | `AGENTS.md` | the repo's root | recommended: the repo's own rules, which ticket sessions follow |
+| `lore/` | committed in the repo | only if the repo has background knowledge to keep: characters, a world, terms |
 | Name, Git URL, Path | the Repos tab of the Quick Brown Fox web page, by the owner | yes |
 | Deploy script | the repo's page in the Repos tab, by the owner | only if Accept should deploy something |
 
@@ -102,6 +103,26 @@ npm run typecheck
 ### `AGENTS.md`
 
 Quick Brown Fox's instructions hold for any repo, so they leave what differs between repos to the repo's own rules. Say in `AGENTS.md`, or in documents it points to, what applies to the repo: where new e2e tests go, the command that checks its documents (if it has one; a docs ticket runs it), and how a one-time migration is written (if it has data outside the repo).
+
+### `lore/` (optional)
+
+Background knowledge the owner has settled, so that every session that writes text, draws or builds a game works from the same facts. Markdown files, in the same place in every repo:
+
+- `lore/characters/<character>.md`: who a character is: identity, origin, personality, way of speaking, relations to other characters.
+- `lore/world.md`: the world the repo's content is set in.
+- `lore/glossary.md`: the repo's terms, one or two sentences each, with the official spelling.
+
+Create a file only when there is something to put in it; no empty files. How a character looks and is drawn does not go here but in the repo's art settings (`art/characters/<character>/setting.md`, unless its `AGENTS.md` names another place). Write each fact on one side only, and start each of the two files with a pointer to the other.
+
+Sessions edit these files from what the owner says; the owner mostly only reads them. Never make up what they do not say: when your work needs it, ask the owner first, then write the answer down.
+
+Nothing loads `lore/` by itself, so add one line to the repo's `AGENTS.md` that says what is there and when to read it, for example:
+
+```markdown
+- `lore/`: background knowledge (`world.md`: the world; `glossary.md`: terms and their official spelling). Read the file that applies before you write character lines or UI text, draw a character or name something; other work does not need it. What it does not say, ask the owner; do not make it up.
+```
+
+If the repo has a check on where documents may be, let it accept `lore/`.
 
 ### Ticket numbers
 

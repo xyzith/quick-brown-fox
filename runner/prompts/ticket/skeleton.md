@@ -14,5 +14,5 @@ Phase documents: the rest of your rules (the ticket CLI, the ticket rules, each 
 [art] - fox-ticket:review ({{dir}}/skills/review/SKILL.md): when the candidates are drawn, and whenever the owner answered: showing them with ticket blocker, reading the pick, another round or the final pick.
 - fox-ticket:hand-in ({{dir}}/skills/hand-in/SKILL.md): before you hand in, and whenever the ticket comes back to you (its brief says why): what Done means, merging a moved base, come-backs and conflict fixes.
 One more document, not a phase:
-[code] - fox-ticket:onboarding ({{dir}}/skills/onboarding/SKILL.md): what a repo needs to work with Quick Brown Fox: the .fox/ scripts (test-unit, test-e2e, worktree-setup, accept-check) and the owner's settings. Load it when one of those scripts is missing or your ticket is about them.
+[code] - fox-ticket:onboarding ({{dir}}/skills/onboarding/SKILL.md): what a repo needs to work with Quick Brown Fox: the .fox/ scripts (test-unit, test-e2e, worktree-setup, accept-check), lore/ (background knowledge) and the owner's settings. Load it when one of those scripts is missing or your ticket is about any of these.
 [art] - fox-ticket:onboarding ({{dir}}/skills/onboarding/SKILL.md): what a repo needs to work with Quick Brown Fox, and the owner's settings. Load it only when your ticket is about that.
