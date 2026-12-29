@@ -46,7 +46,7 @@ async function pairedWith(w: World): Promise<Page> {
 	if (w.live.rho) {
 		await a.page
 			.locator("nav.tabs")
-			.getByRole("button", { name: "Runners", exact: true })
+			.getByRole("link", { name: "Runners", exact: true })
 			.click();
 		const rhoRow = a.page.locator(
 			'fox-runners article.runner-card[data-runner="rho"]',

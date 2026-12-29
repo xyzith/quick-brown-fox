@@ -123,7 +123,7 @@ const bothFailed = (w: RepoWorld) =>
 async function dailyTab(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Daily tests" })
+		.getByRole("link", { name: "Daily tests" })
 		.click(SHORT);
 	await page.locator("fox-daily").waitFor({ state: "visible", ...SHORT });
 }

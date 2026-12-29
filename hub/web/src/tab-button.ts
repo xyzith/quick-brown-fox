@@ -1,5 +1,5 @@
 import { el, icon } from "./dom.ts";
-import type { Route } from "./router.ts";
+import { type Route, routeHash } from "./router.ts";
 
 export type Tab = Route["tab"];
 
@@ -16,12 +16,31 @@ const TABS: Record<Tab, [label: string, icon: string]> = {
 
 export const TAB_NAMES = Object.keys(TABS) as Tab[];
 
-/** A tab bar button (FOX-139): its icon alone; the name is the aria-label and the tooltip. */
-export function tabButton(tab: Tab, open: boolean): HTMLButtonElement {
+/**
+ * A tab bar entry (FOX-139): its icon alone; the name is the aria-label and
+ * the tooltip. A real link to the tab's home (FOX-306), so the browser can
+ * open it in a new tab; a plain click (or Enter) calls `onOpen` instead.
+ */
+export function tabButton(
+	tab: Tab,
+	open: boolean,
+	onOpen: () => void,
+): HTMLAnchorElement {
 	const [label, image] = TABS[tab];
-	return el(
-		`button.icon${open ? ".active" : ""}`,
-		{ "aria-label": label, title: label, "aria-current": open && "page" },
+	const a = el(
+		open ? "a.active" : "a",
+		{
+			href: routeHash({ tab }),
+			"aria-label": label,
+			title: label,
+			"aria-current": open && "page",
+		},
 		icon(image),
 	);
+	a.onclick = (e) => {
+		if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		onOpen();
+	};
+	return a;
 }

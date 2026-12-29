@@ -158,7 +158,7 @@ const detail = (page: Page) => tab(page).locator("fox-ticket-detail");
 async function toTicketsTab(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Tickets", exact: true })
+		.getByRole("link", { name: "Tickets", exact: true })
 		.click();
 	await list(page).waitFor();
 }

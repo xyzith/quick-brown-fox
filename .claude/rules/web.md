@@ -34,7 +34,7 @@ How `hub/web/src` is written (FOX-23; `<fox-runners>` in `runners.ts` is the tem
   - 幽靈／外框式（FOX-110）：預設：一般按鈕，透明底＋細框（`--control-line`），hover 才有淡底（`--hover`）。`primary`：主要動作，全站唯一實心的按鈕（較深的 `--accent-strong` 底＋`--on-accent` 字，對比 ≥ 4.5:1）。`danger`：透明底＋紅字紅框（確認封存之類），hover 是淡紅底（`--bad-tint`）。`link`：像連結的文字按鈕（`a.link` 同款）。
   - `small`：列與標題旁的小按鈕（收掉、封存、中斷、撤回、全部封存…、worker 摺疊、展開其餘）。`icon`：只有圖示、沒有文字的按鈕（縮圖的移除、重新整理、附加圖片，FOX-88；返回清單，FOX-273，疊 `small` 讓它跟有字的小按鈕一樣大）；一定要帶 `aria-label`；疊在縮圖上的（`.thumb-box` 裡）有 `--panel` 底，不然淺色圖上看不到。`row`：對話列表與工單列表的整列按鈕（靠左、透明框線；選中加 `active`，未讀加 `unread-done`／`unread-ask` 閃爍）。`plain`：看起來就是一般文字（字色跟著外層、無框、無底線、無 padding；FOX-103 `<fox-table>` 的表頭排序鈕與展開列的列首鈕）。
   - 開著的切換鈕（`aria-pressed="true"`，如動畫的 Slow，FOX-293）是狀態不是變體，樣式在區塊裡。
-  - 分頁列的樣式與它的 `active`（accent 框與字＋淡 accent 底 `--accent-tint`，hover 稍濃 `--accent-tint-hover`，不實心）寫在區塊裡的 `nav.tabs button`，不算變體（按鈕本身是 `icon` 變體，FOX-139）。
+  - 分頁列的樣式與它的 `active`（accent 框與字＋淡 accent 底 `--accent-tint`，hover 稍濃 `--accent-tint-hover`，不實心）寫在區塊裡的 `nav.tabs a`，不算變體（分頁是長得像 `icon` 按鈕的連結，FOX-306）。
   - 鍵盤焦點：每顆按鈕（與 `a.link`）在 `:focus-visible` 時畫 2px `--accent` 外框，滑鼠點擊不畫（`plain` 畫在框內，offset -2px）；輸入框、下拉、textarea 同色同寬的外框，畫在框內（offset -1px，區塊外）。輸入框與下拉（含 `<fox-multi-select>` 的框）的框線也是 `--control-line`、圓角 8px，和按鈕一致。
 - 區塊外的規則對按鈕只設版面（margin、flex、對齊、position、display…）；padding、字級／font、底色、框線、字色、圓角只在區塊裡設。按鈕上其他 class（`close`、`reassign`…）只當定位或版面用，不帶外觀。新外觀先想能不能用現有變體；真的要新變體，改本行、區塊與檢查一起改。`hub/test/web-rules.ts` 的 `checkButtonStyles`／`checkButtonClasses`（`hub/test/web-buttons.e2e.ts`）檢查這兩條，變體清單就讀本節「變體：」這一行。
 - 忙碌約定：按鈕送出請求後到回應前是忙碌的：`aria-busy="true"`＋`disabled`（按下當下就設，不延遲）；區塊對 `button[aria-busy="true"]` 畫 CSS 轉圈（字留著但透明，寬度不跳），結束後拿掉 `aria-busy`、`disabled` 回到按下前的值。失敗沒有另外的外觀：按鈕還原，錯誤照舊由 toast 說（FOX-86：分頁的 `<fox-toast>`）。

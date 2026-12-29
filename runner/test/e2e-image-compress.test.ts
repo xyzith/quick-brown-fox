@@ -278,7 +278,7 @@ async function openNewSession(page: Page, prompt: string) {
 	);
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true })
+		.getByRole("link", { name: "Chat", exact: true })
 		.click();
 	await chat(page).waitFor();
 	await chat(page)
@@ -309,7 +309,7 @@ async function sendAndRead(page: Page, id: string, text: string, n: number) {
 async function newChatForm(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true })
+		.getByRole("link", { name: "Chat", exact: true })
 		.click();
 	await chat(page).waitFor();
 	await button(chat(page), "+ New chat").click();

@@ -370,7 +370,7 @@ export async function rrPage(
 export async function rrTab(page: Page, name: string) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name, exact: true })
+		.getByRole("link", { name, exact: true })
 		.click();
 }
 

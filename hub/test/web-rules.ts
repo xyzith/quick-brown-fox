@@ -255,11 +255,12 @@ function subject(selector: string): string {
 	return last.replace(/::?[\w-]+/g, "");
 }
 
-/** Whether a rule's subject is a button: `button`, or no element name and a class `buttons` holds. */
+/** Whether a rule's subject is a button: `button`, a tab bar link (FOX-306), or no element name and a class `buttons` holds. */
 function onButton(selector: string, buttons: Set<string>): boolean {
 	const s = subject(selector);
 	const tag = /^[a-z][\w-]*/i.exec(s)?.[0];
-	if (tag) return tag === "button";
+	if (tag)
+		return tag === "button" || (tag === "a" && selector.includes("nav.tabs "));
 	return [...s.matchAll(/\.([\w-]+)/g)].some((m) => buttons.has(m[1]));
 }
 

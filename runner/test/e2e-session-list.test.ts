@@ -249,7 +249,7 @@ const rowIds = (page: Page, which: "active" | "ended" | "archived") =>
 async function showList(page: Page) {
 	const tab = page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true });
+		.getByRole("link", { name: "Chat", exact: true });
 	await tab.click();
 	await chat(page).waitFor();
 	// The open tab's button reloads it in place.

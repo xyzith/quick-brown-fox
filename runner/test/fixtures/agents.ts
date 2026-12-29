@@ -226,7 +226,7 @@ export async function agentPage(
 
 /** Opens tab `name` (its icon button's accessible name). */
 export const agentTab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 
 /** A runner's card in the Runners tab; its agents' sections are on its face. */
 export async function agentCard(page: Page, runner: string): Promise<Locator> {

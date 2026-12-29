@@ -58,7 +58,7 @@ const repoRow = (page: Page, name: string) =>
 async function toRepos(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Repos", exact: true })
+		.getByRole("link", { name: "Repos", exact: true })
 		.click();
 }
 const optionValues = (sel: ReturnType<Page["locator"]>) =>
@@ -122,7 +122,7 @@ describe("the Repos tab (FOX-128)", () => {
 		// New chat's working directory select.
 		await page
 			.locator("nav.tabs")
-			.getByRole("button", { name: "Chat", exact: true })
+			.getByRole("link", { name: "Chat", exact: true })
 			.click();
 		const chat = main(page).locator("fox-chat");
 		await chat.getByRole("button", { name: "+ New chat" }).click();

@@ -210,7 +210,7 @@ const dev = () => device as DeviceClient;
 // ---- the page ----
 
 const tab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true });
+	page.locator("nav.tabs").getByRole("link", { name, exact: true });
 const chat = (page: Page) => page.locator("fox-app main > fox-chat");
 const chatToast = (page: Page) => chat(page).locator("fox-toast .text");
 const pane = (page: Page) => chat(page).locator("section.pane.chat");

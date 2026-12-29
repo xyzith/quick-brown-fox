@@ -372,7 +372,7 @@ async function pagePairedWithA(w: MultiWorld) {
 	return a.page;
 }
 const toTab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 const cardOf = (page: Page, id: string) =>
 	page.locator(
 		`fox-app main > fox-runners article.runner-card[data-runner="${id}"]`,

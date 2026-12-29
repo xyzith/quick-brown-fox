@@ -319,7 +319,7 @@ async function pairRho(page: Page, w: World) {
 	await pairInPage(page, controlSocket(w.paths.rho), "Playwright Rho");
 }
 const tab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 async function rows(page: Page) {
 	await reloadTickets(page);
 	return runnerRows(page);

@@ -211,7 +211,7 @@ const paneOf = (page: Page) => chatOf(page).locator("section.pane.chat");
 async function rowSays(page: Page, sid: string, label: string) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true })
+		.getByRole("link", { name: "Chat", exact: true })
 		.click(SHORT);
 	await chatOf(page)
 		.locator(`nav.sessions button.session[data-session="${sid}"]`)

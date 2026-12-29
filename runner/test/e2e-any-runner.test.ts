@@ -421,7 +421,7 @@ async function pairedNova(w: AnyWorld) {
 	return a;
 }
 const toTab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 const runnersPane = (page: Page) => page.locator("fox-app main > fox-runners");
 const cardFor = (page: Page, id: string) =>
 	runnersPane(page).locator(`article.runner-card[data-runner="${id}"]`);

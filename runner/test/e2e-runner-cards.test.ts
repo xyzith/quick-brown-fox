@@ -328,7 +328,7 @@ async function pairedNovaPage(w: World): Promise<Page> {
 	return a.page;
 }
 const openTab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 const runnersPane = (page: Page) => page.locator("fox-app main > fox-runners");
 const cardOf = (page: Page, role: RunnerId) =>
 	runnersPane(page).locator(`article.runner-card[data-runner="${role}"]`);

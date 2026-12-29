@@ -813,7 +813,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			await tabs.waitFor({ state: "visible" });
 			assert.deepEqual(
 				await tabs
-					.getByRole("button")
+					.getByRole("link")
 					.evaluateAll((l) => l.map((b) => b.ariaLabel)),
 				[
 					"Chat",
@@ -835,7 +835,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			await tabs.waitFor({ state: "visible" });
 			await headerSays(a, "NOVA online");
 			// The 工單 tab's NOVA line says so too.
-			await tabs.getByRole("button", { name: "Tickets", exact: true }).click();
+			await tabs.getByRole("link", { name: "Tickets", exact: true }).click();
 			await a.page
 				.locator("fox-ticket-list div.autostart")
 				.filter({ hasText: /^NOVA: online/ })
@@ -852,7 +852,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			await waitFor(() => pendingIn(rhoKey.pub), "rho pending at the hub");
 			await page
 				.locator("nav.tabs")
-				.getByRole("button", { name: "Runners", exact: true })
+				.getByRole("link", { name: "Runners", exact: true })
 				.click();
 			const row = pendingRow(rho.code);
 			await row.waitFor();
@@ -1086,7 +1086,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			await tabs.waitFor({ state: "visible" });
 			assert.deepEqual(
 				await tabs
-					.getByRole("button")
+					.getByRole("link")
 					.evaluateAll((l) => l.map((b) => b.ariaLabel)),
 				[
 					"Chat",

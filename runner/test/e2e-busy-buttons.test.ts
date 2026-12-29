@@ -118,7 +118,7 @@ const world = () => w as FinishWorld;
 const dev = () => d as DeviceClient;
 const socket = () => sock as SocketHold;
 const tab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true });
+	page.locator("nav.tabs").getByRole("link", { name, exact: true });
 
 describe("the draft editor's 儲存 (FOX-84)", () => {
 	btest(

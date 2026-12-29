@@ -128,7 +128,7 @@ fox-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6
 fox-confirm .confirm-note { flex-basis: 100%; order: -1; color: var(--bad); font-size: 13px; }
 /* Lucide icons (FOX-85, icon() in dom.ts): text-sized, drawn in the text's colour; a gap before the text after it. */
 svg.icon { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; margin-inline-end: .2em; }
-button.icon svg.icon { margin-inline-end: 0; }
+button.icon svg.icon, nav.tabs svg.icon { margin-inline-end: 0; }
 /* A runner in a phone's header (FOX-139): .good or .bad, drawn as a dot. */
 .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
 /* === 按鈕 === */
@@ -141,13 +141,13 @@ button.icon svg.icon { margin-inline-end: 0; }
  * Ghost buttons (FOX-110): no fill but a thin frame, a faint fill on hover;
  * primary is the only solid one; a keyboard focus draws an outline.
  */
-button {
+button, nav.tabs a {
 	font: inherit; border: 1px solid var(--control-line); background: transparent; color: var(--text);
 	border-radius: 8px; padding: 6px 12px; cursor: pointer;
 }
-button:not(.link, .primary, .plain, .danger):hover:not(:disabled) { background: var(--hover); }
+button:not(.link, .primary, .plain, .danger):hover:not(:disabled), nav.tabs a:hover { background: var(--hover); }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, a.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, a.link:focus-visible, nav.tabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 button.primary:hover:not(:disabled) { background: var(--accent-strong-hover); border-color: var(--accent-strong-hover); }
 button.danger { color: var(--bad); border-color: var(--bad); }
@@ -175,12 +175,12 @@ button.row.unread-done, button.row.unread-ask { animation: fox-unread 1.6s ease-
 @media (prefers-reduced-motion: reduce) {
 	button.row.unread-done, button.row.unread-ask { animation: none; background: var(--blink); }
 }
-/* The tab bar and its open tab: not a variant of their own. */
-nav.tabs button { padding: 4px 12px; font-size: 16px; border-color: transparent; }
-@media (max-width: 760px) { nav.tabs button { padding-inline: 0; } }
+/* The tab bar and its open tab: links (FOX-306) that look like icon buttons, not a variant of their own. */
+nav.tabs a { padding: 4px 12px; font-size: 16px; line-height: 1.6; text-align: center; border-color: transparent; }
+@media (max-width: 760px) { nav.tabs a { padding-inline: 0; } }
 /* The open tab, and a toggle that is on (FOX-293). */
-button[aria-pressed="true"], nav.tabs button.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
-nav.tabs button.active:hover:not(:disabled) { background: var(--accent-tint-hover); }
+button[aria-pressed="true"], nav.tabs a.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
+nav.tabs a.active:hover { background: var(--accent-tint-hover); }
 /*
  * Busy (FOX-84): aria-busy="true" + disabled while its request is out. The
  * text stays in place (same width, same name) but clear, and a ring
@@ -345,7 +345,7 @@ dialog.lightbox fox-animation img { max-height: calc(95vh - 60px); }
 	header h1 { display: none; }
 	/* At least its icons wide: what does not fit beside them wraps, never covers them. */
 	header nav.tabs { flex: 1; min-width: min-content; flex-wrap: nowrap; gap: 2px; order: -1; }
-	header nav.tabs button { flex: 1; min-width: 24px; max-width: 48px; }
+	header nav.tabs a { flex: 1; min-width: 24px; max-width: 48px; }
 	.status, fox-runner-status { display: contents; }
 	.runners-toggle { order: -1; display: flex; gap: 8px; align-items: center; margin-left: auto; min-height: 32px; }
 	/* On the tabs' line too, not under the runners' details. */

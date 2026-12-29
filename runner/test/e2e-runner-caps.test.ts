@@ -110,7 +110,7 @@ async function keeps(
 }
 
 const toTab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 const chatTab = (page: Page) => page.locator("fox-app main > fox-chat");
 
 /** A page on `http` paired with the runner whose control socket is `socket` (id `nova`). */

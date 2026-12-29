@@ -100,7 +100,10 @@ async function openNewTicket(page: Page) {
 
 /** Chat tab → + New chat; its Directory select. */
 async function openNewChat(page: Page) {
-	await button(page.locator("nav.tabs"), "Chat").click();
+	await page
+		.locator("nav.tabs")
+		.getByRole("link", { name: "Chat", exact: true })
+		.click();
 	const chat = page.locator("fox-app main > fox-chat");
 	await button(chat, "+ New chat").click();
 	return chat.locator("section.pane.new").getByLabel("Directory");

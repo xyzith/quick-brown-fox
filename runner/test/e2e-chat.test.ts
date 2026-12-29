@@ -203,7 +203,7 @@ const box = (page: Page) => pane(page).locator(".composer textarea");
 async function toChatTab(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true })
+		.getByRole("link", { name: "Chat", exact: true })
 		.click();
 	await chat(page).waitFor();
 }
@@ -267,7 +267,7 @@ describe("chat as fox-chat (FOX-29)", () => {
 			assert.equal(await box(page).inputValue(), "打到一半的字");
 			await page
 				.locator("nav.tabs")
-				.getByRole("button", { name: "Runners", exact: true })
+				.getByRole("link", { name: "Runners", exact: true })
 				.click();
 			await toChatTab(page);
 			assert.equal(await box(page).inputValue(), "打到一半的字");

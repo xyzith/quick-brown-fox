@@ -152,7 +152,7 @@ async function ended(prompt: string) {
 }
 
 const tab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true });
+	page.locator("nav.tabs").getByRole("link", { name, exact: true });
 /** A shown button in `scope` by its exact text (hidden ones do not count). */
 const shown = (scope: Locator, name: string) =>
 	scope.getByRole("button", { name, exact: true });

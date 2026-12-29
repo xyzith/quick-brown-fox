@@ -93,7 +93,7 @@ async function downRunner(role: RunnerId) {
 }
 
 const openTab = (p: Page, name: string) =>
-	p.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	p.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 const pane = (p: Page) => p.locator("fox-app main > fox-runners");
 const cardOf = (p: Page, role: RunnerId) =>
 	pane(p).locator(`article.runner-card[data-runner="${role}"]`);

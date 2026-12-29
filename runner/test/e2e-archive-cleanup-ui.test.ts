@@ -182,7 +182,7 @@ async function archived(days: number, title: string) {
 }
 
 const tabButton = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true });
+	page.locator("nav.tabs").getByRole("link", { name, exact: true });
 const novaCard = (page: Page) =>
 	page
 		.locator("fox-app main > fox-runners")

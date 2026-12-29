@@ -228,9 +228,7 @@ class FoxApp extends HTMLElement {
 		const ready = this.#view === "ready";
 		this.#tabs.replaceChildren(
 			...(ready ? TAB_NAMES : []).map((t) =>
-				Object.assign(tabButton(t, this.#tab === t), {
-					onclick: () => this.#tabClick(t),
-				}),
+				tabButton(t, this.#tab === t, () => this.#tabClick(t)),
 			),
 		);
 		this.#tabs.hidden = !ready;

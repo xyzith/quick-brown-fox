@@ -119,7 +119,7 @@ async function fillNewRepo(scope: Locator, r: NewRepo) {
 export async function createEmptyRepo(page: Page, r: NewRepo) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Repos", exact: true })
+		.getByRole("link", { name: "Repos", exact: true })
 		.click({ timeout: CONCEPT_STEP });
 	const tab = reposTab(page);
 	await button(tab, CREATE_OPEN).click({ timeout: CONCEPT_STEP });

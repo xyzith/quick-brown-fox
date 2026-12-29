@@ -126,7 +126,7 @@ export const conceptPress = (page: Page, name: string) =>
 export async function openConcepts(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Concepts", exact: true })
+		.getByRole("link", { name: "Concepts", exact: true })
 		.click({ timeout: CONCEPT_STEP });
 	await button(conceptsTab(page), "New concept").waitFor({
 		timeout: CONCEPT_STEP,

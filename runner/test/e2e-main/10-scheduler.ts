@@ -871,7 +871,7 @@ export function register(ctx: MainCtx) {
 			const runnersTab = () =>
 				p
 					.locator("nav.tabs")
-					.getByRole("button", { name: "Runners", exact: true })
+					.getByRole("link", { name: "Runners", exact: true })
 					.click();
 			await runnersTab();
 			await button(novaCard, "Pause auto-start").click();

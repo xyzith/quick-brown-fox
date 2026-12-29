@@ -272,7 +272,7 @@ export async function dailyCloudWorld(o: {
 			await pairInPage(page, controlSocket(pathsOf("rho")), "Playwright");
 			await page
 				.locator("nav.tabs")
-				.getByRole("button", { name: "Daily tests" })
+				.getByRole("link", { name: "Daily tests" })
 				.click();
 			await page.locator("fox-daily").waitFor({ state: "visible" });
 			return admin;

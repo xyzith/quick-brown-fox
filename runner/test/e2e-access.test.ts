@@ -259,7 +259,7 @@ async function onRenew(next: () => Promise<string>) {
 }
 
 const tab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true });
+	page.locator("nav.tabs").getByRole("link", { name, exact: true });
 /**
  * Runs `expression` in the page without a user gesture (page.evaluate
  * counts as one, and the page treats requests right after one as the

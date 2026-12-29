@@ -124,7 +124,7 @@ const headButton = (page: Page, name: string) =>
 async function toChatTab(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Chat", exact: true })
+		.getByRole("link", { name: "Chat", exact: true })
 		.click();
 	await chat(page).waitFor();
 }

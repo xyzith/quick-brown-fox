@@ -314,7 +314,7 @@ async function novaPage(w: NitWorld) {
 	return a;
 }
 const openTab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true }).click();
+	page.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 const runnersPane = (page: Page) => page.locator("fox-app main > fox-runners");
 
 /** The first `{t:"runner"}` frame a fresh /admin/ws gets, as sent. */

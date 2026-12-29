@@ -63,7 +63,7 @@ export const ticketToast = (page: Page) =>
 export async function reloadTickets(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("button", { name: "Tickets", exact: true })
+		.getByRole("link", { name: "Tickets", exact: true })
 		.click();
 	await ticketList(page).waitFor();
 }

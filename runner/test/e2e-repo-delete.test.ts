@@ -54,7 +54,7 @@ const main = (page: Page) => page.locator("fox-app main");
 const repoCard = (page: Page, name: string) =>
 	main(page).locator(`[data-repo="${name}"]`);
 const tab = (page: Page, name: string) =>
-	page.locator("nav.tabs").getByRole("button", { name, exact: true });
+	page.locator("nav.tabs").getByRole("link", { name, exact: true });
 
 /** Both repos, signed, the one to delete with a deploy script. */
 async function twoRepos(w: RepoWorld) {

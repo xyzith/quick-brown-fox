@@ -256,10 +256,7 @@ const row = (p: Page, id: string) =>
 	chat(p).locator(`button.session[data-session="${id}"]`);
 const items = (p: Page) => pane(p).locator(".items");
 async function toTab(p: Page, name: string) {
-	await p
-		.locator("nav.tabs")
-		.getByRole("button", { name, exact: true })
-		.click();
+	await p.locator("nav.tabs").getByRole("link", { name, exact: true }).click();
 }
 /** 新對話 in the page: repo by name, mode value, first message. */
 async function newSession(

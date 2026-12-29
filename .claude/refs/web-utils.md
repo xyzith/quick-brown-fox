@@ -285,8 +285,8 @@
 ### `tabButton`、`TAB_NAMES`
 
 - 檔案：`hub/web/src/tab-button.ts`
-- 簽名：`tabButton(tab: Tab, open: boolean): HTMLButtonElement`、`TAB_NAMES: Tab[]`
-- 用途：分頁列的一顆按鈕（FOX-139）：只有圖示，名稱在 `aria-label` 與 `title`，目前分頁有 `.active` 與 `aria-current="page"`；`TAB_NAMES` 是分頁列的順序。新分頁在這個檔案的 `TABS` 加名稱與圖示。
+- 簽名：`tabButton(tab: Tab, open: boolean, onOpen: () => void): HTMLAnchorElement`、`TAB_NAMES: Tab[]`
+- 用途：分頁列的一個分頁（FOX-139）：`<a>`，`href` 固定是該分頁的首頁（FOX-306），一般左鍵或 Enter 攔下來呼叫 `onOpen`，帶修飾鍵的點擊與中鍵交給瀏覽器（開新分頁）；只有圖示，名稱在 `aria-label` 與 `title`，目前分頁有 `.active` 與 `aria-current="page"`；`TAB_NAMES` 是分頁列的順序。新分頁在這個檔案的 `TABS` 加名稱與圖示。
 
 ### `backButton`
 
