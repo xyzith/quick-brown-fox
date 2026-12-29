@@ -1,0 +1,22 @@
+// The run the owner picked in FOX-294 (round 1, number 3: sprint). A gait is only numbers: another movement with
+// the same pieces starts from a copy of this file. Lengths are 1/4 px of a 256 px frame. Angles are degrees:
+// 0 = straight down, positive = forward / toe up. p is the phase of the cycle, 0 to 1; the near foot lands at 0.
+export const FRAMES = 12, CYCLE_MS = 600;
+/** Each foot rolls up on its toe over the last part of its time on the ground (t: 0 = lands, 1 = leaves). */
+const roll = (from, up) => (t) => (t < from ? 0 : -up * ((t - from) / (1 - from)) ** 1.6);
+export const RUN = {
+	// How far she moves per frame. mascot.ts moves the picture by the same (RUN.stride there = step / 1024).
+	step: 112,
+	// Feet: the share of the cycle a foot is down, where it lands before the middle of the frame, its roll.
+	down: 0.28, front: 270, roll: roll(0.4, 56),
+	// The leg in the air: [phase, thigh, knee bend, foot against shin], joined softly (join) to the time on the ground.
+	swing: [[0.4, -30, 74, -28], [0.54, 16, 124, -20], [0.68, 66, 118, -8], [0.83, 66, 62, 2]], join: 0.7,
+	// Body: hip place and height, how far it bobs, the phase it is lowest, lean.
+	x: 70, hip: 484, bob: 15, low: 0.12, lean: 18, leanSwing: 1.5,
+	// Arms: [middle, swing] of the upper arm and of the elbow's bend, and the phase the near arm is furthest back.
+	arm: [-6, 52], elbow: [88, 14], armBack: 0,
+	// What only follows: small swings, a little late.
+	head: -6, headSwing: 1.5, hair: 6, hairSwing: 7, tail: 0, tailSwing: 5, tailWave: 26,
+	// Skirt: its front and back edge lie on the thigh this far (skirtOn) below the hip and this far off its middle.
+	skirtOn: 105, skirtOff: 54, skirtRest: 15,
+};

@@ -1,0 +1,205 @@
+// Brom Fox's rig (FOX-294): bends her drawn pieces along a skeleton and draws one frame. Runs in the browser
+// (render.mjs loads it into a headless one). How it works and what to reuse: art/sprite-animation.md.
+//
+// Units: 1/4 px of a 256 px frame (the frame is 1024 wide). Angles: 0 = straight down, positive = forward (right) / toe up.
+const SIZE = 1024, GROUND = 252 * 4, DEG = Math.PI / 180;
+const dir = (a) => [Math.sin(a), Math.cos(a)];
+/** Turns a vector by angle a (down goes to dir(a)). */
+const rot = ([x, y], a) => [x * Math.cos(a) + y * Math.sin(a), -x * Math.sin(a) + y * Math.cos(a)];
+const add = ([a, b], [c, d]) => [a + c, b + d];
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+const wave = (p, at = 0) => Math.cos(2 * Math.PI * (p - at));
+const mod1 = (p) => ((p % 1) + 1) % 1;
+const smax = (a, b, k) => (a + b + Math.sqrt((a - b) ** 2 + k * k)) / 2;
+
+/** Where each piece's joints are, in its own pixels, and its size in the frame. */
+export const RIG = {
+	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, ball: 228, kneeBand: 105, ankleBand: 70 },
+	arm: { sx: 0.40, sy: 0.295, axis: 65, shoulder: 55, elbow: 455, wrist: 865, band: 230 },
+	torso: { s: 0.45, hip: [165, 560], shoulder: [100, 150], neck: [150, 48], waist: [170, 395] },
+	head: { s: 0.345, neck: [290, 545] },
+	skirt: { sx: 0.37, sy: 0.31, waist: [142, 430], hem: [5, 575], top: 8, bottom: 555 },
+	tail: { s: 0.31, root: [815, 255] },
+	jumper: { cut: [[185, 180], [160, 611]], from: 380 },
+};
+
+/** Cubic through keys [phase, value] that loop. */
+function loop(keys, p) {
+	const n = keys.length, at = (i) => { const k = keys[((i % n) + n) % n]; return [k[0] + Math.floor(i / n), k[1]]; };
+	p = mod1(p - keys[0][0]) + keys[0][0];
+	let i = 0; while (i < n - 1 && keys[i + 1][0] <= p) i++;
+	const [t0, v0] = at(i), [t1, v1] = at(i + 1), [ta, va] = at(i - 1), [tb, vb] = at(i + 2);
+	const h = t1 - t0, m0 = ((v1 - va) / (t1 - ta)) * h, m1 = ((vb - v0) / (tb - t0)) * h, t = (p - t0) / h;
+	return (2 * t ** 3 - 3 * t * t + 1) * v0 + (t ** 3 - 2 * t * t + t) * m0 + (3 * t * t - 2 * t ** 3) * v1 + (t ** 3 - t * t) * m1;
+}
+
+/** Centre line of a limb: per source row, the point it goes to and its angle. bends: [row, band, angle after it]. */
+function spine(start, a0, sy, rows, from, bends) {
+	let p = start;
+	const ang = (y) => { let a = a0, prev = a0; for (const [row, band, next] of bends) { a += (next - prev) * ease((y - row) / band + 0.5); prev = next; } return a; };
+	const step = 5;
+	// back from the joint to the top of the piece, then down
+	const up = []; let q = start;
+	for (let y = from; y > 0; y -= step) { up.push([y, q, ang(y)]); q = add(q, dir(ang(y)).map((v) => -v * step * sy)); }
+	up.push([from - step * up.length, q, ang(0)]);
+	const out = up.reverse();
+	for (let y = from + step; y <= rows + step; y += step) { p = add(p, dir(ang(y - step / 2)).map((v) => v * step * sy)); out.push([y, p, ang(y)]); }
+	return out;
+}
+const pointAt = (line, y) => { let i = line.findIndex((r) => r[0] >= y); if (i < 1) i = 1; const [y0, p0] = line[i - 1], [y1, p1] = line[i], t = (y - y0) / (y1 - y0); return [lerp(p0[0], p1[0], t), lerp(p0[1], p1[1], t)]; };
+
+/** Pose of one leg: thigh, shin and foot angles that put the foot where it must be. */
+function legAngles(R, G, p, hipAt) {
+	const L = R.leg, A = (L.knee - L.hip) * L.sy, B = (L.ankle - L.knee) * L.sy;
+	const line = (th, sh, ft, hip) => spine(hip, th, L.sy, 1030, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]);
+	const reach = (hip, target, ft) => { // two-bone reach, corrected for the soft knee
+		let goal = target, res;
+		for (let n = 0; n < 12; n++) {
+			const dx = goal[0] - hip[0], dy = goal[1] - hip[1], d = Math.min(Math.hypot(dx, dy), (A + B) * 0.9995), to = Math.atan2(dx, dy);
+			const k = Math.acos(Math.min(1, (A * A + d * d - B * B) / (2 * A * d))), th = to + k;
+			const kn = add(hip, dir(th).map((v) => v * A)), sh = Math.atan2(goal[0] - kn[0], goal[1] - kn[1]);
+			res = [th, sh, ft];
+			const got = ballOf(line(th, sh, ft, hip), ft), want = add(target, ballOff(ft));
+			goal = [goal[0] + want[0] - got[0], goal[1] + want[1] - got[1]];
+		}
+		return res;
+	};
+	const ballOff = (ft) => rot([(L.ball - L.axis) * L.sx, (L.sole - L.ankle) * L.sy], ft);
+	const ballOf = (ln, ft) => add(pointAt(ln, L.sole), rot([(L.ball - L.axis) * L.sx, 0], ft));
+	// While the foot is down its ball stays on one spot of the ground, so in the frame it moves back by one step per frame.
+	const stance = (q) => { const t = q / G.down, ft = G.roll(t) * DEG, ball = [512 + G.front - q * 12 * G.step, GROUND]; const o = ballOff(ft); return reach(hipAt(q), [ball[0] - o[0], ball[1] - o[1]], ft); };
+	if (p <= G.down) return stance(p);
+	const keys = [0, 1, 2].map((i) => { const e = 0.0005;
+		const k0 = stance(G.down)[i] / DEG, k0b = stance(G.down - e)[i] / DEG, k1 = stance(0)[i] / DEG, k1b = stance(e)[i] / DEG;
+		return { a: [G.down, k0, ((k0 - k0b) / e)], b: [1, k1, ((k1b - k1) / e)] }; });
+	const val = (i) => { // Hermite through the swing keys, joined to the stance at both ends
+		const ks = [keys[i].a, ...G.swing.map((k) => [k[0], i === 0 ? k[1] : i === 1 ? k[1] - k[2] : k[1] - k[2] + k[3]]), keys[i].b];
+		const m = ks.map((k, j) => k[2] !== undefined && (j === 0 || j === ks.length - 1) ? k[2] * G.join : (ks[j + 1][1] - ks[j - 1][1]) / (ks[j + 1][0] - ks[j - 1][0]));
+		let j = 0; while (j < ks.length - 2 && ks[j + 1][0] <= p) j++;
+		const h = ks[j + 1][0] - ks[j][0], t = (p - ks[j][0]) / h;
+		return ((2 * t ** 3 - 3 * t * t + 1) * ks[j][1] + (t ** 3 - 2 * t * t + t) * m[j] * h + (3 * t * t - 2 * t ** 3) * ks[j + 1][1] + (t ** 3 - t * t) * m[j + 1] * h) * DEG;
+	};
+	return [val(0), val(1), val(2)];
+}
+
+// ---- drawing: a piece is a texture on a mesh, so a bent limb has no seam
+const layer = () => new Float32Array(SIZE * SIZE * 4);
+function triangle(buf, tex, [p0, p1, p2], [s0, s1, s2], shade) {
+	const den = (p1[1] - p2[1]) * (p0[0] - p2[0]) + (p2[0] - p1[0]) * (p0[1] - p2[1]); if (!den) return;
+	const x0 = Math.max(0, Math.floor(Math.min(p0[0], p1[0], p2[0]))), x1 = Math.min(SIZE - 1, Math.ceil(Math.max(p0[0], p1[0], p2[0])));
+	const y0 = Math.max(0, Math.floor(Math.min(p0[1], p1[1], p2[1]))), y1 = Math.min(SIZE - 1, Math.ceil(Math.max(p0[1], p1[1], p2[1])));
+	const { w, h, d } = tex;
+	for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+		const a = ((p1[1] - p2[1]) * (x - p2[0]) + (p2[0] - p1[0]) * (y - p2[1])) / den, b = ((p2[1] - p0[1]) * (x - p2[0]) + (p0[0] - p2[0]) * (y - p2[1])) / den, c = 1 - a - b;
+		if (a < -1e-6 || b < -1e-6 || c < -1e-6) continue;
+		const u = a * s0[0] + b * s1[0] + c * s2[0] - 0.5, v = a * s0[1] + b * s1[1] + c * s2[1] - 0.5;
+		const ui = Math.floor(u), vi = Math.floor(v); if (ui < 0 || vi < 0 || ui >= w - 1 || vi >= h - 1) continue;
+		const fu = u - ui, fv = v - vi, i = (vi * w + ui) * 4, o = (y * SIZE + x) * 4;
+		const f = [(1 - fu) * (1 - fv), fu * (1 - fv), (1 - fu) * fv, fu * fv], at = [i, i + 4, i + w * 4, i + w * 4 + 4];
+		let al = 0; for (let k = 0; k < 4; k++) al += f[k] * d[at[k] + 3];
+		if (al < buf[o + 3]) continue; // where a limb folds over itself the solid part wins
+		for (let q = 0; q < 3; q++) { let s = 0; for (let k = 0; k < 4; k++) s += f[k] * d[at[k] + q]; buf[o + q] = s * shade[q]; }
+		buf[o + 3] = al;
+	}
+}
+function mesh(tex, grid, shade = [1, 1, 1]) { // grid: rows of {p: place, s: source}
+	const buf = layer();
+	for (let r = 0; r + 1 < grid.length; r++) for (let c = 0; c + 1 < grid[r].length; c++) {
+		const a = grid[r][c], b = grid[r][c + 1], e = grid[r + 1][c], f = grid[r + 1][c + 1];
+		triangle(buf, tex, [a.p, b.p, e.p], [a.s, b.s, e.s], shade); triangle(buf, tex, [b.p, f.p, e.p], [b.s, f.s, e.s], shade);
+	}
+	return buf;
+}
+const over = (dst, src) => { for (let i = 0; i < dst.length; i += 4) { const k = 1 - src[i + 3] / 255; if (k === 1) continue; for (let q = 0; q < 4; q++) dst[i + q] = src[i + q] + dst[i + q] * k; } };
+const limb = (tex, line, axis, sx, shade) => mesh(tex, line.map(([y, p, a]) => [0, tex.w].map((x) => ({ p: add(p, rot([(x - axis) * sx, 0], a)), s: [x, y] }))), shade);
+const rigid = (tex, s, pivot, at, a, bend) => { const n = 24, g = [];
+	for (let r = 0; r <= n; r++) { const row = []; for (let c = 0; c <= n; c++) { const x = (tex.w * c) / n, y = (tex.h * r) / n, o = bend ? bend(x, y) : [0, 0]; row.push({ p: add(at, rot([(x - pivot[0]) * s + o[0], (y - pivot[1]) * s + o[1]], a)), s: [x, y] }); } g.push(row); }
+	return g; };
+
+/** Pieces as premultiplied pixels. */
+export async function load(urls) {
+	const T = {};
+	for (const [name, url] of Object.entries(urls)) {
+		const img = new Image(); img.src = url; await img.decode();
+		const c = new OffscreenCanvas(img.width, img.height), g = c.getContext("2d"); g.drawImage(img, 0, 0);
+		const raw = g.getImageData(0, 0, img.width, img.height).data, d = new Float32Array(raw.length);
+		for (let i = 0; i < raw.length; i += 4) { const a = raw[i + 3]; for (let q = 0; q < 3; q++) d[i + q] = (raw[i + q] * a) / 255; d[i + 3] = a; }
+		T[name] = { w: img.width, h: img.height, d };
+	}
+	T.hoodie = splitHoodie(T, RIG);
+	return T;
+}
+
+function pose(R, G, p) {
+	const hipAt = (q) => [512 + G.x, GROUND - G.hip + G.bob * wave(2 * (q - G.low))]; // lowest at phase G.low of each step
+	const hip = hipAt(p), lean = -(G.lean + G.leanSwing * wave(2 * (p - G.low))) * DEG;
+	const legs = [p, p + 0.5].map((q) => { const m = mod1(q); return legAngles(R, G, m, (z) => hipAt(z)); });
+	const arms = [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + lean * 0.5, up + lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; });
+	return { hip, lean, legs, arms };
+}
+
+/** What is on her far side is one step darker. */
+const FAR = [0.76, 0.74, 0.73];
+
+function draw(T, R, G, p) {
+	const P = pose(R, G, p), { hip, lean } = P, out = layer();
+	const onTorso = (pt) => add(hip, rot([(pt[0] - R.torso.hip[0]) * R.torso.s, (pt[1] - R.torso.hip[1]) * R.torso.s], lean));
+	const arm = (i, off, shade) => { const A = R.arm, at = add(onTorso(R.torso.shoulder), off), [u, f] = P.arms[i];
+		return limb(T.arm, spine(at, u, A.sy, T.arm.h, A.shoulder, [[A.elbow, A.band, f]]), A.axis, A.sx, shade); };
+	const leg = (i, shade) => { const L = R.leg, [th, sh, ft] = P.legs[i];
+		return limb(T.leg, spine(hip, th, L.sy, T.leg.h, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]), L.axis, L.sx, shade); };
+	// far arm, tail, far leg, near leg
+	over(out, arm(1, [38, -2], FAR));
+	const tl = R.tail, tailAt = add(hip, rot([-38, -28], lean)), len = tl.root[0];
+	over(out, mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG,
+		(x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [0, -t * t * G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t))]; })));
+	over(out, leg(1, FAR)); over(out, leg(0));
+	// torso, then the skirt over the jumper, then the hoodie again over the skirt
+	const tg = rigid(T.torso, R.torso.s, R.torso.hip, hip, lean), body = mesh(T.torso, tg);
+	over(out, body);
+	const S = R.skirt, W = onTorso(R.torso.waist), half = ((S.waist[1] - S.waist[0]) / 2) * S.sx, len2 = (S.bottom - S.top) * S.sy;
+	const edge = (q, side) => { // angle of the front (1) / back (-1) edge: lies on the thigh that is out furthest
+		const Q = pose(R, G, mod1(q)), top = add(add(Q.hip, rot([(R.torso.waist[0] - R.torso.hip[0]) * R.torso.s, (R.torso.waist[1] - R.torso.hip[1]) * R.torso.s], Q.lean)), rot([side * half, 0], Q.lean));
+		const on = Q.legs.map(([th]) => { const t = add(add(Q.hip, dir(th).map((v) => v * G.skirtOn)), rot([side * G.skirtOff, 0], th)); return side * Math.atan2(t[0] - top[0], t[1] - top[1]); });
+		const cap = 46 * DEG, a = smax(smax(on[0], on[1], 0.15), G.skirtRest * DEG, 0.15);
+		return side * (cap - smax(cap - a, 0, 0.2)); // cloth does not follow a high knee all the way
+	};
+	const aF = [edge(p, 1), edge(p - 0.05, 1)], aB = [edge(p, -1), edge(p - 0.05, -1)], grid = [], nv = 14, nu = 20;
+	for (let r = 0; r <= nv; r++) { const v = r / nv, row = [];
+		for (let c = 0; c <= nu; c++) { const u = c / nu, a = (k) => lerp(aB[k], aF[k], u);
+			let q = add(W, rot([(u * 2 - 1) * half, 0], lean)); const m = 10;
+			for (let j = 0; j < m; j++) { const t = ((j + 0.5) / m) * v; q = add(q, dir(lerp(a(0), a(1), t)).map((z) => (z * len2 * v) / m)); }
+			const l = lerp(S.waist[0], S.hem[0], v), rr = lerp(S.waist[1], S.hem[1], v);
+			row.push({ p: q, s: [lerp(l, rr, u), lerp(S.top, S.bottom, v)] }); }
+		// a margin outside both edges keeps the outline whole
+		const e0 = row[0], e1 = row[1], f0 = row[nu], f1 = row[nu - 1];
+		row.unshift({ p: [2 * e0.p[0] - e1.p[0], 2 * e0.p[1] - e1.p[1]], s: [2 * e0.s[0] - e1.s[0], e0.s[1]] });
+		row.push({ p: [2 * f0.p[0] - f1.p[0], 2 * f0.p[1] - f1.p[1]], s: [2 * f0.s[0] - f1.s[0], f0.s[1]] });
+		grid.push(row); }
+	const ext = (a, b) => a.map((q, i) => ({ p: [2 * q.p[0] - b[i].p[0], 2 * q.p[1] - b[i].p[1]], s: [2 * q.s[0] - b[i].s[0], 2 * q.s[1] - b[i].s[1]] }));
+	grid.push(ext(grid[nv], grid[nv - 1]));
+	over(out, mesh(T.skirt, grid));
+	over(out, mesh(T.hoodie, tg));
+	const nk = onTorso(R.torso.neck), H = R.head;
+	const headAng = (-G.head + G.headSwing * wave(2 * (p - G.low - 0.06))) * DEG;
+	over(out, mesh(T.head, rigid(T.head, H.s, H.neck, nk, headAng, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = Math.min(1, Math.abs(x - 340) / 200); return [-t * t * side * (G.hair + G.hairSwing * wave(2 * (p - G.low - 0.2))), -t * t * side * G.hairSwing * 0.6 * wave(2 * (p - G.low - 0.15))]; })));
+	over(out, arm(0, [0, 0]));
+	return out;
+}
+
+/** One frame: 4x4 box of the big drawing, straight alpha. */
+export function frame(T, R, G, p) {
+	const cols = 256, buf = draw(T, R, G, p), k = SIZE / cols, img = new ImageData(cols, cols);
+	for (let y = 0; y < cols; y++) for (let x = 0; x < cols; x++) { const s = [0, 0, 0, 0];
+		for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const i = ((y * k + a) * SIZE + x * k + b) * 4; for (let q = 0; q < 4; q++) s[q] += buf[i + q]; }
+		const o = (y * cols + x) * 4, al = s[3]; for (let q = 0; q < 3; q++) img.data[o + q] = al ? (s[q] / al) * 255 : 0; img.data[o + 3] = al / (k * k); }
+	return img;
+}
+
+/** The hoodie alone, below the waist: the torso without its jumper. It is drawn again over the skirt. */
+function splitHoodie(T, R) {
+	const { w, h, d } = T.torso, o = new Float32Array(d), [[x0, y0], [x1, y1]] = R.jumper.cut;
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (y < R.jumper.from || x > lerp(x0, x1, (y - y0) / (y1 - y0)) + 2) for (let q = 0; q < 4; q++) o[(y * w + x) * 4 + q] = 0;
+	return { w, h, d: o };
+}

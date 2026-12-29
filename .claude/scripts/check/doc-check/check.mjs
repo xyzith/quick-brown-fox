@@ -10,7 +10,7 @@
 // is until it is tracked):
 //  - only AGENTS.md, README.md and README.zh-TW.md (root), .claude/rules/**, .claude/skills/<name>/** and
 //    .claude/refs/** may hold a tracked one, and art/ its style and character
-//    settings (FOX-289);
+//    settings (FOX-289) and how to make a sprite animation (FOX-294);
 //  - every rule has a non-empty `paths:` in its frontmatter, and each of
 //    its entries without a `*` is a file in the repo (FOX-127; globs are not
 //    checked);
@@ -60,8 +60,8 @@ function docKind(file) {
 	if (/^\.claude\/refs\/.+\.[mM][dD]$/.test(file)) return "ref";
 	// FOX-116: the runner's prompt templates, which it fills in for sessions.
 	if (/^runner\/prompts\/.+\.[mM][dD]$/.test(file)) return "prompt";
-	// FOX-289: the art settings, read by whoever draws.
-	if (/^art\/(?:style|characters\/[^/]+\/setting)\.md$/.test(file)) return "art";
+	// FOX-289, FOX-294: the art settings and process, read by whoever draws.
+	if (/^art\/(?:style|sprite-animation|characters\/[^/]+\/setting)\.md$/.test(file)) return "art";
 	return undefined;
 }
 

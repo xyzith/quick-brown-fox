@@ -4,6 +4,13 @@ import { el, pageVersion } from "./dom.ts";
 import { type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
 import { foxTheme } from "./theme.ts";
 
+/**
+ * The run (FOX-294): run.webp's frames, how long each shows, and how far she
+ * gets in one, as a share of her width. The numbers belong to the picture:
+ * `RUN.step` in art/characters/brom-fox/run/gait.js, out of 1024.
+ */
+const RUN = { frames: 12, frameMs: 50, stride: 112 / 1024 };
+
 /** One of the pictures in hub/web/assets/fox/, loaded and ready to draw. */
 async function picture(name: string): Promise<HTMLImageElement> {
 	const img = el("img", {
@@ -82,8 +89,19 @@ class FoxMascot extends HTMLElement {
 		await picture("run"); // the animation starts with its picture there
 		if (!foxTheme()) return;
 		const run = el("div.mascot-run");
-		run.onanimationend = () => run.remove(); // the stride never ends, the crossing does
 		this.append(run);
+		// She moves on only when the frame changes, both in one animation: a foot
+		// on the ground then stays on its spot of the page. So the speed is
+		// fixed, and a wider page takes longer.
+		const width = run.offsetWidth;
+		const stride = width * RUN.stride;
+		const steps = Math.ceil((this.clientWidth + width) / stride);
+		const keyframes = Array.from({ length: steps + 1 }, (_, i) => ({
+			translate: `${i * stride - width}px`,
+			backgroundPositionX: `${-(i % RUN.frames) * width}px`,
+			easing: "step-end",
+		}));
+		run.animate(keyframes, steps * RUN.frameMs).onfinish = () => run.remove();
 	}
 
 	#render() {

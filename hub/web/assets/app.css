@@ -650,11 +650,8 @@ fox-mascot { position: fixed; inset: 0; overflow: clip; pointer-events: none; z-
 fox-mascot .mascot { position: absolute; right: 0; bottom: 0; width: var(--mascot-width); aspect-ratio: 560 / 800; }
 fox-mascot .mascot img { position: absolute; inset: 0; width: 100%; height: 100%; }
 fox-mascot .mascot img:not(.on) { visibility: hidden; }
-/* run.webp: six frames side by side, 600 ms for all of them. */
+/* run.webp: twelve frames side by side; mascot.ts plays them and moves her. */
 fox-mascot .mascot-run {
 	position: absolute; left: 0; bottom: 0; width: 200px; aspect-ratio: 1;
-	background: url("fox/run.webp") 0 0 / 600% 100%;
-	animation: mascot-stride 600ms steps(6, jump-none) infinite, mascot-cross 2s linear forwards;
+	background: url("fox/run.webp") 0 0 / 1200% 100%;
 }
-@keyframes mascot-stride { to { background-position-x: 100%; } }
-@keyframes mascot-cross { from { translate: -100%; } to { translate: 100vw; } }
