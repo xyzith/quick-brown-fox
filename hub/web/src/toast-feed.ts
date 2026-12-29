@@ -36,7 +36,8 @@ const SUCCESS_MS = 2_000;
  * 2. the open form problems, newest first: each `fox-form-invalid` until
  *    its form is fixed or leaves the page (`fox-form-valid`);
  * 3. a background load's failure (`failure`; "" clears it), which never
- *    hides what the owner is fixing.
+ *    hides what the owner is fixing; also a failed Make draft (FOX-295),
+ *    which has to outlive the reloads that clear `error`.
  * Dismiss hides only the message it showed; the same problem reported again (a
  * form submitted again and still invalid, a reload failing again) shows
  * again.
@@ -90,7 +91,7 @@ export class ToastFeed {
 			}, SUCCESS_MS);
 	}
 
-	/** A background load's failure ("" = it loaded). */
+	/** A background load's or a Make draft's failure ("" = it loaded, or tried again). */
 	failure(text: string) {
 		this.#failure = entry(text);
 		this.#render();

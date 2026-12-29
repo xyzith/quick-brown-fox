@@ -11,7 +11,12 @@ import { ownerHeaders } from "../fixtures/access.ts";
 import type { MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
 import { ticketPromptOf } from "../fixtures/phase-docs.ts";
-import { button, openTicket, ticketDetail } from "../fixtures/tickets-ui.ts";
+import {
+	button,
+	openTicket,
+	plannerLinked,
+	ticketDetail,
+} from "../fixtures/tickets-ui.ts";
 import { gitRepo, runnerCli, waitFor } from "../fixtures/util.ts";
 
 export function register(ctx: MainCtx) {
@@ -233,12 +238,11 @@ export function register(ctx: MainCtx) {
 			ticketDetail(p).locator(`.followup[data-followup="${fid}"]`);
 		const followup = (fid: string) =>
 			(tickets.get(origin) as Ticket).followups.find((f) => f.id === fid);
-		/** Clicks 轉成草稿 on `fid`; resolves with the planner the page switched to. */
+		/** Clicks 轉成草稿 on `fid`; resolves with the planner the item then links to. */
 		async function convert(p: Page, fid: string) {
 			await openTicket(p, origin);
 			await button(item(p, fid), "Make draft").click();
-			await p.waitForURL(/#\/chat\/[0-9a-f-]{36}$/);
-			const sid = new URL(p.url()).hash.slice("#/chat/".length);
+			const sid = await plannerLinked(item(p, fid));
 			opened.push(sid);
 			return sid;
 		}
@@ -319,7 +323,7 @@ export function register(ctx: MainCtx) {
 		test("轉成草稿 starts a planner with the followup and the origin ticket's title and branch; the item shows 規劃中 linking to it [FOX-32 AC2]", async () => {
 			const p = await page();
 			const sid = await convert(p, "F1");
-			// Recorded by the time the page switched to 對話.
+			// Recorded by the time the item links to it.
 			assert.equal(followup("F1")?.planning, sid);
 			const s = (
 				await ctx.device.request<{ sessions: SessionInfo[] }, "session.list">(

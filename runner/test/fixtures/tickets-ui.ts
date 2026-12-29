@@ -112,6 +112,16 @@ export const prioIcon = (scope: Locator, priority: "High" | "Medium" | "Low") =>
 export const button = (scope: Locator, name: string) =>
 	scope.getByRole("button", { name, exact: true });
 
+/** The link to its planner's chat in `scope`, a follow-up or a Daily tests row. */
+export const planLink = (scope: Locator) =>
+	scope.getByRole("link", { name: "Planning (open the chat)", exact: true });
+
+/** After Make draft in `scope`: the planner its `planLink` names, once it shows (FOX-295). */
+export async function plannerLinked(scope: Locator) {
+	const href = await planLink(scope).getAttribute("href", { timeout: 15_000 });
+	return (href ?? "").slice("#/chat/".length);
+}
+
 /** The NOVA and Rho lines over the list, as text. */
 export async function runnerRows(page: Page) {
 	return ticketList(page)

@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 import { closeBrowser } from "./fixtures/browser.ts";
-import { chatOpened } from "./fixtures/concepts.ts";
 import {
 	type FlakyFile,
 	flakyCounts,
@@ -21,7 +20,7 @@ import {
 	flakyTotal,
 } from "./fixtures/daily-flaky.ts";
 import { rrSetup, rrTeardown } from "./fixtures/repo-runners.ts";
-import { button } from "./fixtures/tickets-ui.ts";
+import { button, plannerLinked } from "./fixtures/tickets-ui.ts";
 import { WK_DAY, weeklySession, weeklyWorld } from "./fixtures/weekly-check.ts";
 
 before(() => rrSetup("fox-e2e-daily-flaky-", { web: true }));
@@ -128,7 +127,7 @@ describe("Daily tests: flaky files and times (FOX-284)", () => {
 			throw new Error("no Make draft button on the flaky record's row");
 		});
 		await make.click();
-		const { first } = await weeklySession(w, await chatOpened(page));
+		const { first } = await weeklySession(w, await plannerLinked(row));
 
 		assert.ok(first.includes(flakyFileName("amber")), first);
 		assert.ok(first.includes(flakyMessage("amber")), first);

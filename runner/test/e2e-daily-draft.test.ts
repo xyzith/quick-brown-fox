@@ -2,9 +2,9 @@
  * FOX-245 end to end: 「Make draft」 on a repo's status row in the Daily
  * tests tab. A row whose newest daily record failed (or did not run) has the
  * button; pressing it opens a planner session in that repo with the
- * record's data in its first message and shows its chat. The row then links
- * to that chat, to the draft once the planner made one, and has the button
- * again when the planner closed without a draft.
+ * record's data in its first message; the page stays on the tab (FOX-295) and
+ * the row links to that chat, to the draft once the planner made one, and has
+ * the button again when the planner closed without a draft.
  *
  * Each test its own hub, NOVA runner (fake claude, auto-start off) and two
  * listed repos (`repo-world.ts`), records seeded through the hub's
@@ -34,7 +34,7 @@ import {
 	repoTicket,
 	repoWorld,
 } from "./fixtures/repo-world.ts";
-import { button } from "./fixtures/tickets-ui.ts";
+import { button, plannerLinked } from "./fixtures/tickets-ui.ts";
 import { runnerCli, waitFor } from "./fixtures/util.ts";
 
 const DEMO = { name: "demo-app", path: "work/demo-app" };
@@ -170,14 +170,13 @@ async function hasButton(row: Locator, repo: string) {
 	assert.equal(await makeDraft(row).count(), 1, "one button");
 }
 
-/** The owner presses Make draft on `repo`'s row; the planner whose chat the page opens. */
+/** The owner presses Make draft on `repo`'s row; the planner the row then links to. */
 async function press({ w, page }: World, repo: string) {
 	await dailyTab(page);
 	const row = await openRow(page, repo);
 	await hasButton(row, repo);
 	await makeDraft(row).click(SHORT);
-	const sid = await chatOpened(page);
-	return conceptSession(w, sid);
+	return conceptSession(w, await plannerLinked(row));
 }
 
 /** session.close, retried while the planner's turn still runs. */
@@ -232,7 +231,7 @@ describe("Make draft on a failed daily test (FOX-245)", () => {
 			await hasButton(await openRow(page, name), name);
 	});
 
-	test("pressing Make draft opens a planner in that repo and shows its chat; its first message has the repo, commit, time, runner, counts, both failed tests with their suite and both output tails, as reference data [FOX-245 AC2]", async () => {
+	test("pressing Make draft opens a planner in that repo and links to its chat; its first message has the repo, commit, time, runner, counts, both failed tests with their suite and both output tails, as reference data [FOX-245 AC2]", async () => {
 		const x = await world();
 		const rec = bothFailed(x.w);
 		const p = await press(x, DEMO.name);
@@ -243,7 +242,8 @@ describe("Make draft on a failed daily test (FOX-245)", () => {
 			p.argv.includes(join(x.w.home, DEMO.path)),
 			`it reads ${DEMO.name}'s clone: ${p.argv.join(" ")}`,
 		);
-		// The page is on its chat, the first message in it.
+		// The link opens its chat, the first message in it.
+		await chatLink(await openRow(x.page, DEMO.name), p.sid).click(SHORT);
 		await x.page
 			.locator("fox-chat section.pane.chat")
 			.getByText(UNIT_NAME)

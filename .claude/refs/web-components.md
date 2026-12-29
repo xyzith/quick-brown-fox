@@ -108,7 +108,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/daily.ts`
 - DOM：light
 - 用途：每日測試分頁（FOX-70）：設定（執行的 runner、每天幾點，hub 當地時間；`<fox-form>`）、每個 repo 一行狀態（FOX-171：最近一筆的時間與 All passed／Failed／Did not run；點開看按工單分組的失敗 ACn、沒標籤的失敗測試與所屬 suite，或沒跑成的原因）與每日全量測試紀錄（新到舊：日期時間、repo、runner、commit 前 8 碼、unit／e2e 通過與失敗數、跳過幾項、失敗的測試名稱、可展開的輸出尾段）。失敗或沒跑成的那一行點開有 Make draft，之後改成規劃對話或工單的連結（FOX-245）。
-- 介面：property `conn`、`repos`（開規劃 session 用）、`key`（交給 `<fox-weekly>` 簽名用）；發 `fox-open-session`（session id）；method `load()`（讀 `/admin/api/daily` 與 `/admin/api/tickets`（工單標題）；分頁顯示時由 `FoxApp` 呼叫）。
+- 介面：property `conn`、`repos`（開規劃 session 用）、`key`（交給 `<fox-weekly>` 簽名用）；method `load()`（讀 `/admin/api/daily` 與 `/admin/api/tickets`（工單標題）；分頁顯示時由 `FoxApp` 呼叫）。
 
 ### `fox-diff`
 

@@ -29,7 +29,6 @@ import {
 	type SettingRunner,
 } from "./runner-select.ts";
 import { startPlanner } from "./start-planner.ts";
-import { emit } from "./ticket-util.ts";
 import { ToastFeed } from "./toast-feed.ts";
 import "./weekly.ts";
 
@@ -158,8 +157,8 @@ function e2eFacts({ e2e }: DailyRecord, records: DailyRecord[]) {
  * did not run, then its e2e script's flaky files and times (`e2eFacts`,
  * FOX-284; the closed row says how many were flaky), then Make draft
  * (FOX-245): a planner on that repo with the failure in its first message;
- * the row links to its chat, then to the ticket it drafted. `FoxApp` sets `conn` and `repos` and opens the chat on
- * `fox-open-session`. Below them the daily full test's records from
+ * the row links to its chat, then to the ticket it drafted. `FoxApp` sets
+ * `conn` and `repos`. Below them the daily full test's records from
  * /admin/api/daily, newest first: date and time, repo, runner,
  * commit (8), unit and e2e passed / failed, how many were skipped, the
  * failed tests' names and each suite's output tail (folded). The page
@@ -385,16 +384,18 @@ export class FoxDaily extends HTMLElement {
 		const key = String(r.id);
 		const b = el("button", { type: "button" }, "Make draft");
 		b.onclick = () => {
+			// Not `error`: another row's draft reloads the tab, which clears that.
+			this.#toasts.failure("");
 			this.#busy
 				.run(key, b, this.#makeDraft(r))
-				.catch((e: Error) => this.#toasts.error(e.message));
+				.catch((e: Error) => this.#toasts.failure(e.message));
 		};
 		return this.#busy.mark(key, b);
 	}
 
-	/** A planner on the record's repo, recorded on it before the page opens its chat. */
+	/** A planner on the record's repo, recorded on it; the row then links to its chat (FOX-295). */
 	async #makeDraft(r: DailyRecord) {
-		const sessionId = await startPlanner(
+		await startPlanner(
 			this.conn,
 			{
 				cwd: repoCwd(r.repo, this.repos),
@@ -404,7 +405,7 @@ export class FoxDaily extends HTMLElement {
 			"the daily test",
 			(session) => this.#api("POST", `/${r.id}/plan`, { session }),
 		);
-		emit(this, "fox-open-session", sessionId);
+		await this.load();
 	}
 
 	#row(r: DailyRecord): HTMLElement {

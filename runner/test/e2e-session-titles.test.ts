@@ -32,6 +32,7 @@ import {
 import {
 	button,
 	openTicket,
+	plannerLinked,
 	ticketDetail,
 	ticketRow,
 } from "./fixtures/tickets-ui.ts";
@@ -135,11 +136,9 @@ describe("titles in the conversation list (FOX-234)", () => {
 			]),
 		);
 		await openTicket(page, id);
-		await button(
-			ticketDetail(page).locator('.followup[data-followup="F1"]'),
-			"Make draft",
-		).click(SHORT);
-		const planner = await chatOpened(page);
+		const item = ticketDetail(page).locator('.followup[data-followup="F1"]');
+		await button(item, "Make draft").click(SHORT);
+		const planner = await plannerLinked(item);
 		assert.equal(
 			await titleOf(page, planner),
 			`[planner] FOX-${id} F1: ${followup}`,

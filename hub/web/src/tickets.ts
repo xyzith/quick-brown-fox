@@ -16,7 +16,7 @@ import {
 	withAnswerImages,
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
-import { answer, el, icon, pageVersion, reconcile } from "./dom.ts";
+import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
 import { rememberRepo, repoCwd, type Store } from "./repos.ts";
 import { navigate, routeHash } from "./router.ts";
 import { startPlanner } from "./start-planner.ts";
@@ -87,6 +87,8 @@ export class FoxTickets extends HTMLElement {
 	readonly #toasts = new ToastFeed(this);
 	/** The action running now, if any. */
 	#busy?: Promise<void>;
+	/** The follow-ups whose planner is starting, by ticket and follow-up. */
+	readonly #drafts = new BusyKeys();
 	/** Only the newest load's answer is shown. */
 	#loads = 0;
 	/** The hub runs newer web code than this page (a deploy since it loaded). */
@@ -218,6 +220,7 @@ export class FoxTickets extends HTMLElement {
 		this.#detail = undefined;
 		this.#missing = undefined;
 		this.#toasts.error("");
+		this.#toasts.failure("");
 		if (m.m === "view" || m.m === "edit") void this.load();
 		this.#render();
 	}
@@ -245,6 +248,25 @@ export class FoxTickets extends HTMLElement {
 		await this.load();
 		// load() clears errors; a refused action's reason must stay visible.
 		if (error) this.#toasts.error(error);
+	}
+
+	/**
+	 * Make draft on `fid` (FOX-295). Not an `#act`: several run side by side
+	 * and hold up no other action. Pressed again while its planner starts (the
+	 * detail was rebuilt meanwhile), it joins the one under way.
+	 */
+	#makeDraft(t: Ticket, fid: string): Promise<unknown> {
+		const key = `${t.id}:${fid}`;
+		const out = this.#drafts.get(key);
+		if (out) return out;
+		// Not `error`: the reload after another one would take the reason away.
+		this.#toasts.failure("");
+		return this.#drafts.track(
+			key,
+			this.#planFollowup(t, fid)
+				.catch((e: Error) => this.#toasts.failure(e.message))
+				.then(() => this.load()),
+		);
 	}
 
 	/** What the detail asked for, on the ticket it showed. */
@@ -298,7 +320,7 @@ export class FoxTickets extends HTMLElement {
 					emit(this, "fox-open-session", sessionId);
 				});
 			case "followup":
-				return this.#act(() => this.#planFollowup(t, a.followup));
+				return this.#makeDraft(t, a.followup);
 			case "manualAdd":
 				return this.#act(() =>
 					this.#api("POST", `/${t.id}/manual`, {
@@ -334,9 +356,10 @@ export class FoxTickets extends HTMLElement {
 
 	/**
 	 * 轉成草稿: a planner on the origin's repo, recorded on the followup
-	 * before the page switches to it. The followup is checked on a fresh
-	 * copy first; if the hub still will not tie it (another page took it
-	 * meanwhile), the runner interrupts and closes the planner.
+	 * so its item links to it; the page stays on the ticket (FOX-295). The
+	 * followup is checked on a fresh copy first; if the hub still will not
+	 * tie it (another page took it meanwhile), the runner interrupts and
+	 * closes the planner.
 	 */
 	async #planFollowup(origin: Ticket, fid: string) {
 		const { ticket: t } = await this.#api<{ ticket: Ticket }>(
@@ -347,7 +370,7 @@ export class FoxTickets extends HTMLElement {
 		if (!f) throw new Error(`No follow-up ${fid}`);
 		if (!followupFree(f))
 			throw new Error(`${fid} can no longer be made a draft`);
-		const sessionId = await startPlanner(
+		await startPlanner(
 			this.conn,
 			{
 				cwd: repoCwd(t.repo, this.repos),
@@ -358,7 +381,6 @@ export class FoxTickets extends HTMLElement {
 			(session) =>
 				this.#api("POST", `/${t.id}/followups/${fid}/plan`, { session }),
 		);
-		emit(this, "fox-open-session", sessionId);
 	}
 
 	/** A status move; a move to ready carries a freshly signed authorization. */
