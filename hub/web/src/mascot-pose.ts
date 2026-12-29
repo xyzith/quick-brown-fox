@@ -2,7 +2,7 @@ import type { Ticket } from "../../../shared/src/index.ts";
 
 /** What the mascot does (FOX-288); each has its own pictures in hub/web/assets/fox/. */
 export type Pose = "asking" | "done" | "working" | "idle";
-/** A picture (file name without .webp) and how long it stays. */
+/** A picture (file name without .webp) and how long it stays; `Infinity` ends the round there. */
 export type Frame = [picture: string, ms: number];
 
 /** How long she shows that a ticket is done. */
@@ -40,9 +40,15 @@ export class TicketWatch {
 }
 
 /**
- * One round of a pose's pictures, played over and over; the times are the
- * owner's (art/characters/brom-fox/setting.md). The first is the one the pose
- * rests on: all there is under reduced motion.
+ * One deep breath (FOX-310), from the done picture and back to it: how long each
+ * cell shows. The numbers are `ms` in art/characters/brom-fox/breath/keys.js.
+ */
+const BREATH_MS = [180, 220, 220, 220, 240, 260, 540, 80, 80, 180, 300, 300];
+
+/**
+ * One round of a pose's pictures, played over and over unless a frame stays for
+ * good; the times are the owner's (art/characters/brom-fox/setting.md). The first
+ * is the one the pose rests on: all there is under reduced motion.
  */
 export const ROUNDS: Record<Pose, Frame[]> = {
 	asking: [
@@ -54,7 +60,12 @@ export const ROUNDS: Record<Pose, Frame[]> = {
 		]).flat(),
 		["asking", 3000],
 	],
-	done: [["done", 0]], // a single picture: nothing to play
+	done: [
+		...BREATH_MS.map(
+			(ms, i): Frame => [i === 0 ? "done" : `done-breath-${i}`, ms],
+		),
+		["done", Infinity],
+	],
 	working: [
 		...Array.from({ length: 20 }, (): Frame[] => [
 			["working", 120],

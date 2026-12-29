@@ -32,6 +32,14 @@ test("TicketWatch: the pose is asking, then just done for its time, then working
 	assert.equal(w.pose(false, 1000 + DONE_MS), "idle");
 });
 
+test("the done pose breathes once, about 3 s, from the done picture and back to it for good", () => {
+	const round = ROUNDS.done;
+	assert.equal(round[0][0], "done");
+	assert.deepEqual(round.at(-1), ["done", Infinity]);
+	const ms = round.slice(0, -1).reduce((sum, [, ms]) => sum + ms, 0);
+	assert.ok(ms > 2500 && ms < 3500, `${ms} ms`);
+});
+
 test("every picture a pose plays is in the assets", async () => {
 	const files = await readdir(new URL("../web/assets/fox/", import.meta.url));
 	for (const [name] of Object.values(ROUNDS).flat())

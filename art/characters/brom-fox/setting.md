@@ -53,7 +53,18 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 | 待命 | `idle.webp`（伸懶腰打哈欠） | `idle-rest`（平常站著）、`idle-mid` | 平常停在 `idle-rest`，隔一陣子 `idle-mid` 220 ms → `idle` 1500 ms → `idle-mid` 220 ms |
 | 工作中 | `working.webp` | `working-type-1`～`3`、`working-look`（轉頭看你） | 打字四格輪流，每格 100～140 ms；偶爾 `working-look` 1500 ms |
 | 等回答 | `asking.webp`（湊近揮手） | `asking-wave-1`、`asking-wave-2` | `asking` → `1` → `2` → `2` → `1` → `asking`，每格 100 ms，揮三次後停一下 |
-| 完成 | `done.webp`（雙手抱胸、淡淡得意） | 無 | 不動 |
+| 完成 | `done.webp`（雙手抱胸、淡淡得意） | `done-breath-1`～`11`（深呼吸） | 換成這個姿勢時深呼吸一次（見「完成姿勢的深呼吸」），之後不動 |
+
+### 完成姿勢的深呼吸
+
+`done-breath-1.webp`～`done-breath-11.webp`（FOX-310，owner 在第 1 輪選 4 號並定案：得意，胸口稍微變寬，頭晚一點才跟上並微微仰起下巴）。
+
+- 12 格，每格 560×800，第 1 格就是 `done.webp`。只播一次，從 `done.webp` 開始、回到 `done.webp`，之後靜止。
+- 每格時間依序是 180、220、220、220、240、260、540、80、80、180、300、300 ms，合計 2820 ms。吸氣約 1 秒，吸滿後停 540 ms，吐氣約 0.2 秒，再慢慢回到原位。
+- 最大幅度（以 560×800 的圖計）：胸口和肩膀抬高 7 px，兩側各變寬 2.4 px；手臂抬高 5.5 px；頭抬高 7 px，往後仰 1.8 度；尾巴尖端擺 2.8 度。吐氣後胸口沉到原位以下 1.5 px，頭 1 px。
+- 先後：肩膀第 2 格開始動，頭第 3 格，尾巴第 4 格。靴子、腿和裙襬完全不動。
+- 頁面用的是同一組時間：`hub/web/src/mascot-pose.ts` 的 `BREATH_MS`，要和 `breath/keys.js` 的 `ms` 一致。
+- 程式和動作數字在同資料夾的 `breath/`；`node art/characters/brom-fox/breath/render.mjs` 從 `done.webp` 重新產出這些圖，用法寫在檔頭。做法見 `art/mesh-warp.md`。
 
 ## 奔跑圖
 

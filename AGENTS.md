@@ -83,7 +83,7 @@ Before adding anything that names a person, a machine or a place, read the rule 
   - `analyze/`：讀本機資料、印出統計的分析工具，不上傳任何東西（`transcript-usage/`：claude transcript 的 tool_result 字元數與每輪 usage，FOX-114）。
   - `cloud/`：Claude 雲端 session 執行的 script 與它的 prompt（`daily-test/`：每日測試，FOX-278）。
 - `runner/prompts/<角色>/…md`（FOX-116）：runner 給 session 的角色 prompt 範本，runner 填入工單的值後交給 session（工單 session：`runner/src/ticket-prompt.ts`，寫成 `--plugin-dir` 的 plugin，各階段一個 skill，外加接入規範 `runner/prompts/ticket/onboarding.md`）。不是給在這個 repo 工作的 session 讀的；工單也會在其他 repo 跑，所以不放 `.claude/`。範本和 prompt 只寫對任何 repo 都成立的規則，裡面的 Quick Brown Fox 指工單系統；只屬於本 repo 的規則寫在這裡或 `.claude/`（FOX-133）。
-- `art/`（FOX-289）：美術設定。畫風在 `art/style.md`，每個角色在 `art/characters/<角色>/`（文字設定 `setting.md`、參考圖 `reference.webp`）；畫任何圖之前先讀。逐格動畫（跑步、走路等）的標準流程在 `art/sprite-animation.md`（FOX-294）：做之前先讀。
+- `art/`（FOX-289）：美術設定。畫風在 `art/style.md`，每個角色在 `art/characters/<角色>/`（文字設定 `setting.md`、參考圖 `reference.webp`）；畫任何圖之前先讀。逐格動畫（跑步、走路等）的標準流程在 `art/sprite-animation.md`（FOX-294），讓一張現有的圖小幅動起來（呼吸等）的網格變形在 `art/mesh-warp.md`（FOX-310）：做之前先讀。
 - `lore/`（FOX-304）：背景知識，寫角色台詞或介面文案、畫角色、替東西命名之前先讀相關的那份，其他工作不用讀。`lore/characters/<角色>.md` 寫角色是誰（身分、來歷、個性、說話方式、和其他角色的關係），`lore/world.md` 寫世界觀，`lore/glossary.md` 寫名詞解釋（每個名詞一兩句，寫明正式寫法）；需要哪個檔才開哪個檔，不先放空檔。角色長什麼樣、怎麼畫寫在 `art/`，同一件事只寫一邊，兩邊的檔案開頭互相指路。內容由 AI 依 owner 說的話修改；沒寫到的設定不自己編，要用到時先問 owner。
 - 根目錄 `README.md`（英文，FOX-281）與 `README.zh-TW.md`（它的完整繁體中文翻譯，章節與順序相同，FOX-287）：給人看的，介紹、從零安裝、安全模型；安裝步驟、部署設定或 env 有變時兩份一起更新。改其中一份時，同一次改動要更新另一份；沒有自動檢查會抓到漏改。指令、路徑、環境變數、程式碼區塊和介面上的按鈕名稱兩份一字不差，不翻。授權是根目錄 `LICENSE`（MIT）。
 - repo 裡不放其他給 AI 讀的 `.md`（不另開 `docs/`、計畫檔、`CLAUDE.md` 副本等）。機器、主機、路徑相關的寫在 repo 外的 `~/AGENTS.md`（見開頭的個資規則）。

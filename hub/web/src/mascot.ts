@@ -242,6 +242,7 @@ class FoxMascot extends HTMLElement {
 		const play = (i: number) => {
 			const [name, ms] = round[i];
 			show(name);
+			if (ms === Infinity) return; // the round ends on it
 			this.#frameTimer = setTimeout(play, ms, (i + 1) % round.length);
 		};
 		play(0);
