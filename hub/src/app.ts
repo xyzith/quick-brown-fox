@@ -32,6 +32,7 @@ import {
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { Hono, type MiddlewareHandler } from "hono";
+import { etag } from "hono/etag";
 import { html } from "hono/html";
 import type { WSContext } from "hono/ws";
 import {
@@ -373,6 +374,11 @@ export function createApp({
 				return {};
 			}
 			if (f.op === "start" || f.op === "refuse") gate.release(f.ticket, from);
+			// FOX-312: a blocker's pictures come one per frame, before it.
+			if (f.op === "blocker.image") {
+				tickets.addBlockerImage(f.ticket, f.args);
+				return {};
+			}
 			const r =
 				f.op === "start"
 					? tickets.start(f.ticket, f.session, from, agentArg(f.args))
@@ -1268,7 +1274,10 @@ function ticketApi(
 	};
 
 	api.get("/", (c) => c.json({ tickets: store.list() }));
-	api.get("/:id", (c) => {
+	// The page reads the open ticket again on every ticket's change; unchanged,
+	// its pictures (megabytes in an art round, FOX-312) are not sent again.
+	api.get("/:id", etag(), (c) => {
+		c.header("Cache-Control", "private, no-cache");
 		const id = idOf(c.req.param("id"));
 		const ticket = store.get(id);
 		if (!ticket) return c.json({ error: `no ticket ${ticketRef(id)}` }, 404);

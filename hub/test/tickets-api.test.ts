@@ -35,7 +35,7 @@ async function call(
 	method: string,
 	path: string,
 	body?: unknown,
-	o: { email?: string; aud?: string; csrf?: boolean } = {},
+	o: { email?: string; aud?: string; csrf?: boolean; etag?: string } = {},
 ) {
 	const now = Math.floor(Date.now() / 1000);
 	const jwt = await new SignJWT({ email: o.email ?? OWNER })
@@ -48,6 +48,7 @@ async function call(
 	const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": jwt };
 	if (body !== undefined) headers["Content-Type"] = "application/json";
 	if (o.csrf !== false) headers["X-Fox"] = "1";
+	if (o.etag) headers["If-None-Match"] = o.etag;
 	return app.request(`/admin/api/tickets${path}`, {
 		method,
 		headers,
@@ -95,6 +96,23 @@ describe("ticket API", () => {
 		const refused = await call("PUT", `/${ticket.id}`, spec);
 		assert.equal(refused.status, 400);
 		assert.match((await refused.json()).error, /back to draft/);
+	});
+
+	test("an unchanged ticket is not sent again, a changed one is", async () => {
+		const { ticket } = await (await call("POST", "", spec)).json();
+		const path = `/${ticket.id}`;
+		const etag = (await call("GET", path)).headers.get("ETag") ?? "";
+		assert.ok(etag);
+		const same = await call("GET", path, undefined, { etag });
+		assert.equal(same.status, 304);
+		assert.equal(await same.text(), "");
+		assert.ok(same.headers.get("X-Fox-Version"), "a deploy still shows");
+		const stranger = { etag, email: STRANGER };
+		assert.equal((await call("GET", path, undefined, stranger)).status, 403);
+		await call("PUT", path, { ...spec, title: "T2" });
+		const now = await call("GET", path, undefined, { etag });
+		assert.equal(now.status, 200);
+		assert.equal((await now.json()).ticket.title, "T2");
 	});
 
 	test("a runner's cost is told to the pages only when cost or usage changed (FOX-298)", async () => {

@@ -17,10 +17,10 @@ export const IMAGE_TYPES = [
 ] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 
-/** All images of one message together, decoded. */
+/** All images of one message together, or one picture of a blocker, decoded. */
 export const IMAGE_MAX_BYTES = 512 * 1024;
 export const IMAGE_MAX_COUNT = 4;
-/** Pictures on one blocker to pick from (FOX-176); IMAGE_MAX_BYTES holds for them together too. */
+/** Pictures on one blocker to pick from (FOX-176); each may have IMAGE_MAX_BYTES (FOX-312). */
 export const BLOCKER_IMAGE_MAX_COUNT = 24;
 
 /**
@@ -141,14 +141,15 @@ export function imageProblem(
 }
 
 /**
- * Why a blocker cannot show these, or undefined: every cell counts towards the
- * size cap, an animation as one picture towards the number (FOX-293).
+ * Why a blocker cannot show these, or undefined: an animation is one picture
+ * (FOX-293), its cells together, and each picture has the size cap to itself
+ * (FOX-312).
  */
 export function blockerImagesProblem(
 	images: BlockerImage[],
 ): string | undefined {
-	let total = 0;
 	for (const img of images) {
+		let size = 0;
 		if ("cells" in img) {
 			const problem = cellTimesProblem(img.cells.map((c) => c.ms));
 			if (problem) return problem;
@@ -156,8 +157,10 @@ export function blockerImagesProblem(
 		for (const pic of "cells" in img ? img.cells : [img]) {
 			const problem = imageTypeProblem(pic);
 			if (problem) return problem;
-			total += decodedSize(pic.data);
+			size += decodedSize(pic.data);
 		}
+		if (size > IMAGE_MAX_BYTES)
+			return `Image too large: ${kb(size)}; each of a blocker's images may be ${kb(IMAGE_MAX_BYTES)}`;
 	}
-	return imageCountProblem(images.length, total, "blocker");
+	return imageCountProblem(images.length, 0, "blocker");
 }

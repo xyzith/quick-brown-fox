@@ -28,9 +28,8 @@ async function dataUrl(path: string): Promise<string> {
 }
 
 /**
- * Small WebP copies of the pictures a blocker shows (FOX-176), in order; all of
- * them together fit IMAGE_MAX_BYTES, each getting the same share, as does each
- * cell of an animation. Chromium
+ * Small WebP copies of the pictures a blocker shows (FOX-176), in order; each
+ * fits IMAGE_MAX_BYTES by itself (FOX-312), an animation's cells together. Chromium
  * draws them (the one the browser tests use): it reads every format, SVG too,
  * and no machine is sure to have another image tool.
  */
@@ -46,7 +45,6 @@ export async function shrinkImages(
 		for (const p of paths) urls.push(await dataUrl(p));
 		groups.push({ img, paths, urls });
 	}
-	const share = Math.floor(IMAGE_MAX_BYTES / images.flat().length);
 	const { chromium } = await import("playwright");
 	const browser = await chromium.launch().catch((e: Error) => {
 		throw new Error(
@@ -60,7 +58,7 @@ export async function shrinkImages(
 			const small = await page
 				.evaluate(shrinkInPage, {
 					urls,
-					budget: share * urls.length,
+					budget: IMAGE_MAX_BYTES,
 					maxEdge: SHRINK_MAX_EDGE,
 					quality: SHRINK_WEBP_QUALITY,
 				})

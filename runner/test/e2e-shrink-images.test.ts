@@ -4,12 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import {
-	decodedSize,
-	IMAGE_MAX_BYTES,
-	type ImageAttachment,
-	imageProblem,
-} from "@fox/shared";
+import { blockerImagesProblem, type ImageAttachment } from "@fox/shared";
 import { shrinkImages } from "../src/shrink-images.ts";
 import { noisyPng } from "./fixtures/png.mjs";
 
@@ -20,7 +15,7 @@ describe("shrinkImages", () => {
 	});
 	after(() => rm(dir, { recursive: true, force: true }));
 
-	test("PNG and SVG files, too big each, become WebP copies in order that fit one blocker together", async () => {
+	test("PNG and SVG files, too big each, become WebP copies in order that each fit the cap", async () => {
 		const files = [join(dir, "a.png"), join(dir, "b.svg"), join(dir, "c.png")];
 		await writeFile(files[0], noisyPng(900, 900, 256, 1));
 		await writeFile(
@@ -30,10 +25,7 @@ describe("shrinkImages", () => {
 		await writeFile(files[2], noisyPng(900, 900, 256, 2));
 		const out = (await shrinkImages(files)) as ImageAttachment[];
 		assert.equal(out.length, 3);
-		assert.equal(imageProblem(out, "blocker"), undefined);
-		assert.ok(
-			out.reduce((n, i) => n + decodedSize(i.data), 0) <= IMAGE_MAX_BYTES,
-		);
+		assert.equal(blockerImagesProblem(out), undefined);
 		for (const i of out) assert.equal(i.mediaType, "image/webp");
 		assert.equal(new Set(out.map((i) => i.data)).size, 3);
 	});

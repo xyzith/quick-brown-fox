@@ -25,6 +25,7 @@ import {
 	followupsOf,
 	hasOpenQuestions,
 	type ImageAttachment,
+	imageCountProblem,
 	imageProblem,
 	isAuthorization,
 	isConflictAuthorization,
@@ -108,6 +109,11 @@ export class TicketStore {
 	readonly #db: DatabaseSync;
 	readonly #now: () => string;
 	readonly #repoSource: RepoSource;
+	/** By ticket: a coming blocker's pictures (FOX-312). */
+	readonly #uploads = new Map<
+		number,
+		{ upload: string; images: BlockerImage[] }
+	>();
 
 	/**
 	 * `repos`: the list a new or re-pointed ticket's repo must be on
@@ -1393,7 +1399,7 @@ export class TicketStore {
 					tried: text("tried", 10_000, false),
 					need: text("need", 10_000),
 				};
-				const images = blockerImagesIn(args);
+				const images = blockerImagesIn(this.#uploaded(id, args));
 				const comparisons = comparisonsIn(args, images?.length ?? 0);
 				this.#block(t, {
 					...b,
@@ -1621,6 +1627,40 @@ export class TicketStore {
 				t.id,
 			);
 		return withBaseline(t, this.#history());
+	}
+
+	/**
+	 * One picture of the blocker ticket `id` is about to report (FOX-312): a
+	 * frame each, kept in memory until the blocker names their `upload`. A
+	 * new upload drops the ticket's last one.
+	 */
+	addBlockerImage(id: number, args: Record<string, unknown>) {
+		const { upload, image } = args;
+		if (typeof upload !== "string" || !upload)
+			throw new TicketError("blocker.image needs an upload id");
+		const was = this.#uploads.get(id);
+		// Once per upload: reading a ticket parses its last blocker's pictures too.
+		if (was?.upload !== upload) this.#must(id);
+		const images = was?.upload === upload ? was.images : [];
+		const checked = blockerImagesIn({ images: [image] }) as BlockerImage[];
+		const next = [...images, ...checked];
+		const problem = imageCountProblem(next.length, 0, "blocker");
+		if (problem) throw new TicketError(problem);
+		this.#uploads.set(id, { upload, images: next });
+	}
+
+	/** A blocker's args with the pictures sent before it in place of their `upload`. */
+	#uploaded(id: number, args: Record<string, unknown>) {
+		const ref = args.images as { upload?: unknown; count?: unknown } | null;
+		if (typeof ref?.upload !== "string") return args;
+		const got = this.#uploads.get(id);
+		// E.g. the hub restarted in between.
+		if (got?.upload !== ref.upload || got.images.length !== ref.count)
+			throw new TicketError(
+				"the blocker's images did not all arrive; report the blocker again",
+			);
+		this.#uploads.delete(id);
+		return { ...args, images: got.images };
 	}
 
 	/** Sets the blocker, its pictures (FOX-176) in place of the last one's; the caller saves. */

@@ -83,6 +83,29 @@ describe("a blocker's images", () => {
 		assert.deepEqual(s.get(t.id)?.blocker?.images, [{ cells }, img("CCCC")]);
 	});
 
+	test("pictures sent one by one go on the blocker that names their upload; one short is refused and blocks nothing (FOX-312)", () => {
+		const s = new TicketStore(":memory:", undefined, TEST_REPOS);
+		const t = s.create(spec, "user");
+		s.sessionOp(t.id, S, "status", { status: "running" });
+		const send = (upload: string, tail: string) =>
+			s.addBlockerImage(t.id, { upload, image: img(tail) });
+		const block = (upload: string, count: number) =>
+			s.sessionOp(t.id, S, "blocker", {
+				where: "W",
+				need: "N",
+				images: { upload, count },
+			});
+		send("u1", "AAAA");
+		send("u2", "BBBB");
+		assert.throws(() => block("u1", 1), /did not all arrive/);
+		assert.throws(() => block("u2", 2), /did not all arrive/);
+		assert.equal(s.get(t.id)?.status, "running");
+		send("u2", "CCCC");
+		block("u2", 2);
+		assert.deepEqual(s.get(t.id)?.blocker?.images, [img("BBBB"), img("CCCC")]);
+		assert.throws(() => send("u3", "%"), /not base64/);
+	});
+
 	test("one that is no image is refused and blocks nothing", () => {
 		const s = new TicketStore(":memory:", undefined, TEST_REPOS);
 		const t = s.create(spec, "user");

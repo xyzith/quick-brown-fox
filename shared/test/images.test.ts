@@ -154,7 +154,7 @@ describe("a blocker's animations (FOX-293)", () => {
 			assert.match(cellTimesProblem([100, ms]) ?? "", /whole number of ms/);
 	});
 
-	test("an animation counts as one picture, its bytes cell by cell", () => {
+	test("an animation counts as one picture, its cells together; each picture has the size cap to itself (FOX-312)", () => {
 		assert.equal(
 			blockerImagesProblem([animation(BLOCKER_IMAGE_MAX_COUNT + 1), png()]),
 			undefined,
@@ -166,8 +166,18 @@ describe("a blocker's animations (FOX-293)", () => {
 		);
 		const third = Math.ceil(IMAGE_MAX_BYTES / 3);
 		assert.equal(blockerImagesProblem([animation(2, third)]), undefined);
-		assert.ok(blockerImagesProblem([animation(3, third)]));
-		assert.ok(blockerImagesProblem([animation(2, third), png(third)]));
+		assert.match(
+			blockerImagesProblem([png(), animation(3, third)]) ?? "",
+			/Image too large: .*each of a blocker's images may be 512 KB/,
+		);
+		assert.equal(
+			blockerImagesProblem([
+				animation(2, third),
+				png(2 * third),
+				png(2 * third),
+			]),
+			undefined,
+		);
 	});
 
 	test("a cell that is no image is refused", () => {

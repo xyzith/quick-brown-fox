@@ -481,11 +481,22 @@ export class TicketCli {
 				// The full wait, whatever `testWaitMs` (a test's short first wait) says.
 				result = await this.#r.testJobs.awaitTestJob(s, args.job, TEST_WAIT_MS);
 			else {
-				// FOX-176: the session names files; the hub gets small copies.
-				if (msg.op === "blocker" && args.images !== undefined)
-					args.images = await shrinkImages(
+				// FOX-176: the session names files; the hub gets small copies,
+				// a frame each (FOX-312: together they outgrow MAX_FRAME).
+				if (msg.op === "blocker" && args.images !== undefined) {
+					const images = await shrinkImages(
 						Array.isArray(args.images) ? args.images : [],
 					);
+					const upload = crypto.randomUUID();
+					for (const image of images)
+						await this.#r.ticketCall(s.ticket, s.id, "blocker.image", {
+							upload,
+							image,
+						});
+					args.images = images.length
+						? { upload, count: images.length }
+						: undefined;
+				}
 				result = await this.#r.ticketCall(s.ticket, s.id, msg.op, args);
 			}
 			if (msg.op === "status" && args.status === "review")
