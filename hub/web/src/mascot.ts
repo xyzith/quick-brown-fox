@@ -1,7 +1,7 @@
 import type { DeviceConn, Ticket } from "../../../shared/src/index.ts";
 import { api } from "./api.ts";
 import { el, pageVersion } from "./dom.ts";
-import { type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
+import { type Frame, type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { foxTheme } from "./theme.ts";
 
@@ -22,11 +22,16 @@ async function picture(name: string): Promise<HTMLImageElement> {
 	return img;
 }
 
+const pictureNames = (round: Frame[]) => [
+	...new Set(round.map(([name]) => name)),
+];
+
 /**
  * <fox-mascot> (FOX-288): Brom Fox in the Fox theme. Beside the page she
- * stands in the pose of what goes on (not on a phone), and she runs across
- * once when a ticket starts (not under reduced motion). In the Plain theme it
- * is empty and loads nothing, neither pictures nor tickets.
+ * stands in the pose of what goes on, and when a ticket starts she runs one
+ * lap from there (FOX-302; not under reduced motion): there is only ever one
+ * of her. On a phone it is empty; in the Plain theme too, and then it loads
+ * nothing, neither pictures nor tickets.
  */
 class FoxMascot extends HTMLElement {
 	#phone = matchMedia("(width <= 760px)");
@@ -37,6 +42,9 @@ class FoxMascot extends HTMLElement {
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
+	/** From a ticket's start until she is back; the poses wait meanwhile. */
+	#running = false;
+	#lap?: Animation;
 	#frameTimer?: ReturnType<typeof setTimeout>;
 	#doneTimer?: ReturnType<typeof setTimeout>;
 
@@ -45,6 +53,7 @@ class FoxMascot extends HTMLElement {
 		window.addEventListener("fox-theme", () => this.#themeChanged());
 		this.#phone.onchange = () => this.#render();
 		this.#still.onchange = () => {
+			this.#lap?.cancel();
 			this.#pose = undefined; // drawn anew, moving or not
 			this.#render();
 		};
@@ -68,7 +77,6 @@ class FoxMascot extends HTMLElement {
 
 	#themeChanged() {
 		this.#watch = foxTheme() ? new TicketWatch() : undefined;
-		if (!this.#watch) this.replaceChildren();
 		void this.#reload();
 		this.#render();
 	}
@@ -80,38 +88,82 @@ class FoxMascot extends HTMLElement {
 		if (!watch) return;
 		const { tickets } = await this.#api<{ tickets: Ticket[] }>("GET");
 		if (watch !== this.#watch) return;
-		if (watch.update(tickets, performance.now()) && !this.#still.matches)
-			void this.#run();
+		if (watch.update(tickets, performance.now())) void this.#run();
 		this.#render();
 	}
 
-	/** Across the page once, on top of a run still going. */
+	/** Whether she may run now. A hidden page would hold the lap until it is seen again (FOX-296). */
+	#mayRun() {
+		return (
+			this.#watch &&
+			!this.#phone.matches &&
+			!this.#still.matches &&
+			!document.hidden
+		);
+	}
+
+	/** One lap: out over the right edge, in over the left, back to her place. */
 	async #run() {
-		await picture("run"); // the animation starts with its picture there
-		// A hidden page ends no animation: the run would stay (FOX-296).
-		if (!foxTheme() || document.hidden) return;
-		const run = el("div.mascot-run");
-		this.append(run);
+		if (this.#running || !this.#mayRun()) return;
+		this.#running = true;
+		try {
+			await picture("run"); // she turns into it at once
+			if (!this.#mayRun()) return;
+			const run = el("div.mascot-run");
+			this.#pose = undefined; // one still loading must not replace the run
+			this.#put(run);
+			this.#lap = this.#animate(run);
+			// Fetched while she runs, or she would wait for them at her place.
+			const next = this.#poseNow();
+			if (next) void Promise.all(pictureNames(ROUNDS[next]).map(picture));
+			await this.#lap.finished.catch(() => {}); // cancelled: the lap ends early
+		} finally {
+			this.#running = false;
+			this.#lap = undefined;
+			this.#render();
+		}
+	}
+
+	#animate(run: HTMLElement): Animation {
 		// She moves on only when the frame changes, both in one animation: a foot
 		// on the ground then stays on its spot of the page. So the speed is
 		// fixed, and a wider page takes longer.
 		const width = run.offsetWidth;
 		const stride = width * RUN.stride;
-		const steps = Math.ceil((this.clientWidth + width) / stride);
+		const out = Math.ceil((this.clientWidth - run.offsetLeft) / stride);
+		const back = Math.ceil((run.offsetLeft + width) / stride);
+		const steps = out + back;
+		// Strides from her place: 0 up to out, then -back up to 0.
 		const keyframes = Array.from({ length: steps + 1 }, (_, i) => ({
-			translate: `${i * stride - width}px`,
-			backgroundPositionX: `${-(i % RUN.frames) * width}px`,
+			translate: `${(i < out ? i : i - steps) * RUN.stride * 100}%`,
+			backgroundPositionX: `${((i % RUN.frames) / (RUN.frames - 1)) * 100}%`,
 			easing: "step-end",
 		}));
-		run.animate(keyframes, steps * RUN.frameMs).onfinish = () => run.remove();
+		return run.animate(keyframes, steps * RUN.frameMs);
+	}
+
+	/** The only one on screen from now on; the pose before it plays no further. */
+	#put(...now: HTMLElement[]) {
+		clearTimeout(this.#frameTimer);
+		this.replaceChildren(...now);
+	}
+
+	/** Undefined: there is to be none of her. */
+	#poseNow(): Pose | undefined {
+		if (this.#phone.matches) return;
+		return this.#watch?.pose(this.#asking, performance.now());
 	}
 
 	#render() {
 		clearTimeout(this.#doneTimer);
-		const pose =
-			this.#phone.matches || !this.#watch
-				? undefined
-				: this.#watch.pose(this.#asking, performance.now());
+		const pose = this.#poseNow();
+		if (!pose) {
+			this.#lap?.cancel();
+			this.#pose = undefined;
+			this.#put();
+			return;
+		}
+		if (this.#running) return; // drawn when she is back
 		if (pose === "done")
 			this.#doneTimer = setTimeout(() => this.#render(), 1000);
 		if (pose === this.#pose) return;
@@ -120,24 +172,17 @@ class FoxMascot extends HTMLElement {
 	}
 
 	/** Swaps to `pose` once all its pictures are there, then plays them. */
-	async #show(pose: Pose | undefined) {
-		if (!pose) {
-			clearTimeout(this.#frameTimer);
-			this.querySelector(".mascot")?.remove();
-			return;
-		}
+	async #show(pose: Pose) {
 		const round = this.#still.matches ? ROUNDS[pose].slice(0, 1) : ROUNDS[pose];
-		const names = [...new Set(round.map(([name]) => name))];
+		const names = pictureNames(round);
 		const imgs = await Promise.all(names.map(picture));
 		if (pose !== this.#pose) return;
-		clearTimeout(this.#frameTimer);
 		const show = (name: string) => {
 			for (const [i, img] of imgs.entries())
 				img.classList.toggle("on", names[i] === name);
 		};
 		show(names[0]);
-		this.querySelector(".mascot")?.remove();
-		this.prepend(el("div.mascot", {}, ...imgs));
+		this.#put(el("div.mascot", {}, ...imgs));
 		if (round.length < 2) return;
 		const play = (i: number) => {
 			const [name, ms] = round[i];

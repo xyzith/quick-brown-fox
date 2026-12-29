@@ -27,16 +27,17 @@ const { sheet, cells } = await page.evaluate(async ({ rig, gait, parts }) => {
 	const { FRAMES, RUN } = await import(gait);
 	const pieces = await load(parts);
 	const base64 = async (canvas, type) => new Uint8Array(await (await canvas.convertToBlob({ type, quality: 1 })).arrayBuffer()).toBase64();
-	const sheet = new OffscreenCanvas(FRAMES * 256, 256), cells = [];
+	const COLS = 512; // of a frame in run.webp; the preview's stay 256
+	const sheet = new OffscreenCanvas(FRAMES * COLS, COLS), cells = [];
 	for (let k = 0; k < FRAMES; k++) {
-		sheet.getContext("2d").putImageData(frame(pieces, RIG, RUN, k / FRAMES), k * 256, 0);
+		sheet.getContext("2d").putImageData(frame(pieces, RIG, RUN, k / FRAMES, COLS), k * COLS, 0);
 		const cell = new OffscreenCanvas(256, 256), g = cell.getContext("2d");
 		g.fillStyle = "#3c3e42"; g.fillRect(0, 0, 256, 256);
 		g.fillStyle = "#a66635"; g.fillRect(0, 253, 256, 1);
 		// The marks' gap divides one cycle's way, so the preview loops without a jump.
 		const px = RUN.step / 4, gap = (px * FRAMES) / Math.round((px * FRAMES) / 46);
 		for (let x = ((20 - k * px) % gap) - gap; x < 256; x += gap) g.fillRect(x, 248, 3, 8);
-		g.drawImage(sheet, -k * 256, 0);
+		g.drawImage(sheet, -k * 256, 0, FRAMES * 256, 256);
 		cells.push(await base64(cell, "image/png"));
 	}
 	return { sheet: await base64(sheet, "image/webp"), cells }; // quality 1 is lossless WebP

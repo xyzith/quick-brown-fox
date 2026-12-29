@@ -188,9 +188,9 @@ function draw(T, R, G, p) {
 	return out;
 }
 
-/** One frame: 4x4 box of the big drawing, straight alpha. */
-export function frame(T, R, G, p) {
-	const cols = 256, buf = draw(T, R, G, p), k = SIZE / cols, img = new ImageData(cols, cols);
+/** One frame, `cols` px square (1024 / cols whole): each pixel a box of the big drawing, straight alpha. */
+export function frame(T, R, G, p, cols) {
+	const buf = draw(T, R, G, p), k = SIZE / cols, img = new ImageData(cols, cols);
 	for (let y = 0; y < cols; y++) for (let x = 0; x < cols; x++) { const s = [0, 0, 0, 0];
 		for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const i = ((y * k + a) * SIZE + x * k + b) * 4; for (let q = 0; q < 4; q++) s[q] += buf[i + q]; }
 		const o = (y * cols + x) * 4, al = s[3]; for (let q = 0; q < 3; q++) img.data[o + q] = al ? (s[q] / al) * 255 : 0; img.data[o + 3] = al / (k * k); }
