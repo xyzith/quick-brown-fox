@@ -128,7 +128,8 @@ function legAngles(R, G, p, hipAt) {
 }
 
 // ---- drawing: a piece is a texture on a mesh, so a bent limb has no seam
-const layer = () => new Float32Array(SIZE * SIZE * 4);
+const spare = []; // empty layers to use again: a blurred part takes dozens
+const layer = () => spare.pop() ?? new Float32Array(SIZE * SIZE * 4);
 function triangle(buf, tex, [p0, p1, p2], [s0, s1, s2], shade) {
 	const den = (p1[1] - p2[1]) * (p0[0] - p2[0]) + (p2[0] - p1[0]) * (p0[1] - p2[1]); if (!den) return;
 	const x0 = Math.max(0, Math.floor(Math.min(p0[0], p1[0], p2[0]))), x1 = Math.min(SIZE - 1, Math.ceil(Math.max(p0[0], p1[0], p2[0])));
@@ -148,7 +149,8 @@ function triangle(buf, tex, [p0, p1, p2], [s0, s1, s2], shade) {
 	}
 }
 function mesh(tex, grid, shade = [1, 1, 1]) { // grid: rows of {p: place, s: source}
-	const buf = layer();
+	const buf = layer(), all = grid.flat().map((g) => g.p), lim = (v) => Math.min(SIZE - 1, Math.max(0, v));
+	buf.box = [0, 1].map((i) => lim(Math.floor(Math.min(...all.map((p) => p[i]))))).concat([0, 1].map((i) => lim(Math.ceil(Math.max(...all.map((p) => p[i])))))); // where anything is drawn
 	for (let r = 0; r + 1 < grid.length; r++) for (let c = 0; c + 1 < grid[r].length; c++) {
 		const a = grid[r][c], b = grid[r][c + 1], e = grid[r + 1][c], f = grid[r + 1][c + 1];
 		triangle(buf, tex, [a.p, b.p, e.p], [a.s, b.s, e.s], shade); triangle(buf, tex, [b.p, f.p, e.p], [b.s, f.s, e.s], shade);
@@ -161,12 +163,15 @@ const rigid = (tex, s, pivot, at, a, bend, n = 24) => { const g = [];
 	for (let r = 0; r <= n; r++) { const row = []; for (let c = 0; c <= n; c++) { const x = (tex.w * c) / n, y = (tex.h * r) / n, o = bend ? bend(x, y) : [0, 0]; row.push({ p: add(at, rot([(x - pivot[0]) * s + o[0], (y - pivot[1]) * s + o[1]], a)), s: [x, y] }); } g.push(row); }
 	return g; };
 
-/** Pieces as premultiplied pixels. */
-export async function load(urls) {
+/**
+ * Pieces as premultiplied pixels. left: the head is drawn facing left; it is turned over to fit this rig, in which
+ * she always faces right, and sheet() turns the finished cells over. So only the head has to be drawn twice.
+ */
+export async function load(urls, left = false) {
 	const T = {};
 	for (const [name, url] of Object.entries(urls)) {
 		const img = new Image(); img.src = url; await img.decode();
-		const c = new OffscreenCanvas(img.width, img.height), g = c.getContext("2d"); g.drawImage(img, 0, 0);
+		const c = new OffscreenCanvas(img.width, img.height), g = c.getContext("2d"); if (left && name.startsWith("head")) g.setTransform(-1, 0, 0, 1, img.width, 0); g.drawImage(img, 0, 0);
 		const raw = g.getImageData(0, 0, img.width, img.height).data, d = new Float32Array(raw.length);
 		for (let i = 0; i < raw.length; i += 4) { const a = raw[i + 3]; for (let q = 0; q < 3; q++) d[i + q] = (raw[i + q] * a) / 255; d[i + 3] = a; }
 		T[name] = { w: img.width, h: img.height, d };
@@ -195,9 +200,12 @@ export function runPose(R, G, p) {
 		return { hip: hipAt(p), lean, long: 1, legs: [p, p + 0.5].map((q) => legAngles(R, G, mod1(q), hipAt)) };
 	};
 	const P = body(p), late = body(mod1(p - 0.05));
+	const armsAt = (p, lean) => [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + lean * 0.5, up + lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; });
+	// A foot on the ground stays sharp: its leg is blurred only for as long as it has been in the air.
+	const blur = G.blur && { long: G.blur, legs: [p, p + 0.5].map((q) => Math.min(G.blur, Math.max(0, mod1(q) - G.down) * 12)), at: (back) => runPose(R, { ...G, blur: 0 }, mod1(p - back / 12)) };
 	return {
-		...P, farArm: G.farArm,
-		arms: [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + P.lean * 0.5, up + P.lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; }),
+		...P, farArm: G.farArm, blur,
+		arms: armsAt(p, P.lean),
 		head: (-G.head + G.headSwing * wave(2 * (p - G.low - 0.06))) * DEG,
 		hair: [-(G.hair + G.hairSwing * wave(2 * (p - G.low - 0.2))), -G.hairSwing * 0.6 * wave(2 * (p - G.low - 0.15))],
 		tail: (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG, tailTip: (t) => (G.tailDrop ?? 0) - G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t)),
@@ -207,13 +215,16 @@ export function runPose(R, G, p) {
 
 /**
  * The pose of a key written by hand, in degrees and frame units. hip: [x, height over the ground]. feet, near then
- * far: [ankle x, angle (toe up is positive), how high its lowest point is]. arms, near then far: [upper arm, fore-
+ * far: [ankle x, angle (toe up is positive), how high its lowest point is], or { ball, up } for a foot on the ground
+ * that rolls on its sole, as in a walk (rollOn). arms, near then far: [upper arm, fore-
  * arm]. head: positive = chin up. hair: how far its tips are thrown forward and down. tail: 0 = straight back,
  * positive = up; tailTip lifts its end further. skirt: how far the hem is thrown forward.
  */
 export function keyPose(R, K) {
 	const L = R.leg, hip = [K.hip[0], GROUND - K.hip[1]];
-	const legs = K.feet.map(([x, up, lift]) => {
+	const legs = K.feet.map((foot) => {
+		if (foot.ball) return reach(L, hip, rollOn(L, foot.ball, foot.up * DEG), foot.up * DEG);
+		const [x, up, lift] = foot;
 		const low = Math.max(...[L.heel, [L.ball, L.sole]].map(([x, y]) => rot([(x - L.axis) * L.sx, (y - L.ankle) * L.sy], up * DEG)[1]));
 		return reach(L, hip, [x, GROUND - lift - low], up * DEG);
 	});
@@ -226,6 +237,21 @@ export function keyPose(R, K) {
 	};
 }
 
+/** Pose P with its arms, head, hair and tail on the way (t: 0 to 1) to those of pose Q, such as a cell of the walk. */
+export function mixPose(P, Q, t) {
+	const at = (a, b) => (Array.isArray(a) ? a.map((v, i) => at(v, b[i])) : lerp(a, b, t));
+	return { ...P, arms: at(P.arms, Q.arms), head: at(P.head, Q.head), hair: at(P.hair, Q.hair), tail: at(P.tail, Q.tail), tailTip: (x) => lerp(P.tailTip(x), Q.tailTip(x), t), farArm: at(P.farArm ?? FAR_ARM, Q.farArm ?? FAR_ARM) };
+}
+
+/**
+ * Pose P with motion blur, when it was made by hand: its arms and tail come from where they are in the pose `before`,
+ * and so does a leg whose foot is in the air (`air`, near then far). long: how much of the way between the two is blurred.
+ */
+export function blurFrom(before, P, long, air) {
+	const mix = (a, b, t) => a.map((v, i) => v.map((x, j) => lerp(x, b[i][j], t)));
+	return { ...P, blur: { long, legs: air.map((up) => (up ? long : 0)), at: (t) => ({ ...P, legs: mix(P.legs, before.legs, t), arms: mix(P.arms, before.arms, t), tail: lerp(P.tail, before.tail, t), tailTip: (x) => lerp(P.tailTip(x), before.tailTip(x), t) }) } };
+}
+
 /** How much of the hair's throw a point of the head takes. The run's small swing may take the cheek along a little. */
 const runHair = (x) => Math.min(1, Math.abs(x - 340) / 200);
 /** A key's throw is large: the face (between the hair behind it and its jaw line) stays as drawn, only hair moves. */
@@ -236,18 +262,53 @@ const keyHair = (x, y) => {
 
 /** What is on her far side is one step darker. */
 const FAR = [0.76, 0.74, 0.73];
+/** Where the far shoulder is, from the near one. */
+const FAR_ARM = [38, -2];
 
+/**
+ * P.figure, for a turn: she is seen from the front or half from it, and a drawing of her whole body in one piece,
+ * without head and tail, stands in for the pieces. piece: its name; at: x of its middle, which keeps its place; high:
+ * from its soles to the top of its collar, in the frame; wide: how wide, against the drawing.
+ */
 function draw(T, R, P) {
 	const { hip, lean, long } = P, out = layer();
-	const arm = (i, off, shade) => { const A = R.arm, at = add(onTorso(R, P, R.torso.shoulder), off), [u, f] = P.arms[i];
-		return limb(T.arm, spine(at, u, A.sy, T.arm.h, A.shoulder, [[A.elbow, A.band, f]]), A.axis, A.sx, shade); };
-	const leg = (i, shade) => { const L = R.leg, [th, sh, ft] = P.legs[i];
-		return limb(T.leg, spine(hip, th, L.sy, T.leg.h, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]), L.axis, L.sx, shade); };
+	const armLine = (Q, i, off) => { const A = R.arm, [u, f] = Q.arms[i]; return spine(add(onTorso(R, P, R.torso.shoulder), off), u, A.sy, T.arm.h, A.shoulder, [[A.elbow, A.band, f]]); };
+	const legLine = (Q, i) => { const L = R.leg, [th, sh, ft] = Q.legs[i]; return spine(hip, th, L.sy, T.leg.h, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]); };
+	/**
+	 * Draws a moving part, with motion blur when the pose has one (P.blur). part(Q) draws it as in pose Q, at(back) is
+	 * the pose `back` earlier, `room` how far back the blur goes. As by a shutter that opens and closes softly, but
+	 * thicker than a plain average, so that the ground does not show through a fast near foot until it looks like the
+	 * far one. Fewer than 90 pictures per cell of blur leave stripes.
+	 */
+	const moving = (part, room = P.blur?.long) => {
+		if (!room) return over(out, part(P));
+		const n = Math.ceil(room * 90), sum = layer(); let all = 0;
+		for (let j = 0; j < n; j++) {
+			const w = Math.exp(-(((2 * j + 1) / n - 1) ** 2) * 4), one = part(P.blur.at(((j + 0.5) / n) * room)), [x0, y0, x1, y1] = one.box; all += w;
+			for (let y = y0; y <= y1; y++) for (let q = (y * SIZE + x0) * 4, end = (y * SIZE + x1 + 1) * 4; q < end; q++) sum[q] += one[q] * w;
+			spare.push(one.fill(0, y0 * SIZE * 4, (y1 + 1) * SIZE * 4));
+		}
+		for (let q = 0; q < sum.length; q += 4) {
+			const al = sum[q + 3] / all / 255; if (!al) continue;
+			const k = (1 - (1 - Math.min(1, al)) ** 4) / al / all;
+			for (let c = 0; c < 4; c++) sum[q + c] *= k;
+		}
+		over(out, sum);
+	};
+	const arm = (i, off, shade) => moving((Q) => limb(T.arm, armLine(Q, i, off), R.arm.axis, R.arm.sx, shade));
+	const leg = (i, shade) => moving((Q) => limb(T.leg, legLine(Q, i), R.leg.axis, R.leg.sx, shade), P.blur?.legs[i]);
 	// far arm, tail, far leg, near leg
-	over(out, arm(1, P.farArm ?? [38, -2], FAR));
-	const tl = R.tail, tailAt = add(hip, rot([-38, -28], lean)), len = tl.root[0];
-	over(out, mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, P.tail, (x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [0, t * t * P.tailTip(t)]; })));
-	over(out, leg(1, FAR)); over(out, leg(0));
+	if (!P.figure) arm(1, P.farArm ?? FAR_ARM, FAR);
+	const tl = R.tail, tailAt = P.tailAt ?? add(hip, rot([-38, -28], lean)), len = tl.root[0];
+	moving((Q) => mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, Q.tail, (x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [(x - tl.root[0]) * tl.s * ((Q.tailWide ?? 1) - 1), t * t * Q.tailTip(t)]; })));
+	const headOn = (nk) => moving((Q) => mesh(T.head, rigid(T.head, R.head.s, R.head.neck, nk, Q.head, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? runHair)(x, y); return Q.hair.map((v) => t * t * side * v); }, P.hairSide && 60)), P.blur?.head ?? 0);
+	if (P.figure) {
+		const { piece, at, high, wide } = P.figure, F = T[piece], s = high / F.h;
+		over(out, mesh(F, [0, F.h].map((y) => [0, F.w].map((x) => ({ p: [at + (x - F.w / 2) * s * wide, GROUND + (y - F.h) * s], s: [x, y] })))));
+		headOn([at, GROUND - high + R.torso.neck[1] * R.torso.s]);
+		return out;
+	}
+	leg(1, FAR); leg(0, [1, 1, 1]);
 	// torso, then the skirt over the jumper, then the hoodie again over the skirt
 	const tg = rigid(T.torso, R.torso.s, R.torso.hip, hip, lean, (x, y) => [(x - R.torso.hip[0]) * R.torso.s * (1 / long - 1), (y - R.torso.hip[1]) * R.torso.s * (long - 1)]), body = mesh(T.torso, tg);
 	over(out, body);
@@ -268,10 +329,16 @@ function draw(T, R, P) {
 	grid.push(ext(grid[nv], grid[nv - 1]));
 	over(out, mesh(T.skirt, grid));
 	over(out, mesh(T.hoodie, tg));
-	const nk = onTorso(R, P, R.torso.neck), H = R.head;
-	over(out, mesh(T.head, rigid(T.head, H.s, H.neck, nk, P.head, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? runHair)(x, y); return P.hair.map((v) => t * t * side * v); }, P.hairSide && 60)));
-	over(out, arm(0, [0, 0]));
+	headOn(onTorso(R, P, R.torso.neck));
+	arm(0, [0, 0], [1, 1, 1]);
 	return out;
+}
+
+/** The cells side by side; for a head that faces left (load) each one is turned over. */
+export function sheet(cells, left = false) {
+	const wide = cells[0].width, c = new OffscreenCanvas(cells.length * wide, cells[0].height), g = c.getContext("2d");
+	cells.forEach((cell, k) => { g.setTransform(left ? -1 : 1, 0, 0, 1, (left ? k + 1 : k) * wide, 0); g.drawImage(cell, 0, 0); });
+	return c;
 }
 
 /** One frame, `cols` px square (1024 / cols whole): each pixel a box of the big drawing, straight alpha. */

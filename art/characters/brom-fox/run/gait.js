@@ -1,4 +1,5 @@
-// The run the owner picked in FOX-294 (round 1, number 3: sprint). A gait is only numbers: another movement with
+// The run the owner picked in FOX-294 (round 1, number 3: sprint), with the motion blur picked in FOX-311 (round 2,
+// number 3). A gait is only numbers: another movement with
 // the same pieces starts from a copy of this file. Lengths are 1/4 px of a 256 px frame. Angles are degrees:
 // 0 = straight down, positive = forward / toe up. p is the phase of the cycle, 0 to 1; the near foot lands at 0.
 export const FRAMES = 12, CYCLE_MS = 600;
@@ -19,4 +20,6 @@ export const RUN = {
 	head: -6, headSwing: 1.5, hair: 6, hairSwing: 7, tail: 0, tailSwing: 5, tailWave: 26,
 	// Skirt: its front and back edge lie on the thigh this far (skirtOn) below the hip and this far off its middle.
 	skirtOn: 105, skirtOff: 54, skirtRest: 15,
+	// Motion blur of arms, tail and the legs in the air: how much of the way since the cell before is smeared.
+	blur: 0.6,
 };
