@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, normalize } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -166,6 +167,8 @@ export const testResult = (
  * checked first (`checkFiles`) and the result carries them as checked.
  * `timeoutMs` (default `TICKET_TEST_TIMEOUT_MS`) kills it, marked timedOut:
  * the counts are then of the tests that ran, `unfinished` those of `files` left.
+ * The run gets a TMPDIR of its own, removed when it ends however it ends
+ * (FOX-299): tests that do not clean up, or were killed, leave nothing behind.
  */
 export async function runTests(
 	cwd: string,
@@ -192,8 +195,10 @@ export async function runTests(
 	const files = opts.files?.length
 		? await checkFiles(top, script, opts.files)
 		: undefined;
-	const env = scriptEnv();
-	return new Promise((resolve) => {
+	// A short name: tests open unix sockets in there, whose paths are limited.
+	const tmp = await mkdtemp(join(tmpdir(), "fxt-"));
+	const env = { ...scriptEnv(), TMPDIR: tmp };
+	const result = await new Promise<TestRunResult>((resolve) => {
 		const child = spawn("bash", [script, ...(files ?? [])], {
 			cwd: top,
 			env,
@@ -226,6 +231,11 @@ export async function runTests(
 		child.on("error", () => done(null));
 		child.on("close", done);
 	});
+	// A failed removal must not cost the run its result.
+	await rm(tmp, { recursive: true, force: true, maxRetries: 5 }).catch((e) =>
+		console.error(`could not remove the test run's temp dir ${tmp}:`, e),
+	);
+	return result;
 }
 
 /** The first prompt when the owner gave none (the 開工 button sends it too). */

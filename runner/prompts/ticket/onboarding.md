@@ -27,6 +27,7 @@ If your ticket does not ask for these files and one you need is missing, do not 
 - Print TAP on stdout. The runner reads the summary lines `# pass N` and `# fail N` (and `# skipped N`) for the counts (several are added up), and the `ok …` / `not ok …` lines for the test names. Node's `node --test --test-reporter=tap` prints exactly this; for another test tool use its TAP reporter and print those summary lines yourself if it does not.
 - Exit 0 only when everything passed.
 - A ticket's run is killed after 28 minutes; in the daily full test (both scripts in full, on the base branch) each script has 60 minutes. A killed run keeps the counts of the tests that finished and is marked timed out.
+- `TMPDIR` is an empty directory of this run's own, removed when the run ends (passed, failed or killed): tests may leave files there, and must make their temporary files under it, not under a fixed `/tmp`.
 - Do not count on files that are only on this machine. When the runner's clone has the remote `fox-sync` (every clone Quick Brown Fox makes has it), the tests run in a new temporary checkout, possibly on another machine: it has the files of your worktree that git does not ignore (committed or not) plus what `.fox/worktree-setup` makes, nothing else.
 
 ### `.fox/test-unit`
