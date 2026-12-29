@@ -550,7 +550,8 @@ export function ticketBrief(
 export type SpecAgain = "changed" | "lost";
 
 const SPEC_AGAIN: Record<SpecAgain, string> = {
-	changed: "The spec changed since you last had it. This is all of it now:",
+	changed:
+		"The spec changed since you last had it. Its story and criteria are now:",
 	lost: "This conversation may no longer hold the whole spec, so here it is again:",
 };
 
@@ -578,11 +579,17 @@ function whyBack(events: TicketEvent[]): string {
 	return "the owner approved it again";
 }
 
-/** A log entry of the owner's or the runner's that tells the session something: no bare status move. */
+/**
+ * A log entry of the owner's or the runner's that tells the session something
+ * (no bare status move), or a change of the ticket's prerequisites or refs,
+ * which are no part of the spec and which a planner may have made for the owner.
+ */
 const tells = (e: TicketEvent) =>
-	(e.by === "user" || e.by === "runner") &&
-	(["progress", "blocker", "manual"].includes(e.kind) ||
-		(e.kind === "status" && e.text.includes(": ")));
+	e.kind === "depends" ||
+	(e.kind === "edited" && e.text.startsWith("refs: ")) ||
+	((e.by === "user" || e.by === "runner") &&
+		(["progress", "blocker", "manual"].includes(e.kind) ||
+			(e.kind === "status" && e.text.includes(": "))));
 
 /**
  * The message that sends a ticket back to the session that worked on it

@@ -679,6 +679,9 @@ describe("runTests", () => {
 			ev("runner", "blocker", "Start authorization: REFUSED"),
 			ev("runner", "status", "ready → blocked"),
 			ev("user", "status", "blocked → ready"),
+			ev("planner", "edited", "refs: R2"),
+			ev("user", "depends", "Depends on: none → FOX-8"),
+			ev("user", "priority", "PRIO"),
 		].map((e, i) => ({ ...e, at: String(i + 1) }));
 		const image = { mediaType: "image/webp" as const, data: "" };
 		const answers = [
@@ -697,10 +700,12 @@ describe("runTests", () => {
 		assert.match(b, /The owner's note when approving:\nANSWER\n/);
 		assert.match(b, /- It was blocked at Socket\n/);
 		assert.match(b, /- runner \(8\): Start authorization: REFUSED/);
+		assert.match(b, /- planner \(11\): refs: R2/);
+		assert.match(b, /- user \(12\): Depends on: none → FOX-8/);
 		assert.match(b, /"Socket": 2 image\(s\) \(attached/);
 		assert.doesNotMatch(
 			b,
-			/OLD|old way|OWN|NEED|TRIED|"Before"|Story:|\[AC1\]/,
+			/OLD|old way|OWN|PRIO|NEED|TRIED|"Before"|Story:|\[AC1\]/,
 		);
 		assert.match(
 			comeBackBrief(t, grant, "", events, { spec: "changed" }),
