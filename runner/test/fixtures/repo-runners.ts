@@ -413,7 +413,7 @@ export const rrCard = (page: Page, id: RunnerId) =>
 /**
  * Assumed (FOX-149): the card's repo setting is a `div.runner-repos` with
  * one checkbox per listed repo, labelled with the repo's name; ticked =
- * the runner handles it; a change is saved at once. In the card's Details
+ * the runner handles it; the dialog's Save saves a change (FOX-303). In the card's Details
  * dialog since FOX-165: found while it is closed too (to read), but open it
  * (`runnerDetails`) to tick or untick one.
  */

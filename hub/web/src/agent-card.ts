@@ -50,11 +50,11 @@ function loginText(c: RunnerClaude | undefined, online: boolean): string {
 
 /**
  * <fox-agent-card>: one agent of a runner, a `section.runner-agent` on its
- * runner's card (FOX-177): its kind and id, its claude login (account email
- * included) with 「Log in」 / 「Log in again」 (asking first while work runs
+ * runner's card (FOX-177), in two rows (FOX-303): its kind, id and quota
+ * windows, then its claude login (account email included) with 「Log in」 / 「Log in again」 (asking first while work runs
  * on it) and the login flow (the URL the runner sent, a code box, Cancel,
  * why it failed; a Grok agent's has the code to confirm on that page
- * instead of the box, FOX-175), and its quota windows; a Grok agent
+ * instead of the box, FOX-175); a Grok agent
  * whose quota was refused also shows when it is tried again. What it
  * takes is set in `<fox-ability-matrix>`, the rest in `<fox-agent-details>`
  * (FOX-224).
@@ -114,9 +114,9 @@ export class FoxAgentCard extends HTMLElement {
 				this.#render();
 			} else void this.#start(this.#login);
 		};
-		const yes = el("button.primary", {}, "Log in anyway");
+		const yes = el("button.small.primary", {}, "Log in anyway");
 		yes.onclick = () => void this.#start(yes);
-		const no = el("button", {}, "Cancel");
+		const no = el("button.small", {}, "Cancel");
 		no.onclick = () => {
 			this.#confirming = false;
 			this.#render();
@@ -131,7 +131,7 @@ export class FoxAgentCard extends HTMLElement {
 			),
 		);
 		this.#codeForm.submit = (d) => this.#sendCode(formText(d, "code"));
-		const cancel = el("button", {}, "Cancel");
+		const cancel = el("button.small", {}, "Cancel");
 		cancel.onclick = () =>
 			void busyUntil(
 				cancel,
@@ -146,9 +146,8 @@ export class FoxAgentCard extends HTMLElement {
 			cancel,
 		);
 		this.#section.append(
-			this.#title,
+			el("div.agent-head", {}, this.#title, this.#quota),
 			el("div.runner-claude", {}, this.#auth, " ", this.#login),
-			this.#quota,
 			this.#usedUp,
 			this.#loginSlot,
 			this.#loginError,

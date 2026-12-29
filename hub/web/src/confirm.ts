@@ -1,14 +1,15 @@
-import { busyUntil, el, request, setText } from "./dom.ts";
+import { busyUntil, el, icon, request, setText } from "./dom.ts";
 
 /**
- * <fox-confirm label="封存" confirm="確認封存" cancel="取消" variant="danger" small note="…">:
+ * <fox-confirm label="封存" confirm="確認封存" cancel="取消" variant="danger" small icon="trash-2" note="…">:
  * a button that asks before it acts (FOX-91). Pressed, it turns into the
  * confirm and cancel buttons (with `note`, if set, saying what confirming
  * does; FOX-102), focus on confirm; cancel, Esc or focus leaving
  * the two turns it back (focus back on the trigger for cancel and Esc). The
  * confirm fires `fox-confirm` with `request`: the listener hands its promise
  * back with `answer`, and the confirm button shows busy (FOX-84) until it
- * settles, cancel off meanwhile; then it is the trigger again.
+ * settles, cancel off meanwhile; then it is the trigger again. With `icon`
+ * the trigger shows only that icon, `label` being its name (FOX-303).
  *
  * Light DOM: the three are native buttons drawn by app.css's button block,
  * which a shadow root would not reach.
@@ -20,14 +21,16 @@ export class FoxConfirm extends HTMLElement {
 		"cancel",
 		"variant",
 		"small",
+		"icon",
 		"note",
 	];
 	#built = false;
 	#asking = false;
 	#busy = false;
-	readonly #ask = el("button");
-	readonly #yes = el("button");
-	readonly #no = el("button");
+	// Not submit buttons: it may stand in a form.
+	readonly #ask = el("button", { type: "button" });
+	readonly #yes = el("button", { type: "button" });
+	readonly #no = el("button", { type: "button" });
 	readonly #note = el("span.confirm-note");
 
 	connectedCallback() {
@@ -122,9 +125,17 @@ export class FoxConfirm extends HTMLElement {
 	#sync() {
 		const small = this.hasAttribute("small");
 		const variant = this.getAttribute("variant");
-		this.#ask.className = this.#no.className = small ? "small" : "";
+		const iconName = this.getAttribute("icon");
+		const label = this.getAttribute("label") ?? "";
+		this.#no.className = small ? "small" : "";
+		this.#ask.className = [small && "small", iconName && "icon"]
+			.filter(Boolean)
+			.join(" ");
 		this.#yes.className = [small && "small", variant].filter(Boolean).join(" ");
-		setText(this.#ask, this.getAttribute("label") ?? "");
+		if (iconName) {
+			this.#ask.ariaLabel = label;
+			this.#ask.replaceChildren(icon(iconName));
+		} else setText(this.#ask, label);
 		setText(this.#yes, this.getAttribute("confirm") ?? "");
 		setText(this.#no, this.getAttribute("cancel") ?? "Cancel");
 		this.#ask.hidden = this.#asking;

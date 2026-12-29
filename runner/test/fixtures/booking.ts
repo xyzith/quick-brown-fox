@@ -16,7 +16,13 @@ import type { Locator, Page } from "playwright";
 import type { DeviceClient } from "../../src/devtools/device.ts";
 import { controlSocket } from "../../src/paths.ts";
 import { gateChat } from "./agent-gates.ts";
-import { agentApi, agentPage, agentShows, agentViews } from "./agents.ts";
+import {
+	agentApi,
+	agentPage,
+	agentShows,
+	agentViews,
+	detailsSave,
+} from "./agents.ts";
 import type { AdminPage } from "./browser.ts";
 import { type FinishWorld, finishTicket } from "./finish-world.ts";
 import { sessionIdle, sessionOut } from "./reassign.ts";
@@ -26,7 +32,6 @@ import { tamperTicket, waitFor } from "./util.ts";
 
 const SAVE_BOOKING = /^save booking$/i;
 const BOOKING_LABEL = /^booking/i;
-const SAVE_TOTAL = /^save (5-hour )?total$/i;
 const TOTAL_LABEL = /^5-hour total/i;
 
 /** `ticket draft update`'s flags for a booking and its reason. */
@@ -106,7 +111,7 @@ export async function totalType(section: Locator, value: string) {
 			assert.fail("the agent's Details section has a 5-hour total box"),
 		);
 	await box.fill(value);
-	await section.getByRole("button", { name: SAVE_TOTAL }).click();
+	await detailsSave(section).click();
 }
 
 /** Sets the account's manual total through `agent`, past the page. */

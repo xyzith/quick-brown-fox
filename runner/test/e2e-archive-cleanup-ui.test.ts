@@ -1,6 +1,6 @@
 /**
  * FOX-108 in headless Chromium: the retention days on a runner's card in the
- * Runner tab (`form.runner-retention`, `input[name=retention]`, Save; in
+ * Runner tab (`input[name=retention]`, the one Save (FOX-303); in
  * the card's Details dialog since FOX-165), and
  * the 對話 list dropping a session the cleanup deleted without a reload.
  *
@@ -189,8 +189,6 @@ const novaCard = (page: Page) =>
 	page
 		.locator("fox-app main > fox-runners")
 		.locator('article.runner-card[data-runner="nova"]');
-const retentionForm = (page: Page) =>
-	novaCard(page).locator("form.runner-retention");
 const chat = (page: Page) => page.locator("fox-app main > fox-chat");
 const list = (page: Page) => chat(page).locator("nav.sessions");
 const row = (page: Page, id: string) =>
@@ -204,7 +202,7 @@ describe("retention days on the runner card and the list after a cleanup (FOX-10
 			const fresh = await archived(0.5, "FOX-108 半天前封存");
 			await tabButton(page, "Runners").click();
 			await runnerDetails(novaCard(page));
-			const box = retentionForm(page).locator("input[name=retention]");
+			const box = novaCard(page).locator("input[name=retention]");
 			await box.waitFor({ timeout: 5000 });
 			assert.equal(await box.getAttribute("type"), "number");
 			await waitFor(
@@ -214,8 +212,8 @@ describe("retention days on the runner card and the list after a cleanup (FOX-10
 			);
 			assert.ok(existsSync(join(sessionsDir(), old)), "not deleted at 30");
 			await box.fill("1");
-			await retentionForm(page)
-				.getByRole("button", { name: "Save days", exact: true })
+			await novaCard(page)
+				.getByRole("button", { name: "Save", exact: true })
 				.click();
 			await waitFor(
 				() => !existsSync(join(sessionsDir(), old)),

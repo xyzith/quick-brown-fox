@@ -179,12 +179,12 @@ async function novaCard(page: Page): Promise<Locator> {
 	return card;
 }
 
-/** The card's number settings: the label of each box and its button. */
-const NUMBER_ROWS = [
-	["Max concurrent tickets", "Save"],
-	["Max concurrent test jobs", "Save test jobs"],
-	["Delete archived sessions after", "Save days"],
-] as const;
+/** The labels of the card's number settings, one row since FOX-303. */
+const NUMBER_BOXES = [
+	"Max concurrent tickets",
+	"Max concurrent test jobs",
+	"Delete archived sessions after",
+];
 
 /** The daily settings row's controls, once the runners are in the select. */
 async function dailyRow(page: Page) {
@@ -296,20 +296,15 @@ async function noSideScroll(page: Page, what: string) {
 
 describe("settings rows line up (FOX-141)", () => {
 	btest(
-		"1400px, a runner card: each of the three number rows has its box and button at one height, tops and bottoms level [FOX-141 AC1]",
+		"1400px, a runner card: the three number boxes are at one height, tops and bottoms level [FOX-141 AC1]",
 		DESKTOP,
 		"#/runners",
 		async (page) => {
 			const card = await runnerDetails(await novaCard(page));
-			const bad: string[] = [];
-			for (const [label, save] of NUMBER_ROWS)
-				bad.push(
-					await misaligned(label, {
-						box: card.getByLabel(label),
-						[save]: button(card, save),
-					}),
-				);
-			assert.ok(!bad.some(Boolean), bad.filter(Boolean).join("\n"));
+			await assertAligned(
+				"number row",
+				Object.fromEntries(NUMBER_BOXES.map((l) => [l, card.getByLabel(l)])),
+			);
 		},
 	);
 
@@ -410,26 +405,16 @@ describe("settings rows line up (FOX-141)", () => {
 	);
 
 	btest(
-		"1400px, a runner card: the three number boxes are equally narrow (at most 120px), start level and fit their largest value; the three buttons end at the card's content edge [FOX-141 AC4]",
+		"1400px, a runner card: the three number boxes are equally narrow (at most 120px) and fit their largest value [FOX-141 AC4]",
 		DESKTOP,
 		"#/runners",
 		async (page) => {
 			const card = await runnerDetails(await novaCard(page));
-			const edge = await card.evaluate((e) => {
-				const s = getComputedStyle(e);
-				return (
-					e.getBoundingClientRect().right -
-					Number.parseFloat(s.borderRightWidth) -
-					Number.parseFloat(s.paddingRight)
-				);
-			});
 			const boxes: Box[] = [];
-			const rights: number[] = [];
 			const bad: string[] = [];
-			for (const [label, save] of NUMBER_ROWS) {
+			for (const label of NUMBER_BOXES) {
 				const input = card.getByLabel(label);
 				boxes.push(await boxOf(input));
-				rights.push((await boxOf(button(card, save))).right);
 				// The inner editor leaves the spinner its room, and scrollWidth
 				// grows past clientWidth once the text does not fit in it.
 				const fit = await input.evaluate((e) => {
@@ -448,15 +433,8 @@ describe("settings rows line up (FOX-141)", () => {
 			}
 			const list = (ns: number[]) => ns.map(r1).join(" / ");
 			const widths = boxes.map((b) => b.width);
-			const lefts = boxes.map((b) => b.left);
 			if (spread(widths) > 1 || Math.max(...widths) > 120)
 				bad.push(`box widths ${list(widths)} (want equal and ≤ 120)`);
-			if (spread(lefts) > 1)
-				bad.push(`box left edges ${list(lefts)} (want equal)`);
-			if (rights.some((r) => Math.abs(r - edge) > 1))
-				bad.push(
-					`button right edges ${list(rights)} (want the card's content edge ${r1(edge)})`,
-				);
 			assert.ok(!bad.length, bad.join("\n"));
 		},
 	);

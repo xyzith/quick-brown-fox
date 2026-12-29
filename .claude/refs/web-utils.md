@@ -317,3 +317,9 @@
 - 檔案：`hub/web/src/one-at-a-time.ts`
 - 簽名：`oneAtATime(load: () => Promise<void>): () => Promise<void>`
 - 用途：同一時間只跑一個載入，期間再被叫幾次都只在結束後多跑一次（FOX-296）；工單與概念的通知觸發的 HTTP 重載都用它，通知比回應快時請求才不會堆積。
+
+### `HubValue`
+
+- 檔案：`hub/web/src/hub-value.ts`
+- 簽名：`new HubValue(box: HTMLInputElement)`；`value: string`、`follow(hubs: string): void`、`changed: boolean`
+- 用途：顯示 hub 或 runner 的值、又能編輯的輸入框（FOX-303）：沒改過的框跟著新值走，改過的保留打的字；`changed` 是有東西要存（停用的框永遠沒有）。勾選框的值是 "true"／"false"。

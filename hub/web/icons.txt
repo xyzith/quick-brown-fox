@@ -22,4 +22,5 @@ lucide:play
 lucide:refresh-cw
 lucide:server
 lucide:ticket
+lucide:trash-2
 lucide:x

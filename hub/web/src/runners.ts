@@ -129,53 +129,22 @@ export class FoxRunners extends HTMLElement {
 
 	constructor() {
 		super();
-		// Not through #act: a reorder or new limits during 核准 / 撤銷 must
-		// not be dropped.
-		this.addEventListener("fox-runner-limit", (e) => {
-			const { runner, limit } = e.detail;
-			this.#limits = { ...this.#limits, [runner]: limit };
-			answer(e, this.#put("/limits", { limits: { [runner]: limit } }));
-		});
-		this.addEventListener("fox-runner-test-limit", (e) => {
-			const { runner, limit } = e.detail;
-			this.#testLimits = { ...this.#testLimits, [runner]: limit };
-			answer(e, this.#put("/test-limits", { limits: { [runner]: limit } }));
+		// FOX-303: one request for all of it. Settles after the reload, so the
+		// card's boxes are compared with what the hub has now.
+		this.addEventListener("fox-runner-settings", (e) => {
+			const { runner, settings } = e.detail;
+			answer(
+				e,
+				this.#api(
+					"PUT",
+					`/${encodeURIComponent(runner)}/settings`,
+					settings,
+				).finally(() => this.load()),
+			);
 		});
 		this.addEventListener("fox-abilities", (e) =>
 			answer(e, this.#saveAbilities(e.detail)),
 		);
-		// FOX-197: the account's, so the frame brings it to its other agents too.
-		this.addEventListener("fox-agent-thresholds", (e) => {
-			const { runner, agent, thresholds } = e.detail;
-			answer(
-				e,
-				this.#put(
-					`/${encodeURIComponent(runner)}/agents/${encodeURIComponent(agent)}/thresholds`,
-					thresholds,
-				),
-			);
-		});
-		// FOX-196: the account's too.
-		this.addEventListener("fox-agent-total", (e) => {
-			const { runner, agent, total } = e.detail;
-			answer(
-				e,
-				this.#put(
-					`/${encodeURIComponent(runner)}/agents/${encodeURIComponent(agent)}/total`,
-					{ total },
-				),
-			);
-		});
-		// FOX-149: shown at once; a refusal reloads the hub's.
-		this.addEventListener("fox-runner-repos", (e) => {
-			const { runner, repos } = e.detail;
-			const off = new Set(this.#repoOff[runner]);
-			for (const [name, on] of Object.entries(repos))
-				if (on) off.delete(name);
-				else off.add(name);
-			this.#repoOff = { ...this.#repoOff, [runner]: [...off] };
-			answer(e, this.#put(`/${encodeURIComponent(runner)}/repos`, { repos }));
-		});
 		// Resolves true once renamed (the card closes its form), false if refused.
 		this.addEventListener("fox-runner-rename", (e) => {
 			const { runner, name } = e.detail;
@@ -206,26 +175,6 @@ export class FoxRunners extends HTMLElement {
 		// A card's command to its runner (login, auto-start) failed, or one worked.
 		this.addEventListener("fox-runner-error", (e) =>
 			this.#toasts.error(e.detail),
-		);
-	}
-
-	/**
-	 * A setting saved in the hub, then the list reloaded (with the error if
-	 * refused). Settles once the hub answered, before the reload: a form
-	 * gives its 儲存 back first, and the reload then turns it off again
-	 * while nothing is changed (<fox-runner-card>).
-	 */
-	#put(path: string, body: unknown): Promise<void> {
-		const put = this.#api("PUT", path, body);
-		void put
-			.then(() => this.load())
-			.catch(async (err: Error) => {
-				await this.load();
-				this.#toasts.error(err.message);
-			});
-		return put.then(
-			() => {},
-			() => {},
 		);
 	}
 
@@ -508,7 +457,13 @@ export class FoxRunners extends HTMLElement {
 		)
 			return;
 		this.#order = order;
-		void this.#put("/order", { order });
+		this.#api("PUT", "/order", { order }).then(
+			() => this.load(),
+			async (err: Error) => {
+				await this.load();
+				this.#toasts.error(err.message);
+			},
+		);
 	}
 
 	/** An agent order is being saved: what the hub says meanwhile is older. */

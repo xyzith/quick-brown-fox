@@ -34,6 +34,7 @@ import {
 	agentShows,
 	agentTab,
 	agentViews,
+	detailsSave,
 } from "./fixtures/agents.ts";
 import {
 	type AdminPage,
@@ -356,9 +357,7 @@ describe("FOX-224: the ability matrix", { timeout: 600_000 }, () => {
 			"no ability checkbox in Details",
 		);
 		await section.getByLabel(FIVE, { exact: true }).fill("55");
-		await section
-			.getByRole("button", { name: "Save thresholds", exact: true })
-			.click();
+		await detailsSave(section).click();
 		await waitFor(
 			() =>
 				(

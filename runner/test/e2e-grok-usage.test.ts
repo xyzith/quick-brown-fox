@@ -17,6 +17,7 @@ import {
 	agentSection,
 	agentShows,
 	detailsClose,
+	detailsSave,
 } from "./fixtures/agents.ts";
 import { artWorld } from "./fixtures/art.ts";
 import { type AdminPage, closeBrowser } from "./fixtures/browser.ts";
@@ -201,7 +202,7 @@ describe("a Grok account's weekly use (FOX-230)", () => {
 		await shows("90");
 		const s = await agentDetails(page, "nova", nova.agent);
 		await s.getByLabel("Stop at 7-day usage (%)", { exact: true }).fill("50");
-		await s.getByRole("button", { name: /^Save thresholds?$/ }).click();
+		await detailsSave(s).click();
 		await shows("50");
 		await detailsClose(page);
 		for (const [role, agent] of both) await gateShut(rho.d, role, agent);

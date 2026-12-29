@@ -12,10 +12,9 @@
  * World: fixtures/repo-runners.ts (NOVA and Rho, repos fox and
  * win-app). Shapes this file assumes (FOX-149 leaves them open):
  * - the card's `div.runner-repos`, one checkbox per repo named after it,
- *   saved on change (`rrRepoBox`);
+ *   saved with the dialog's Save (`rrRepoBox`, FOX-303);
  * - `GET /admin/api/runners` → `repoOff: {<runner>: [<repo>…]}`;
- *   `PUT /admin/api/runners/:id/repos {repos: {<repo>: bool}}` →
- *   `{repoOff: [...]}` (`rrRepoOff`, `rrSetRepos`);
+ *   `PUT /admin/api/runners/:id/settings {repos: {<repo>: bool}}` (`rrRepoOff`, `rrSetRepos`);
  * - a refusal's text names the runner (`Rho`) and the repo (`win-app`).
  */
 
@@ -116,6 +115,7 @@ describe("which repos each runner handles (FOX-149)", () => {
 		});
 		await runnerDetails(rrCard(page, "rho"));
 		await rrRepoBox(page, "rho", WIN).uncheck();
+		await button(rrCard(page, "rho"), "Save").click();
 		await waitFor(
 			async () => (await rrRepoOff(w)).rho?.join() === WIN,
 			"the hub keeps Rho without win-app",
