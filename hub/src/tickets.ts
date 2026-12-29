@@ -1202,13 +1202,14 @@ export class TicketStore {
 	/**
 	 * The runner's running total of what the ticket's sessions cost (USD).
 	 * Absolute, so a repeat is harmless; no event, it changes every turn.
+	 * `changed`: whether it was news (a runner repeats them all on connect).
 	 */
 	setCost(
 		id: number,
 		usd: unknown,
 		from: RunnerId,
 		usage?: RunnerUsage,
-	): Ticket {
+	): { ticket: Ticket; changed: boolean } {
 		const t = this.#must(id);
 		if (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0)
 			throw new TicketError("cost needs usd (a number ≥ 0)");
@@ -1221,14 +1222,14 @@ export class TicketStore {
 		const same =
 			!usage || JSON.stringify(t.usage?.[from]) === JSON.stringify(usage);
 		const sameCost = t.costUsd === sum && t.costs?.[from] === usd;
-		if (sameCost && same) return t;
+		if (sameCost && same) return { ticket: t, changed: false };
 		t.costs = costs;
 		t.costUsd = sum;
 		if (usage) t.usage = { ...(t.usage ?? {}), [from]: usage };
 		// Tokens alone (a runner's first report since FOX-98 for a ticket
 		// that has not run since) are no update: updatedAt stays, so the
 		// Usage tab's time filter does not take every old ticket in.
-		return this.#save(t, !sameCost);
+		return { ticket: this.#save(t, !sameCost), changed: true };
 	}
 
 	/**

@@ -77,7 +77,8 @@ export class FoxTickets extends HTMLElement {
 	#api: Api;
 	#list: Ticket[] = [];
 	#mode: Mode = { m: "list" };
-	#detail?: TicketDetail;
+	/** The open ticket; without `list` until the first load of it has the list too. */
+	#detail?: TicketDetail & { list?: Ticket[] };
 	/** The hub has no ticket by the id the route names. */
 	#missing?: number;
 	/**
@@ -178,24 +179,33 @@ export class FoxTickets extends HTMLElement {
 		const n = ++this.#asked;
 		const m = this.#mode;
 		try {
-			const list = (await this.#api<{ tickets: Ticket[] }>("GET", "")).tickets;
-			let missing: number | undefined;
-			const detail =
-				m.m === "view" || m.m === "edit"
-					? await this.#api<TicketDetail>("GET", `/${m.id}`).catch(
-							(e: Error & { status?: number }) => {
-								if (e.status !== 404) throw e;
-								missing = m.id;
-								return undefined;
-							},
-						)
-					: undefined;
+			const id = m.m === "view" || m.m === "edit" ? m.id : undefined;
+			/** Nothing when the hub has no such ticket. */
+			const loadDetail = async () => {
+				const d = await this.#api<TicketDetail>("GET", `/${id}`).catch(
+					(e: Error & { status?: number }) => {
+						if (e.status !== 404) throw e;
+						return undefined;
+					},
+				);
+				// Just opened: its content does not wait for the list (FOX-298). One
+				// that shows already is updated together with the list, below.
+				if (d && n >= this.#oldest && this.#mode === m && !this.#detail) {
+					this.#detail = d;
+					this.#render();
+				}
+				return d;
+			};
+			const [{ tickets: list }, detail] = await Promise.all([
+				this.#api<{ tickets: Ticket[] }>("GET", ""),
+				id === undefined ? undefined : loadDetail(),
+			]);
 			if (n < this.#oldest) return;
 			this.#oldest = n;
 			this.#list = list;
 			if (this.#mode === m) {
-				this.#missing = missing;
-				if (detail) this.#detail = detail;
+				this.#missing = detail ? undefined : id;
+				if (detail) this.#detail = { ...detail, list };
 			}
 			this.#toasts.error("");
 		} catch (e) {
@@ -474,8 +484,7 @@ export class FoxTickets extends HTMLElement {
 		}
 		const d = this.#detail;
 		if (d && (m.m === "view" || m.m === "edit") && d.ticket.id === m.id) {
-			if (m.m === "view")
-				(this.#pane as FoxTicketDetail).data = { ...d, list: this.#list };
+			if (m.m === "view") (this.#pane as FoxTicketDetail).data = d;
 			else (this.#pane as FoxTicketForm).ticket = d.ticket;
 		}
 		reconcile(this.#layout, [this.#nav, this.#pane]);

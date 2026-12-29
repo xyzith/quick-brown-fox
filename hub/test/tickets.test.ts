@@ -590,8 +590,8 @@ describe("TicketStore", () => {
 		const { id } = s.create(spec, "user");
 		assert.equal(s.get(id)?.costUsd, undefined);
 		const events = s.events(id).length;
-		assert.equal(s.setCost(id, 0.5, "nova").costUsd, 0.5);
-		assert.equal(s.setCost(id, 1.25, "nova").costUsd, 1.25);
+		assert.equal(s.setCost(id, 0.5, "nova").ticket.costUsd, 0.5);
+		assert.equal(s.setCost(id, 1.25, "nova").ticket.costUsd, 1.25);
 		assert.equal(s.get(id)?.costUsd, 1.25);
 		assert.equal(s.events(id).length, events);
 		for (const bad of [-1, Number.NaN, "1", undefined])
@@ -615,13 +615,13 @@ describe("TicketStore", () => {
 			],
 		};
 		const rho = { tokens: tk(5), sessions: [] };
-		const t1 = s.setCost(id, 0.5, "nova", nova);
+		const { ticket: t1 } = s.setCost(id, 0.5, "nova", nova);
 		assert.deepEqual(t1.usage, { nova });
 		const at = t1.updatedAt;
-		assert.equal(s.setCost(id, 0.5, "nova", nova).updatedAt, at);
+		assert.equal(s.setCost(id, 0.5, "nova", nova).ticket.updatedAt, at);
 		// The same cost with tokens added is no update.
 		assert.equal(
-			s.setCost(id, 0.5, "nova", { ...nova, tokens: tk(4) }).updatedAt,
+			s.setCost(id, 0.5, "nova", { ...nova, tokens: tk(4) }).ticket.updatedAt,
 			at,
 		);
 		s.setCost(id, 0.5, "nova", nova);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import { generateSigningKey, signAuthorization } from "@fox/shared";
 import { type CryptoKey, generateKeyPair, SignJWT } from "jose";
 import { TEST_REPOS } from "../../shared/test/fixtures/repos.ts";
@@ -95,6 +95,39 @@ describe("ticket API", () => {
 		const refused = await call("PUT", `/${ticket.id}`, spec);
 		assert.equal(refused.status, 400);
 		assert.match((await refused.json()).error, /back to draft/);
+	});
+
+	test("a runner's cost is told to the pages only when cost or usage changed (FOX-298)", async () => {
+		const { ticket } = await (await call("POST", "", spec)).json();
+		const { relay } = made;
+		const told = mock.method(relay, "ticketChanged");
+		const tokens = (n: number) => ({
+			input: n,
+			cacheWrite: n,
+			cacheRead: n,
+			output: n,
+		});
+		/** How many notices one cost report makes. */
+		const notices = (usd: number, n: number) => {
+			told.mock.resetCalls();
+			relay.onTicket?.(
+				{
+					t: "ticket",
+					rid: "r1",
+					session: "runner",
+					ticket: ticket.id,
+					op: "cost",
+					args: { usd, tokens: tokens(n), sessions: [] },
+				},
+				"nova",
+			);
+			return told.mock.callCount();
+		};
+		assert.equal(notices(0.5, 1), 1, "the first report");
+		assert.equal(notices(0.5, 1), 0, "the same again, as on a reconnect");
+		assert.equal(notices(0.75, 1), 1, "another cost");
+		assert.equal(notices(0.75, 2), 1, "other tokens alone");
+		told.mock.restore();
 	});
 
 	test("writes need X-Fox; bad input is a 400; unknown is a 404", async () => {

@@ -178,7 +178,8 @@ export interface TicketDetail {
  * <fox-ticket-detail>: one ticket. Spec, blocker, priority, prerequisites,
  * criteria, tests, decisions (推翻), status moves, 解除卡點 / 驗收 / 開工, its
  * sessions and log. `<fox-tickets>` sets `data` (the ticket, its events and
- * the whole list for prerequisites) whenever the hub says it changed; the
+ * the whole list for prerequisites) whenever the hub says it changed; without
+ * `list` (not there yet, FOX-298) what needs it says it is loading; the
  * element fires `fox-ticket-action`, `fox-ticket-edit`, `fox-ticket-back` and
  * `fox-open-session`; prerequisites and sessions are hash links (router.ts).
  *
@@ -188,7 +189,7 @@ export interface TicketDetail {
  */
 export class FoxTicketDetail extends HTMLElement {
 	#built = false;
-	#d?: TicketDetail & { list: Ticket[] };
+	#d?: TicketDetail & { list?: Ticket[] };
 	/** Fields that hold typing, by what they are for; reset for another ticket. */
 	readonly #fields = new Map<string, HTMLElement>();
 	#fieldsOf?: number;
@@ -220,7 +221,7 @@ export class FoxTicketDetail extends HTMLElement {
 		this.#rerun = undefined;
 	}
 
-	set data(d: TicketDetail & { list: Ticket[] }) {
+	set data(d: TicketDetail & { list?: Ticket[] }) {
 		this.#d = d;
 		this.#render();
 	}
@@ -355,7 +356,7 @@ export class FoxTicketDetail extends HTMLElement {
 		}
 		this.#used = new Set();
 		this.#block =
-			t.status === "ready"
+			t.status === "ready" && d.list
 				? startBlockOf(
 						t,
 						this.#runner,
@@ -366,7 +367,7 @@ export class FoxTicketDetail extends HTMLElement {
 					)
 				: undefined;
 		this.#reasons =
-			t.status === "ready"
+			t.status === "ready" && d.list
 				? waitReasons(
 						t,
 						this.#runner,
@@ -555,7 +556,7 @@ export class FoxTicketDetail extends HTMLElement {
 	#changesByTime(): boolean {
 		if (!this.isConnected || !this.#d) return false;
 		return (
-			firstHoldEnd(this.#d.list.concat(this.#d.ticket)) !== undefined ||
+			firstHoldEnd([...(this.#d.list ?? []), this.#d.ticket]) !== undefined ||
 			this.#reasons.some((w) => quotaNextChange(w.quota) !== undefined)
 		);
 	}
@@ -1004,7 +1005,7 @@ export class FoxTicketDetail extends HTMLElement {
 	}
 
 	/** 解除卡點 (blocked), 驗收 (review with a delivery) or 開工 (ready). */
-	#startBox(t: Ticket, list: Ticket[]): HTMLElement | "" {
+	#startBox(t: Ticket, list: Ticket[] | undefined): HTMLElement | "" {
 		if (t.status === "blocked") {
 			if (picksCandidate(t)) return this.#pickForm(t.blocker);
 			const answer = this.#field("answer", () =>
@@ -1080,6 +1081,7 @@ export class FoxTicketDetail extends HTMLElement {
 			]);
 		}
 		if (t.status === "ready") {
+			if (!list) return el("div.sub", {}, "Loading whether it can start…");
 			const extra = this.#field("extra", () =>
 				el("input", {
 					name: "extra",
@@ -1326,8 +1328,8 @@ export class FoxTicketDetail extends HTMLElement {
 	 * Prerequisites: each one's status (a link to it), cancelled ones called
 	 * out, and an editor that works in any status (no signing, like priority).
 	 */
-	#dependsRow(t: Ticket, list: Ticket[]): HTMLElement {
-		const deps = dependencies(t, list);
+	#dependsRow(t: Ticket, list: Ticket[] | undefined): HTMLElement {
+		const deps = list ? dependencies(t, list) : [];
 		const input = this.#field("depends", () =>
 			el("input", {
 				name: "depends",
@@ -1352,6 +1354,9 @@ export class FoxTicketDetail extends HTMLElement {
 		}
 		const box = this.#field("dependsBox", () => el("div.depends"));
 		reconcile(box, [
+			!list &&
+				!!t.dependsOn?.length &&
+				el("div.sub", {}, "Loading prerequisites…"),
 			deps.length > 0 &&
 				el(
 					"div",

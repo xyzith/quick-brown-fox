@@ -357,6 +357,17 @@ export function createApp({
 				relay.ticketChanged(f.ticket);
 				return t;
 			}
+			// Every ticket's again on each connect: only news is told (FOX-298).
+			if (f.op === "cost") {
+				const { ticket, changed } = tickets.setCost(
+					f.ticket,
+					f.args.usd,
+					from,
+					parseRunnerUsage(f.args),
+				);
+				if (changed) relay.ticketChanged(f.ticket);
+				return ticket;
+			}
 			if (f.op === "start.release") {
 				if (gate.release(f.ticket, from)) scheduler?.evaluate();
 				return {};
@@ -373,21 +384,14 @@ export function createApp({
 									f.session,
 									weeklyDraftArgs(weekly, f.session, f.args, f.ticket),
 								)
-							: f.op === "cost"
-								? tickets.setCost(
-										f.ticket,
-										f.args.usd,
-										from,
-										parseRunnerUsage(f.args),
-									)
-								: f.op === "accept"
-									? tickets.accept(f.ticket, {
-											...f.args,
-											...(typeof f.args.text === "string" && {
-												text: relay.named(f.args.text),
-											}),
-										})
-									: tickets.sessionOp(f.ticket, f.session, f.op, f.args);
+							: f.op === "accept"
+								? tickets.accept(f.ticket, {
+										...f.args,
+										...(typeof f.args.text === "string" && {
+											text: relay.named(f.args.text),
+										}),
+									})
+								: tickets.sessionOp(f.ticket, f.session, f.op, f.args);
 			if (f.op !== "show" && f.op !== "ref") relay.ticketChanged(f.ticket);
 			return r;
 		};
