@@ -72,7 +72,7 @@ Optional: run a file that failed once more and print only its last result, with 
 
 Optional: print `# file done <path>` (the path as `--list` prints it) on a line of its own each time a test file has ended, passed or failed. When a run is killed at its time limit, the ticket then lists the files that had not finished.
 
-Optional: print `# file time <path> <seconds>` (such as `# file time test/e2e/login.test.js 4.2`, a rerun included, a path without spaces) on a line of its own for each test file. The Daily tests tab then shows the e2e total time and the slowest files.
+Optional: print `# file time <path> <seconds>` (such as `# file time test/e2e/login.test.js 4.2`, a rerun included, a path without spaces) on a line of its own for each test file. The Tests tab then shows the e2e total time and the slowest files.
 
 Test names carry the ticket and the acceptance criterion they prove, in square brackets: `the toggle is kept after a reload [FOX-42 AC1]`; a test that proves several has several tags, `[FOX-42 AC1] [FOX-42 AC2]`. A run marks a criterion of the running ticket as passing when every test tagged with it passed. Tags of other tickets, a bare `[AC1]` and skipped or todo tests count for no criterion.
 
@@ -86,7 +86,7 @@ set -euo pipefail
 npm ci
 ```
 
-It also prepares the repo in the Claude cloud, when the owner turned on 「Run tests in the Claude cloud」 on the repo's page in the Repos tab: the daily full test and the tickets' e2e then run there. `FOX_CLOUD` is `1` there and unset everywhere else. Each cloud run is a new machine with only common tools, and the script runs as root: install what the tests need beyond the repo there, such as a browser or system packages (`apt-get update` first). Downloads work only from hosts the owner's cloud environment allows; name the ones you need in a manual step (`ticket manual`).
+It also prepares the repo in the Claude cloud, when the owner turned on 「Claude cloud」 in the repo's row in the Tests tab: the daily full test and the tickets' e2e then run there. `FOX_CLOUD` is `1` there and unset everywhere else. Each cloud run is a new machine with only common tools, and the script runs as root: install what the tests need beyond the repo there, such as a browser or system packages (`apt-get update` first). Downloads work only from hosts the owner's cloud environment allows; name the ones you need in a manual step (`ticket manual`).
 
 ```bash
 if [[ -n ${FOX_CLOUD:-} ]]; then

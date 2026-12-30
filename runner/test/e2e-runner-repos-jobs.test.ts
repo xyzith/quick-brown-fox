@@ -12,7 +12,7 @@
  * - `PUT /admin/api/runners/:id/settings {repos: {<repo>: bool}}` (`rrSetRepos`);
  * - the skipped repo's daily record (`GET /admin/api/daily` records)
  *   carries the text 「does not handle this repo」 (anywhere in it), and
- *   the Daily tests tab shows it in that repo's row, which is not
+ *   the Tests tab shows it in that repo's row, which is not
  *   `.failed`.
  */
 
@@ -164,7 +164,7 @@ describe("test jobs and the daily test skip a runner without the repo (FOX-149)"
 			"marked not handled",
 		);
 		const { page } = await rrPage(w);
-		await rrTab(page, "Daily tests");
+		await rrTab(page, "Tests");
 		const row = page
 			.locator("fox-daily .daily-row")
 			.filter({ hasText: /does not handle this repo/i });

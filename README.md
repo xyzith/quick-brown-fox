@@ -155,7 +155,7 @@ A repo's daily full test and its tickets' end-to-end tests can run in a Claude c
    DAILY_CLOUD_TOKEN=<its token>
    ```
 
-4. In the Repos tab open the repo and turn on "Run tests in the Claude cloud".
+4. In the Tests tab turn on "Claude cloud" in the repo's row. The same table shows where each repo's tests run now.
 
 While no runner with the trigger is online, the tests run on a runner as usual. A cloud run that fails to start or gives no result is reported as an error and is not repeated on a runner. A task can be started 30 times an hour. What a repo needs on a new machine is installed by its `.fox/worktree-setup`.
 

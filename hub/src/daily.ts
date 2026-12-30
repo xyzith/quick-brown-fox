@@ -14,6 +14,7 @@ import {
 	nextDailyAt,
 	parseDailySettings,
 	type RunnerId,
+	type TestPlace,
 	ticketRef,
 } from "@fox/shared";
 import { listRepos, type RepoSource } from "./repos.ts";
@@ -291,21 +292,44 @@ export class DailyTimer {
 		this.#next = s && nextDailyAt(s.time, this.#now());
 	}
 
+	/** Where `repo`'s daily test would run if its time came now: what `tick` goes by. */
+	place(repo: string): TestPlace {
+		const s = this.#o.store.settings();
+		if (!s)
+			return {
+				runners: [],
+				why: "Not set up: choose the daily test's runner and time",
+			};
+		const cloud = this.#o.cloudRunner?.(repo);
+		if (cloud !== undefined) return { cloud, runners: [] };
+		const name = this.#o.name?.(s.runner) ?? s.runner;
+		if (!this.#o.takesTests(s.runner))
+			return {
+				runners: [],
+				why: `${name} is offline or preparing to shut down, so it does not run`,
+			};
+		if (this.#o.repoOff?.(s.runner).includes(repo))
+			return { runners: [], why: `${name} does not handle this repo` };
+		return { runners: [{ id: s.runner }] };
+	}
+
 	tick() {
 		if (this.#next === undefined || this.#now() < this.#next) return;
 		const s = this.#o.store.settings();
 		this.arm();
 		if (!s) return;
 		const log = this.#o.log ?? (() => {});
-		const own: string[] = [];
+		const own: { name: string; place: TestPlace }[] = [];
 		for (const { name } of listRepos(this.#o.repos)) {
-			const cloud = this.#o.cloudRunner?.(name);
-			if (cloud === undefined) {
-				own.push(name);
+			const place = this.place(name);
+			if (place.cloud === undefined) {
+				own.push({ name, place });
 				continue;
 			}
-			this.#ask(name, cloud, true);
-			log(`daily test: asked ${cloud} to send ${name} to the Claude cloud`);
+			this.#ask(name, place.cloud, true);
+			log(
+				`daily test: asked ${place.cloud} to send ${name} to the Claude cloud`,
+			);
 		}
 		if (!this.#o.takesTests(s.runner)) {
 			log(
@@ -313,11 +337,10 @@ export class DailyTimer {
 			);
 			return;
 		}
-		const off = this.#o.repoOff?.(s.runner) ?? [];
 		let asked = 0;
-		for (const name of own) {
-			if (off.includes(name)) {
-				this.#skip(name, s.runner);
+		for (const { name, place } of own) {
+			if (place.why !== undefined) {
+				this.#skip(name, s.runner, place.why);
 				continue;
 			}
 			this.#ask(name, s.runner);
@@ -340,8 +363,7 @@ export class DailyTimer {
 	 * A repo the runner does not handle (FOX-149): a record saying so, not a
 	 * failure; one only while the repo's newest record is not that already.
 	 */
-	#skip(repo: string, runner: RunnerId) {
-		const skipped = `${this.#o.name?.(runner) ?? runner} does not handle this repo`;
+	#skip(repo: string, runner: RunnerId, skipped: string) {
 		const newest = this.#o.store.list().find((r) => r.repo === repo);
 		if (newest?.runner === runner && newest.skipped === skipped) return;
 		const none = { pass: 0, fail: 0, skip: 0, ok: true, failed: [], tail: "" };

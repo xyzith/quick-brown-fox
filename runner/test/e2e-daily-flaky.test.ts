@@ -1,5 +1,5 @@
 /**
- * FOX-284 end to end, the Daily tests tab: Make draft on files that passed
+ * FOX-284 end to end, the Tests tab: Make draft on files that passed
  * only when run again. Real daily runs of generated e2e files, the page in
  * Chromium. World and every assumed wording: `fixtures/daily-flaky.ts`.
  */

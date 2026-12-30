@@ -280,7 +280,7 @@
 
 - 檔案：`hub/web/src/runner-select.ts`
 - 簽名：`runnerLabel(runners: readonly SettingRunner[], id: RunnerId): string`、`fillSettingRunner(select: HTMLSelectElement, runners: readonly SettingRunner[], saved?: RunnerId): void`
-- 用途：Daily tests 分頁兩個設定（每日測試、Weekly check）的 runner 名稱（撤銷的標「(revoked)」，不在名單的顯示 id）與選單：沒撤銷的 runner，加上已存的那台（撤銷了也留著），原本的選擇不變。
+- 用途：Tests 分頁兩個設定（每日測試、Weekly check）的 runner 名稱（撤銷的標「(revoked)」，不在名單的顯示 id）與選單：沒撤銷的 runner，加上已存的那台（撤銷了也留著），原本的選擇不變。
 
 ### `fillAgentSelect`
 
@@ -322,7 +322,7 @@
 
 - 檔案：`hub/web/src/start-planner.ts`
 - 簽名：`startPlanner(conn: DeviceConn, start: {cwd: string; prompt: string; title: string}, what: string, bind: (session: string) => Promise<unknown>): Promise<string>`
-- 用途：開一個規劃 session 並用 `bind` 向 hub 登記它屬於什麼（後續事項、每日測試紀錄），回傳 session id；hub 不收時中斷並關閉它，錯誤裡用 `what` 說明（FOX-245，工單與 Daily tests 分頁共用）。
+- 用途：開一個規劃 session 並用 `bind` 向 hub 登記它屬於什麼（後續事項、每日測試紀錄），回傳 session id；hub 不收時中斷並關閉它，錯誤裡用 `what` 說明（FOX-245，工單與 Tests 分頁共用）。
 
 ### `oneAtATime`
 

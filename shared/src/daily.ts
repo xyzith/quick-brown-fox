@@ -13,6 +13,26 @@ export interface DailySettings {
 	time: string;
 }
 
+/** Where one kind of a repo's tests would run now, worked out by the hub (the Tests tab). */
+export interface TestPlace {
+	/** The runner that sends them to the Claude cloud. */
+	cloud?: RunnerId;
+	/** Else the runners that can take them, in order; an offline one is waited for. */
+	runners: { id: RunnerId; offline?: true }[];
+	/** Why not the cloud though it is on, or why no runner runs them now. */
+	why?: string;
+}
+
+/** A row of the Tests tab's table. */
+export interface RepoTests {
+	repo: string;
+	/** The owner switched its tests to the Claude cloud. */
+	cloud: boolean;
+	daily: TestPlace;
+	e2e: TestPlace;
+	unit: TestPlace;
+}
+
 /** An e2e file that passed only when run again (`# flaky: <path> …`, FOX-284). */
 export interface DailyFlaky {
 	file: string;

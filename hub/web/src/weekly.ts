@@ -38,7 +38,7 @@ function resultOf(r: WeeklyRun): { state: string; text: string } {
 }
 
 /**
- * <fox-weekly>: the Weekly check section of the Daily tests tab (FOX-261):
+ * <fox-weekly>: the Weekly check section of the Tests tab (FOX-261):
  * its settings, signed by this browser on Save, and each repo's last result.
  */
 export class FoxWeekly extends HTMLElement {

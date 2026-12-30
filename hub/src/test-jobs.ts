@@ -11,6 +11,7 @@ import {
 	type RunnerId,
 	type TestJobFrame,
 	type TestKind,
+	type TestPlace,
 } from "@fox/shared";
 import { TicketError } from "./tickets.ts";
 
@@ -158,7 +159,7 @@ export class TestJobs {
 			const caps = this.#o.caps();
 			// A cloud job goes on only to another cloud task, never to a runner.
 			const left = j.cloud
-				? this.#cloudRunner(j) !== undefined
+				? this.#cloudRunner(j.kind, j.repo, j.skip) !== undefined
 				: this.#o.order().some((id) => this.#canTake(j, id, caps));
 			this.#o.log?.(`test job ${j.id}: not on ${from}: ${why}`);
 			if (left) {
@@ -227,7 +228,7 @@ export class TestJobs {
 		let ended = false;
 		for (const j of queued) {
 			// FOX-322: to the cloud even with a runner free; no test slot is used.
-			const cloudTo = this.#cloudRunner(j);
+			const cloudTo = this.#cloudRunner(j.kind, j.repo, j.skip);
 			if (cloudTo) {
 				this.#send(j, cloudTo, true);
 				continue;
@@ -237,7 +238,7 @@ export class TestJobs {
 			// nothing.
 			if (!order.some((id) => this.#canTake(j, id, caps))) {
 				j.state = "done";
-				j.error = `No runner takes ${j.kind} tests (turn on "${j.kind === "unit" ? "Unit" : "E2E"} tests" on a runner's card)`;
+				j.error = this.#noRunner(j.kind, j.repo);
 				this.#o.log?.(`test job ${j.id}: ${j.error}`);
 				this.#o.ended?.(j);
 				ended = true;
@@ -319,18 +320,52 @@ export class TestJobs {
 
 	/** Runner `id` has the job's capability and did not turn it down. */
 	#canTake(j: TestJob, id: RunnerId, caps: Record<RunnerId, RunnerCaps>) {
+		return !j.skip?.includes(id) && this.#takes(j.kind, j.repo, id, caps);
+	}
+
+	/** Runner `id` has the capability for `kind` and handles `repo`. */
+	#takes(
+		kind: TestKind,
+		repo: string,
+		id: RunnerId,
+		caps: Record<RunnerId, RunnerCaps>,
+	) {
 		return (
-			caps[id]?.[`test-${j.kind}`] !== false &&
-			!j.skip?.includes(id) &&
-			!this.#o.repoOff?.()[id]?.includes(j.repo)
+			caps[id]?.[`test-${kind}`] !== false &&
+			!this.#o.repoOff?.()[id]?.includes(repo)
 		);
 	}
 
-	/** Where `j` goes when its repo's tests run in the Claude cloud: e2e only. */
-	#cloudRunner(j: TestJob) {
-		return j.kind === "e2e"
-			? this.#o.cloudRunner?.(j.repo, j.skip ?? [])
-			: undefined;
+	/** Who sends `repo`'s tests to the Claude cloud when they run there: e2e only. */
+	#cloudRunner(kind: TestKind, repo: string, skip: readonly RunnerId[] = []) {
+		return kind === "e2e" ? this.#o.cloudRunner?.(repo, skip) : undefined;
+	}
+
+	/** Why no runner in the order takes `repo`'s `kind` tests. */
+	#noRunner(kind: TestKind, repo: string) {
+		const ability = kind === "unit" ? "Unit tests" : "E2E tests";
+		const caps = this.#o.caps();
+		return this.#o.order().some((id) => caps[id]?.[`test-${kind}`] !== false)
+			? `No runner with "${ability}" on handles ${repo}`
+			: `No runner takes ${kind} tests (turn on "${ability}" in the Runners tab)`;
+	}
+
+	/** Where a ticket's `kind` tests of `repo` would run now: what `dispatch` goes by. */
+	place(kind: TestKind, repo: string): TestPlace {
+		const cloud = this.#cloudRunner(kind, repo);
+		if (cloud !== undefined) return { cloud, runners: [] };
+		const caps = this.#o.caps();
+		const runners = this.#o
+			.order()
+			.filter((id) => this.#takes(kind, repo, id, caps))
+			.map((id) => ({
+				id,
+				...(!this.#o.takesTests(id) && { offline: true as const }),
+			}));
+		if (!runners.length) return { runners, why: this.#noRunner(kind, repo) };
+		return runners.every((r) => r.offline)
+			? { runners, why: "The tests wait until one of them is online" }
+			: { runners };
 	}
 
 	/** Hands `j` to runner `to`; false (still queued) if it is not connected. */

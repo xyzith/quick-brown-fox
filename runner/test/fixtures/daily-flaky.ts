@@ -132,9 +132,9 @@ export async function flakyDay(
 	return rec;
 }
 
-/** `repo`'s status row in the Daily tests tab, loaded anew. */
+/** `repo`'s status row in the Tests tab, loaded anew. */
 export async function flakyRow(page: Page, repo: string): Promise<Locator> {
-	await rrTab(page, "Daily tests");
+	await rrTab(page, "Tests");
 	const row = page.locator("fox-daily details.daily-repo").filter({
 		has: page.locator(".daily-repo-name", {
 			hasText: new RegExp(`^\\s*${repo}\\s*$`),

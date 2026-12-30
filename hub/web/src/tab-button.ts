@@ -8,7 +8,7 @@ const TABS: Record<Tab, [label: string, icon: string]> = {
 	chat: ["Chat", "message-square"],
 	tickets: ["Tickets", "ticket"],
 	runners: ["Runners", "server"],
-	daily: ["Daily tests", "calendar-check"],
+	daily: ["Tests", "calendar-check"],
 	usage: ["Usage", "chart-column"],
 	repos: ["Repos", "folder-git-2"],
 	concepts: ["Concepts", "lightbulb"],

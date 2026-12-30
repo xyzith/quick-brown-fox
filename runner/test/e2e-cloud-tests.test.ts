@@ -1,6 +1,6 @@
 /**
- * FOX-322 end to end: the per-repo switch 「Run tests in the Claude cloud」 on
- * the Repos tab. World and assumed interfaces: fixtures/cloud-tests.ts.
+ * FOX-322 end to end: the per-repo switch to the Claude cloud in the
+ * Tests tab's table. World and assumed interfaces: fixtures/cloud-tests.ts.
  */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { after, afterEach, before, test } from "node:test";
 import { buildWeb, closeBrowser, webDirs } from "./fixtures/browser.ts";
 import {
-	CLOUD_SWITCH,
 	type CloudTestsWorld,
+	cloudSwitch,
 	cloudTestsWorld,
 } from "./fixtures/cloud-tests.ts";
 import { TOKEN } from "./fixtures/daily-cloud.ts";
@@ -63,9 +63,8 @@ test("the owner turns a repo's cloud switch on and reloads: it is still on, the 
 		s.on("framereceived", (f) => void seen.push(String(f.payload))),
 	);
 	const open = async (repo: string) => {
-		await page.goto(`/admin#/repos/${repo}`);
-		await page.locator("fox-repos h3", { hasText: repo }).waitFor();
-		const box = page.getByRole("checkbox", { name: CLOUD_SWITCH });
+		await page.goto("/admin#/daily");
+		const box = page.getByRole("checkbox", { name: cloudSwitch(repo) });
 		await box.waitFor({ timeout: 10_000 });
 		return box;
 	};

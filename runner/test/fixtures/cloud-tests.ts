@@ -9,7 +9,7 @@
  * The interfaces FOX-322 leaves open are all here:
  * - the switch: `PUT /admin/api/repos/<name>/cloud {cloud}` and `cloud` on
  *   each repo of `GET /admin/api/repos`; on the page the checkbox
- *   `CLOUD_SWITCH` of the repo's settings, stored as soon as it is clicked;
+ *   `cloudSwitch(repo)` of the Tests tab's table, stored as soon as it is clicked;
  * - the env file: `DAILY_CLOUD_URL` and `DAILY_CLOUD_TOKEN`, no repo;
  * - the trigger's text: `Fire`;
  * - the result branch: `<suite>.tap` and `<suite>.exit` of each suite asked
@@ -52,8 +52,8 @@ import { FAKE_CLAUDE } from "./session-env.ts";
 import { yieldCli } from "./test-yield.ts";
 import { git, gitRepo, waitFor } from "./util.ts";
 
-/** The label of a repo's switch in its settings (`#/repos/<name>`). */
-export const CLOUD_SWITCH = "Run tests in the Claude cloud";
+/** The label of a repo's switch in the Tests tab's table. */
+export const cloudSwitch = (repo: string) => `Claude cloud: ${repo}`;
 /** The script the cloud session runs. */
 export const CLOUD_SCRIPT = fileURLToPath(
 	new URL("../../../.claude/scripts/cloud/daily-test/run.sh", import.meta.url),
