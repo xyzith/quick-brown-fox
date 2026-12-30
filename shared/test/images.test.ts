@@ -168,7 +168,7 @@ describe("a blocker's animations (FOX-293)", () => {
 		assert.equal(blockerImagesProblem([animation(2, third)]), undefined);
 		assert.match(
 			blockerImagesProblem([png(), animation(3, third)]) ?? "",
-			/Image too large: .*each of a blocker's images may be 512 KB/,
+			/Image too large: .*each image may be 512 KB/,
 		);
 		assert.equal(
 			blockerImagesProblem([

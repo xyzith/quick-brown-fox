@@ -10,6 +10,7 @@ import {
 	isTicketKind,
 	isUsd,
 	KIND_ERROR,
+	MAX_ARTIFACTS,
 	MAX_FOLLOWUPS,
 	MAX_MANUAL_STEPS,
 	parseDependsOn,
@@ -98,6 +99,8 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket draw --prompt P|- [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; fails with the reason when none can draw)
   fox-runner ticket followup --title T --note N [--kind existing|unfinished]   (default existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
   fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only, on its own ticket)
+  fox-runner ticket artifact --title T --path P [--image FILE]... [--command C --note N]   (a finished thing the owner can look at or run, shown on the ticket: P is its file or folder from the repo's root and has to exist; at least one picture, FILE as in ticket blocker, or the command that runs it with a note; the same title again replaces it; ≤${MAX_ARTIFACTS} per ticket; the ticket session only)
+  fox-runner ticket artifact --title T --remove   (takes one off again)
   fox-runner ticket ac ACn --checked --note N | --unchecked   (refactor, docs and art tickets: the criterion is review-checked, with how; the ticket session only)
   fox-runner ticket status running [--note N]
   fox-runner ticket status review --branch B [--note N]   (manager: B has all of the ticket's work)
@@ -256,7 +259,7 @@ function repoArg(v: string): string {
 	return /^[./~]/.test(v) ? resolve(v.replace(/^~(?=\/|$)/, homedir())) : v;
 }
 
-/** A blocker's `--image` / `--compare`: FILE, or FILE:MS,FILE:MS,… for an animation (FOX-293). */
+/** A blocker's or artifact's `--image` / `--compare`: FILE, or FILE:MS,FILE:MS,… for an animation (FOX-293). */
 function imageFiles(v: string): ImageFiles {
 	const parts = v.split(",").map((p) => /^(.+):(\d+)$/.exec(p));
 	if (parts.every((m) => !m)) return resolve(v);
@@ -294,11 +297,13 @@ export async function parseTicketArgs(
 	let irreversible = false;
 	// FOX-179: `ticket test e2e --red`, a feature ticket's RED run.
 	let red = false;
+	let remove = false;
 	let checked: boolean | undefined;
 	for (let i = 0; i < rest.length; i++) {
 		const a = rest[i];
 		if (a === "--irreversible") irreversible = true;
 		else if (a === "--red" && op === "test") red = true;
+		else if (a === "--remove" && op === "artifact") remove = true;
 		else if ((a === "--checked" || a === "--unchecked") && op === "ac") {
 			if (checked !== undefined)
 				throw new Error("ticket ac takes one of --checked or --unchecked");
@@ -309,8 +314,11 @@ export async function parseTicketArgs(
 			if (a === "--file") files.push(v);
 			else if (a === "--resource" && op === "blocker")
 				resources.push({ name: v, images: 0 });
-			else if (a === "--image" && (op === "blocker" || op === "draw")) {
-				images.push(op === "blocker" ? imageFiles(v) : resolve(v));
+			else if (
+				a === "--image" &&
+				(op === "blocker" || op === "artifact" || op === "draw")
+			) {
+				images.push(op === "draw" ? resolve(v) : imageFiles(v));
 				const of = resources.at(-1);
 				if (of) of.images++;
 			} else if (a === "--compare" && op === "blocker")
@@ -326,7 +334,7 @@ export async function parseTicketArgs(
 	if (files.length && op !== "test")
 		throw new Error(`--file is for ticket test e2e\n${TICKET_USAGE}`);
 	// A glob after --image (FOX-176): only its first file would be sent.
-	if ((op === "blocker" || op === "draw") && pos.length)
+	if ((op === "blocker" || op === "artifact" || op === "draw") && pos.length)
 		throw new Error(
 			`unknown argument ${pos[0]} (repeat --image for each picture)`,
 		);
@@ -391,6 +399,24 @@ export async function parseTicketArgs(
 					...(images.length && { images: [...images, ...compare] }),
 					...(compare.length && { comparisons: compare.length }),
 					...(resources.length && { resources }),
+				},
+			};
+		case "artifact":
+			if (remove) return { op, args: { title: need("title"), remove } };
+			if (!images.length && !flags.command)
+				throw new Error(
+					"an artifact needs --image FILE (a picture to look at) or --command C --note N (how to run it)",
+				);
+			return {
+				op,
+				args: {
+					title: need("title"),
+					path: need("path"),
+					...(images.length && { images }),
+					...((flags.command || flags.note) && {
+						command: need("command"),
+						note: need("note"),
+					}),
 				},
 			};
 		case "followup":

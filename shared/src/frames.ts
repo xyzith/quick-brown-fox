@@ -862,6 +862,8 @@ export const isCommit = (v: unknown): v is string =>
 
 /** Ticket ops that name no ticket. */
 const TICKETLESS_OPS = [
+	"artifact.checked",
+	"artifact.paths",
 	"draft.create",
 	"repo",
 	"repo.propose",

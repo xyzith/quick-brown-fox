@@ -15,6 +15,7 @@ import {
 	mergeTicket,
 	oneAtATime,
 	type PublishResult,
+	pathsOnBase,
 	publishBase,
 	restoreSquash,
 	runDeploy,
@@ -245,7 +246,10 @@ export class Accepts {
 		} finally {
 			// The base may have moved on (a merge, or by hand before an
 			// already-merged 驗收): what would the other hand-ins get now?
-			if (mergedIn) void this.#checkReviews(mergedIn, id);
+			if (mergedIn) {
+				void this.#checkReviews(mergedIn, id);
+				void this.#checkArtifacts(mergedIn);
+			}
 		}
 	}
 
@@ -368,6 +372,35 @@ export class Accepts {
 			);
 		} catch (e) {
 			this.#r.log(`merge checks for ${repo}: ${(e as Error).message}`);
+		} finally {
+			this.checking--;
+		}
+	}
+
+	/**
+	 * The base of `repo` moved on: tell the hub which artifacts of its done
+	 * tickets are still there (FOX-323). A check that fails is only logged,
+	 * and the artifacts stay as they were. Never throws.
+	 */
+	async #checkArtifacts(repo: string) {
+		this.checking++;
+		try {
+			await oneAtATime(`artifacts:${repo}`, async () => {
+				const paths = (await this.#r.ticketCall(
+					undefined,
+					"runner",
+					"artifact.paths",
+					{ repo },
+				)) as string[];
+				if (!paths.length) return;
+				const found = await pathsOnBase(this.#r.repos.dir(repo), paths);
+				await this.#r.ticketCall(undefined, "runner", "artifact.checked", {
+					repo,
+					...found,
+				});
+			});
+		} catch (e) {
+			this.#r.log(`artifact check for ${repo}: ${(e as Error).message}`);
 		} finally {
 			this.checking--;
 		}

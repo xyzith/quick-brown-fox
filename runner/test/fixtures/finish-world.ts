@@ -13,6 +13,7 @@ import {
 	mkdir,
 	mkdtemp,
 	readdir,
+	rm,
 	writeFile,
 } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -441,13 +442,14 @@ export async function finishReady(
  * A ticket that ran on `role` and was handed in, as that runner's hand-in
  * leaves it: a branch off fox-sync's main with one commit writing `file`,
  * pushed to fox-sync, the hub holding its delivery. No claude session.
+ * `text` null: the commit deletes `file` (a file or a folder) instead.
  */
 export async function finishHandIn(
 	w: FinishWorld,
 	role: RunnerId,
 	title: string,
 	file: string,
-	text: string,
+	text: string | null,
 ) {
 	const id = await finishReady(w, title);
 	const sid = `${role}-hand-${id}`;
@@ -458,7 +460,8 @@ export async function finishHandIn(
 	git(dir, "branch", "-q", branch, "fox-sync/main");
 	const wt = join(w.dir, `wt-${id}`);
 	git(dir, "worktree", "add", "-q", wt, branch);
-	await writeFile(join(wt, file), text);
+	if (text === null) await rm(join(wt, file), { recursive: true });
+	else await writeFile(join(wt, file), text);
 	git(wt, "add", ".");
 	git(wt, "commit", "-qm", `${title}: ${file}`);
 	const head = git(wt, "rev-parse", "HEAD");

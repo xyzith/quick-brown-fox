@@ -5,6 +5,7 @@
  * runner and the web UI.
  */
 
+import type { Artifact } from "./artifacts.ts";
 import type { StartGrant } from "./authorization.ts";
 import type { Booking, BookingBaseline } from "./booking.ts";
 import type { ConceptLink } from "./concepts.ts";
@@ -376,6 +377,8 @@ export interface Ticket {
 	followups: Followup[];
 	/** Steps outside the repo for the owner's hands (FOX-75); not spec (legacy rows read as []). */
 	manualSteps: ManualStep[];
+	/** What it made for the owner to open (FOX-323); not spec. Absent = none. */
+	artifacts?: Artifact[];
 	tests: { unit?: TestRun; e2e?: TestRun };
 	/** Sessions that worked on it, oldest first. */
 	sessions: string[];
@@ -532,6 +535,7 @@ export interface TicketEvent {
 		| "followup"
 		| "manual"
 		| "reassign"
+		| "artifact"
 		| "ac";
 	text: string;
 }

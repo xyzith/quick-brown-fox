@@ -3,12 +3,13 @@ import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
+	type ArtifactPaths,
 	HEAD_TRAILER,
 	MAX_MERGE_FILES,
 	TICKET_TRAILER,
 	trailerValue,
 } from "@fox/shared";
-import { hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
+import { fetchSync, hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
 import { inBase, isBranchName, ownCommits, squashMessage } from "./worktree.ts";
 
 const run = promisify(execFile);
@@ -263,6 +264,54 @@ async function handedInCheckout(
 	} catch (e) {
 		return (e as Error).message;
 	}
+}
+
+/**
+ * Which of `paths` (from the repo's root) are on the repo's base now
+ * (FOX-323): fox-sync's, fetched first, else the checkout's HEAD. Throws when
+ * that cannot be told.
+ */
+export async function pathsOnBase(
+	repo: string,
+	paths: string[],
+): Promise<ArtifactPaths> {
+	const c = await checkout(repo);
+	if (typeof c === "string") throw new Error(c);
+	const { top, base } = c;
+	let ref = "HEAD";
+	if (await hasSyncRemote(top)) {
+		ref = `refs/remotes/${SYNC_REMOTE}/${base}`;
+		await oneAtATime(top, () => fetchSync(top));
+	}
+	return pathsIn(
+		top,
+		await git(top, ["rev-parse", "--verify", `${ref}^{commit}`]),
+		paths,
+	);
+}
+
+/** Which of `paths` (from the repo's root) are in `commit`. */
+export async function pathsIn(
+	top: string,
+	commit: string,
+	paths: string[],
+): Promise<ArtifactPaths> {
+	if (!paths.length) return { there: [], gone: [] };
+	// One answer line per path, in order; "." is the root's own tree.
+	const out = await git(
+		top,
+		["cat-file", "--batch-check"],
+		60_000,
+		paths.map((p) => `${commit}:${p === "." ? "" : p}\n`).join(""),
+	);
+	const lines = out.split("\n");
+	if (lines.length !== paths.length)
+		throw new Error(`git cat-file answered ${lines.length} of ${paths.length}`);
+	const gone = (i: number) => lines[i].endsWith(" missing");
+	return {
+		there: paths.filter((_, i) => !gone(i)),
+		gone: paths.filter((_, i) => gone(i)),
+	};
 }
 
 export type MergeCheckResult =

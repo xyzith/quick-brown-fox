@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import {
 	BLOCKER_IMAGE_MAX_COUNT,
 	HEAD_TRAILER,
+	MAX_ARTIFACTS,
 	MAX_FOLLOWUPS,
 	MAX_MANUAL_STEPS,
 	reviewChecked,
@@ -227,6 +228,7 @@ function values(
 		showEvents: String(SHOW_EVENTS),
 		maxFollowups: String(MAX_FOLLOWUPS),
 		maxBlockerImages: String(BLOCKER_IMAGE_MAX_COUNT),
+		maxArtifacts: String(MAX_ARTIFACTS),
 		maxManualSteps: String(MAX_MANUAL_STEPS),
 		ticketTrailer: TICKET_TRAILER,
 		headTrailer: HEAD_TRAILER,

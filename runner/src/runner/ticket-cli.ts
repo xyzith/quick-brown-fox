@@ -1,8 +1,9 @@
 import { constants, existsSync } from "node:fs";
 import { access, copyFile, mkdir } from "node:fs/promises";
 import type { Socket } from "node:net";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import {
+	artifactMissing,
 	type ConceptAt,
 	type ConceptRef,
 	type ImageAttachment,
@@ -25,7 +26,7 @@ import {
 	ticketRef,
 	uncheckedCriteria,
 } from "@fox/shared";
-import { deliveryHead, worktreeDirty } from "../accept.ts";
+import { deliveryHead, pathsIn, worktreeDirty } from "../accept.ts";
 import { grokLogin } from "../grok/agent.ts";
 import { DrawQuotaError, grokDraw } from "../grok/draw.ts";
 import type { Runner } from "../runner.ts";
@@ -44,6 +45,7 @@ const SESSION_TICKET_OPS = [
 	"blocker",
 	"followup",
 	"manual",
+	"artifact",
 	"status",
 	"test",
 	"test.wait",
@@ -268,6 +270,29 @@ export class TicketCli {
 		throw new Error(`cannot draw: ${why.join("; ")}`);
 	}
 
+	/**
+	 * An artifact's path (FOX-323), from the root of the session's worktree,
+	 * where it has to exist.
+	 */
+	async #artifactPath(
+		s: { id: string; parent?: string },
+		path: unknown,
+	): Promise<string> {
+		const wt = await this.#r.sessions.worktreeOf(s.id);
+		if (s.parent || !wt)
+			throw new Error("only the ticket's own session records artifacts");
+		if (typeof path !== "string" || !path)
+			throw new Error("ticket artifact needs a path");
+		const file = resolve(wt.path, path);
+		if (file !== wt.path && !file.startsWith(wt.path + sep))
+			throw new Error(`${path} is not in the repo`);
+		if (!existsSync(file))
+			throw new Error(
+				`${path} does not exist in ${wt.path} (give the path from the repo's root); no artifact was recorded`,
+			);
+		return relative(wt.path, file) || ".";
+	}
+
 	/** One `fox-runner ticket …` call from a session bound to a ticket. */
 	async onTicketCli(sock: Socket, msg: Extract<ControlIn, { t: "ticket" }>) {
 		const reply = (m: ControlOut) => {
@@ -398,6 +423,8 @@ export class TicketCli {
 				throw new Error(
 					"only the ticket's own session review-checks criteria (ticket ac), not a manager or its workers",
 				);
+			if (msg.op === "artifact" && args.remove !== true)
+				args.path = await this.#artifactPath(s, args.path);
 			if (msg.op === "status" && args.status === "review") {
 				const wt = await this.#r.sessions.worktreeOf(s.id);
 				if (s.parent || (!s.manager && !wt))
@@ -416,6 +443,8 @@ export class TicketCli {
 				const missing = reviewChecked(own) ? uncheckedCriteria(own) : [];
 				if (missing.length)
 					throw new Error(notCheckedText(kindOf(own), missing));
+				const noArtifact = artifactMissing(own);
+				if (noArtifact) throw new Error(noArtifact);
 				let repo: string;
 				let base: string | undefined;
 				if (s.manager) {
@@ -439,6 +468,17 @@ export class TicketCli {
 				}
 				const head = await deliveryHead(repo, String(args.branch));
 				await requireBase(repo, head, base);
+				const recorded = own.artifacts ?? [];
+				const { gone } = await pathsIn(
+					repo,
+					head,
+					recorded.map((a) => a.path),
+				);
+				const lost = recorded.filter((a) => gone.includes(a.path));
+				if (lost.length)
+					throw new Error(
+						`not handed in: not in the commit you hand in: ${lost.map((a) => `artifact "${a.title}" (${a.path})`).join(", ")}. Commit the path, record the artifact again under the same title with the right one, or take it off with ticket artifact --title T --remove`,
+					);
 				await pushHandIn(repo, String(args.branch));
 				args.head = head;
 			}
@@ -500,7 +540,10 @@ export class TicketCli {
 			else {
 				// FOX-176: the session names files; the hub gets small copies,
 				// a frame each (FOX-312: together they outgrow MAX_FRAME).
-				if (msg.op === "blocker" && args.images !== undefined) {
+				if (
+					(msg.op === "blocker" || msg.op === "artifact") &&
+					args.images !== undefined
+				) {
 					const images = await shrinkImages(
 						Array.isArray(args.images) ? args.images : [],
 					);

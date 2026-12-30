@@ -8,6 +8,7 @@ import type {
 	Priority,
 	Repo,
 	RunnerId,
+	ShownArtifact,
 	StartBlock,
 	Ticket,
 	TicketEvent,
@@ -172,6 +173,8 @@ export interface TicketDetail {
 	concept?: LinkedConcept | null;
 	/** The images of the owner's answers (FOX-218), oldest first. */
 	answerImages?: AnswerPictures[];
+	/** What the ticket made that can be looked at or run (FOX-323). */
+	artifacts?: ShownArtifact[];
 }
 
 /**
@@ -333,6 +336,42 @@ export class FoxTicketDetail extends HTMLElement {
 		);
 	}
 
+	/** What the ticket made (FOX-323): its pictures, where it is, how to run it. */
+	#artifacts(artifacts: ShownArtifact[]) {
+		return this.#card(
+			"artifacts",
+			"Artifacts",
+			artifacts.map((a) =>
+				// Built once per recording, so a reload keeps an animation playing.
+				this.#field(`artifact:${a.title} ${a.at}`, () => {
+					const { run } = a;
+					return el(
+						"div.artifact",
+						{},
+						el("strong", {}, a.title),
+						el("code", {}, a.path),
+						a.images.length > 0 &&
+							Object.assign(el("fox-thumbs"), { images: a.images }),
+						...(run
+							? [
+									el("pre.artifact-command", {}, run.command),
+									el(
+										"div.actions",
+										{},
+										Object.assign(
+											el("button.small", { type: "button" }, "Copy command"),
+											{ onclick: () => emit(this, "fox-copy", run.command) },
+										),
+									),
+									el("div.sub", {}, run.note),
+								]
+							: []),
+					);
+				}),
+			),
+		);
+	}
+
 	/** The ticket's images as thumbnails (a click shows one big). */
 	#images(t: Ticket) {
 		this.#thumbs.images = t.images ?? [];
@@ -448,6 +487,7 @@ export class FoxTicketDetail extends HTMLElement {
 				el("p.story", {}, t.story),
 				this.#images(t),
 			]),
+			!!d.artifacts?.length && this.#artifacts(d.artifacts),
 			!!d.answerImages?.length && this.#answerImages(d.answerImages),
 			d.concept !== undefined && this.#conceptCard(d.concept),
 			this.#card(
@@ -1426,6 +1466,8 @@ declare global {
 		"fox-ticket-action": CustomEvent<TicketActionDetail>;
 		"fox-ticket-edit": CustomEvent<number>;
 		"fox-ticket-back": CustomEvent<null>;
+		/** Text to copy; the tab says in its toast that it did. */
+		"fox-copy": CustomEvent<string>;
 		"fox-open-session": CustomEvent<string>;
 	}
 }

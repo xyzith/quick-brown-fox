@@ -29,7 +29,7 @@ test("art tickets get their own flow and none of the code rules; the others none
 	assert.match(art, /ticket blocker .*--image FILE/);
 	assert.doesNotMatch(art, /ticket test e2e|review subagent/);
 	const feature = all("feature");
-	assert.doesNotMatch(feature, /FOX_ART_DIR|--image FILE/);
+	assert.doesNotMatch(feature, /FOX_ART_DIR|ticket blocker .*--image FILE/);
 	for (const t of [art, feature]) assert.doesNotMatch(t, /^\[(art|code)\]/m);
 });
 

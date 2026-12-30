@@ -136,6 +136,16 @@ describe("ticket kind (FOX-104)", () => {
 		});
 		assert.equal(s.get(t.id)?.status, "running");
 		s.sessionOp(t.id, S, "ac", { id: "AC2", checked: true, note: "n" });
+		assert.throws(
+			() => s.sessionOp(t.id, S, "status", { status: "review" }),
+			/ticket artifact/,
+		);
+		s.sessionOp(t.id, S, "artifact", {
+			title: "t",
+			path: "a.png",
+			command: "c",
+			note: "n",
+		});
 		s.sessionOp(t.id, S, "status", { status: "review" });
 		assert.equal(s.get(t.id)?.status, "review");
 	});

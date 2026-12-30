@@ -1,5 +1,6 @@
 export * from "./app-name.ts";
 export * from "./art-answer.ts";
+export * from "./artifacts.ts";
 export * from "./authorization.ts";
 export * from "./b64.ts";
 export * from "./booking.ts";

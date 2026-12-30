@@ -119,6 +119,7 @@ function turn(s, reply, { cwd, run, ticket }) {
 		}
 		run("git", "commit", "-qm", `Add ${s.path}`);
 		ticket("ac", "AC1", "--checked", "--note", `number ${final[1]}, ${ART_SIZE}x${ART_SIZE}`);
+		ticket("artifact", "--title", s.character, "--path", s.path, "--image", s.path);
 		ticket("status", "review");
 		return "handed in";
 	}

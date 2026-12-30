@@ -293,7 +293,14 @@ export function createApp({
 				return { open: tickets.openDrafts(f.session) };
 			// A runner's own, whichever runner (FOX-68).
 			if (
-				["reviews", "merge.check", "repo", "draw.agents"].includes(f.op) &&
+				[
+					"reviews",
+					"merge.check",
+					"artifact.paths",
+					"artifact.checked",
+					"repo",
+					"draw.agents",
+				].includes(f.op) &&
 				f.session !== "runner"
 			)
 				throw new TicketError(`${f.op} is the runner's own`);
@@ -302,6 +309,13 @@ export function createApp({
 				const { ticket, changed } = tickets.setMergeCheck(f.ticket, f.args);
 				if (changed) relay.ticketChanged(f.ticket);
 				return ticket;
+			}
+			// FOX-323: which done tickets' artifacts are still on the base.
+			if (f.op === "artifact.paths") return tickets.artifactPaths(f.args.repo);
+			if (f.op === "artifact.checked") {
+				for (const id of tickets.setArtifactPaths(f.args))
+					relay.ticketChanged(id);
+				return {};
 			}
 			// FOX-128: a runner reading one repo's settings (clone, deploy).
 			if (f.op === "repo") {
@@ -374,7 +388,7 @@ export function createApp({
 				return {};
 			}
 			if (f.op === "start" || f.op === "refuse") gate.release(f.ticket, from);
-			// FOX-312: a blocker's pictures come one per frame, before it.
+			// FOX-312: a blocker's (or artifact's) pictures come one per frame, before it.
 			if (f.op === "blocker.image") {
 				tickets.addBlockerImage(f.ticket, f.args);
 				return {};
@@ -1294,6 +1308,7 @@ function ticketApi(
 					images: store.answerImages(id, at),
 				})),
 			}),
+			artifacts: store.shownArtifacts(ticket),
 		});
 	});
 	api.post("/", async (c) =>

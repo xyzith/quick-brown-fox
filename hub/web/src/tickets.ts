@@ -16,6 +16,7 @@ import {
 	withAnswerImages,
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
+import { copyText } from "./code-copy.ts";
 import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { rememberRepo, repoCwd, type Store } from "./repos.ts";
@@ -140,6 +141,7 @@ export class FoxTickets extends HTMLElement {
 		this.addEventListener("fox-attach-error", (e) =>
 			this.#toasts.error(e.detail),
 		);
+		this.addEventListener("fox-copy", (e) => copyText(e.detail, this.#toasts));
 		this.addEventListener("fox-attach-change", () => this.#toasts.error(""));
 	}
 

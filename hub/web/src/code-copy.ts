@@ -1,5 +1,15 @@
 import type { ToastFeed } from "./toast-feed.ts";
 
+/** Copies `text` and says so, or why not, in the tab's toast. */
+export async function copyText(text: string, toasts: ToastFeed) {
+	try {
+		await navigator.clipboard.writeText(text);
+		toasts.outcome("Copied", "good");
+	} catch (err) {
+		toasts.outcome(`Could not copy: ${(err as Error).message}`, "bad");
+	}
+}
+
 /**
  * A click anywhere on a markdown code block (`pre.md-code`) inside `host`
  * copies its raw text and says so in the tab's toast (FOX-205). A click
@@ -14,15 +24,7 @@ export function copyCodeOnClick(host: HTMLElement, toasts: ToastFeed) {
 		setTimeout(async () => {
 			const s = getSelection();
 			if (s && !s.isCollapsed && s.containsNode(block, true)) return;
-			try {
-				await navigator.clipboard.writeText(block.textContent);
-				toasts.outcome("Copied", "good");
-			} catch (err) {
-				toasts.outcome(
-					`Could not copy the code: ${(err as Error).message}`,
-					"bad",
-				);
-			}
+			await copyText(block.textContent, toasts);
 		});
 	});
 }

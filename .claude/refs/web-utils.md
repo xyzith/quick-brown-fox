@@ -258,6 +258,12 @@
 - 簽名：`class ToastFeed { constructor(host: HTMLElement); readonly toast: FoxToast; error(text: string): void; failure(text: string): void; outcome(text: string, tone: ToastTone): void; reconnecting(on: boolean): void }`
 - 用途：分頁的 `<fox-toast>` 與它的訊息來源（FOX-86，各分頁共用）：host 把 `toast` 放進自己，回報動作錯誤（`error`，"" 清掉）、背景載入失敗（`failure`）與小動作的結果（`outcome`，FOX-205：成功約 2 秒後自己消失，失敗留到關掉；新的錯誤或表單問題會把它清掉）、頁面到 hub 斷線中（`reconnecting`，FOX-276：「Reconnecting…」）；host 裡表單的問題自己從 `fox-form-invalid`／`fox-form-valid` 收。顯示順序：`reconnecting` > `outcome` 的結果（蓋住其他訊息，消失後它們再出現）> 最新動作錯誤（新的表單問題會把它清掉）> 還沒解決的表單問題（最新的）> 載入失敗；關閉鈕（x 圖示）只收掉當下那條，同一問題再發生（再送出仍不合格、重載仍失敗）會再出現。
 
+### `copyText`
+
+- 檔案：`hub/web/src/code-copy.ts`
+- 簽名：`copyText(text: string, toasts: ToastFeed): Promise<void>`
+- 用途：複製一段文字，成功或失敗由分頁的 toast 說（`copyCodeOnClick` 與工單詳情 Artifacts 的「Copy command」共用，FOX-323）。
+
 ### `copyCodeOnClick`
 
 - 檔案：`hub/web/src/code-copy.ts`

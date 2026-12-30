@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
 	type Animation,
+	type Artifact,
+	artifactMissing,
 	type Blocker,
 	type BlockerImage,
 	BOOKING_REASON_MAX,
@@ -38,6 +40,7 @@ import {
 	isUsd,
 	kindOf,
 	MANUAL_WHEN_LABEL,
+	MAX_ARTIFACTS,
 	MAX_FOLLOWUPS,
 	MAX_MANUAL_STEPS,
 	MAX_MERGE_FILES,
@@ -67,6 +70,7 @@ import {
 	repoOfLegacyPath,
 	reviewChecked,
 	SESSION_STATUSES,
+	type ShownArtifact,
 	type StartGrant,
 	specOf,
 	type TestRun,
@@ -149,6 +153,12 @@ export class TicketStore {
 				at TEXT NOT NULL,
 				images TEXT NOT NULL,
 				PRIMARY KEY (ticket, at)
+			);
+			CREATE TABLE IF NOT EXISTS artifact_images (
+				ticket INTEGER NOT NULL REFERENCES tickets(id),
+				title TEXT NOT NULL,
+				images TEXT NOT NULL,
+				PRIMARY KEY (ticket, title)
 			);
 			CREATE TABLE IF NOT EXISTS ticket_refs (
 				ticket INTEGER PRIMARY KEY REFERENCES tickets(id),
@@ -271,6 +281,66 @@ export class TicketStore {
 		if (!r)
 			throw new TicketError(`no answer images of ${at} on ${ticketRef(id)}`);
 		return JSON.parse(String(r.images)) as ImageAttachment[];
+	}
+
+	/** The artifacts of `t` its page shows, with their pictures (FOX-323). */
+	shownArtifacts(t: Ticket): ShownArtifact[] {
+		const images = new Map(
+			this.#db
+				.prepare("SELECT title, images FROM artifact_images WHERE ticket = ?")
+				.all(t.id)
+				.map((r) => [r.title, JSON.parse(String(r.images)) as BlockerImage[]]),
+		);
+		return (t.artifacts ?? [])
+			.filter((a) => !a.gone)
+			.map((a) => ({ ...a, images: images.get(a.title) ?? [] }));
+	}
+
+	/**
+	 * The paths of every done ticket's artifacts in `repo`: what a runner looks
+	 * for on its base after an Accept there (FOX-323).
+	 */
+	artifactPaths(repo: unknown): string[] {
+		if (typeof repo !== "string" || !repo)
+			throw new TicketError("artifact.paths needs repo");
+		return [
+			...new Set(
+				this.#doneIn(repo)
+					.flatMap((t) => t.artifacts ?? [])
+					.map((a) => a.path),
+			),
+		];
+	}
+
+	/**
+	 * What the runner found of them: an artifact whose path is gone is hidden,
+	 * one whose path is back shows again; nothing is deleted and no event is
+	 * written. Returns the tickets that changed.
+	 */
+	setArtifactPaths(args: Record<string, unknown>): number[] {
+		const { repo, there, gone } = args;
+		const paths = (v: unknown): v is string[] =>
+			Array.isArray(v) && v.every((p) => typeof p === "string");
+		if (typeof repo !== "string" || !repo || !paths(there) || !paths(gone))
+			throw new TicketError("artifact.checked needs repo, there and gone");
+		const changed: number[] = [];
+		for (const t of this.#doneIn(repo)) {
+			let differs = false;
+			for (const a of t.artifacts ?? []) {
+				if (a.gone && there.includes(a.path)) delete a.gone;
+				else if (!a.gone && gone.includes(a.path)) a.gone = true;
+				else continue;
+				differs = true;
+			}
+			if (!differs) continue;
+			this.#save(t, false);
+			changed.push(t.id);
+		}
+		return changed;
+	}
+
+	#doneIn(repo: string): Ticket[] {
+		return this.list().filter((t) => t.status === "done" && t.repo === repo);
 	}
 
 	/**
@@ -906,6 +976,13 @@ export class TicketStore {
 				)
 				.run(id, t.blocker.at, JSON.stringify(images));
 		this.#keepRefs(t, to);
+		// Cancelling discarded the work: what a new start makes is recorded anew.
+		if (t.status === "cancelled") {
+			delete t.artifacts;
+			this.#db
+				.prepare("DELETE FROM artifact_images WHERE ticket = ?")
+				.run(t.id);
+		}
 		return this.#status(t, to, "user", note);
 	}
 
@@ -1415,6 +1492,57 @@ export class TicketStore {
 				this.#event(id, by, "blocker", `${b.where}: ${b.need}`);
 				return this.#status(t, "blocked", by);
 			}
+			case "artifact": {
+				if (args.remove === true) {
+					const title = text("title", 200);
+					const left = t.artifacts?.filter((a) => a.title !== title) ?? [];
+					if (left.length === (t.artifacts ?? []).length)
+						throw new TicketError(
+							`${ticketRef(id)} has no artifact "${title}"`,
+						);
+					t.artifacts = left;
+					this.#db
+						.prepare(
+							"DELETE FROM artifact_images WHERE ticket = ? AND title = ?",
+						)
+						.run(id, title);
+					this.#event(id, by, "artifact", `${title} taken off`);
+					return this.#save(t);
+				}
+				const path = text("path", 1000);
+				const command = text("command", 10_000, false);
+				const images = blockerImagesIn(this.#uploaded(id, args)) ?? [];
+				if (!images.length && !command)
+					throw new TicketError(
+						"an artifact needs a picture or how to run it (a command and a note)",
+					);
+				const a: Artifact = {
+					title: text("title", 200),
+					path,
+					...(command && { run: { command, note: text("note", 10_000) } }),
+					by: session,
+					at: this.#now(),
+				};
+				const all = t.artifacts ?? [];
+				const at = all.findIndex((x) => x.title === a.title);
+				if (at < 0 && all.length >= MAX_ARTIFACTS)
+					throw new TicketError(
+						`${ticketRef(id)} already has ${MAX_ARTIFACTS} artifacts (the limit)`,
+					);
+				t.artifacts = at < 0 ? [...all, a] : all.with(at, a);
+				this.#db
+					.prepare(
+						"INSERT OR REPLACE INTO artifact_images (ticket, title, images) VALUES (?, ?, ?)",
+					)
+					.run(id, a.title, JSON.stringify(images));
+				this.#event(
+					id,
+					by,
+					"artifact",
+					`${a.title} (${path}) ${at < 0 ? "recorded" : "replaced"}`,
+				);
+				return this.#save(t);
+			}
 			case "decision": {
 				const reversible = args.reversible !== false;
 				const d: Decision = {
@@ -1513,6 +1641,8 @@ export class TicketStore {
 					const missing = reviewChecked(t) ? uncheckedCriteria(t) : [];
 					if (missing.length)
 						throw new TicketError(notCheckedText(kindOf(t), missing));
+					const noArtifact = artifactMissing(t);
+					if (noArtifact) throw new TicketError(noArtifact);
 					// The runner checked the branch and filled in its head (it
 					// requires one from managers; absent → nothing to merge).
 					const branch = text("branch", 200, false);
@@ -1630,8 +1760,8 @@ export class TicketStore {
 	}
 
 	/**
-	 * One picture of the blocker ticket `id` is about to report (FOX-312): a
-	 * frame each, kept in memory until the blocker names their `upload`. A
+	 * One picture of the blocker or artifact ticket `id` is about to report
+	 * (FOX-312): a frame each, kept in memory until that names their `upload`. A
 	 * new upload drops the ticket's last one.
 	 */
 	addBlockerImage(id: number, args: Record<string, unknown>) {
@@ -1649,7 +1779,7 @@ export class TicketStore {
 		this.#uploads.set(id, { upload, images: next });
 	}
 
-	/** A blocker's args with the pictures sent before it in place of their `upload`. */
+	/** A blocker's or an artifact's args with the pictures sent before it in place of their `upload`. */
 	#uploaded(id: number, args: Record<string, unknown>) {
 		const ref = args.images as { upload?: unknown; count?: unknown } | null;
 		if (typeof ref?.upload !== "string") return args;
@@ -1657,7 +1787,7 @@ export class TicketStore {
 		// E.g. the hub restarted in between.
 		if (got?.upload !== ref.upload || got.images.length !== ref.count)
 			throw new TicketError(
-				"the blocker's images did not all arrive; report the blocker again",
+				"the images did not all arrive; run the command again",
 			);
 		this.#uploads.delete(id);
 		return { ...args, images: got.images };
@@ -1826,7 +1956,7 @@ function imagesIn(
 	return images;
 }
 
-/** A blocker's optional `images`: like a ticket's, but one may be an animation (FOX-293). */
+/** A blocker's or an artifact's optional `images`: like a ticket's, but one may be an animation (FOX-293). */
 function blockerImagesIn(
 	args: Record<string, unknown>,
 ): BlockerImage[] | undefined {

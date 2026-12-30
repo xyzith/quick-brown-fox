@@ -160,7 +160,7 @@ export function blockerImagesProblem(
 			size += decodedSize(pic.data);
 		}
 		if (size > IMAGE_MAX_BYTES)
-			return `Image too large: ${kb(size)}; each of a blocker's images may be ${kb(IMAGE_MAX_BYTES)}`;
+			return `Image too large: ${kb(size)}; each image may be ${kb(IMAGE_MAX_BYTES)}`;
 	}
 	return imageCountProblem(images.length, 0, "blocker");
 }
