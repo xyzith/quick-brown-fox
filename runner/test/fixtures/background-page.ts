@@ -71,6 +71,8 @@ export class BackgroundPage {
 		>("session.create", { cwd: w.home, prompt: "first message" });
 		const o = await phonePage(w, w.http);
 		await o.page.evaluate('localStorage.setItem("fox.theme", "fox")');
+		// The mascot reads the tickets too, but only while she is shown (FOX-318).
+		await o.page.evaluate('localStorage.setItem("fox.mascot", "shown")');
 		await o.page.reload();
 		await o.page
 			.locator("fox-session-list button")

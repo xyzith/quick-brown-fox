@@ -44,11 +44,12 @@ const pictureNames = (round: Frame[]) => [
 
 /**
  * <fox-mascot> (FOX-288): Brom Fox, in front of the page in either theme once
- * the header's logo has shown her (FOX-318); hidden until then. She stands in the pose of what goes on, walks to another place now and then, and
- * leaves when the mouse comes near (FOX-313); when a ticket starts she runs one
- * lap from where she stands (FOX-302). There is only ever one of her. Under
- * reduced motion she stays in the corner. On a phone it is empty; while
- * hidden too, and then it loads nothing, neither pictures nor tickets.
+ * the header's logo has shown her (FOX-318); hidden until then. She stands in
+ * the pose of what goes on, walks to another place now and then, and leaves
+ * when the mouse comes near (FOX-313); when a ticket starts she runs one lap
+ * from where she stands (FOX-302). There is only ever one of her. Under reduced
+ * motion she stays in the corner. On a phone it is empty; while she is hidden
+ * too, and then it loads nothing, neither pictures nor tickets.
  */
 export class FoxMascot extends HTMLElement {
 	#phone = matchMedia("(width <= 760px)");
