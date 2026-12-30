@@ -51,9 +51,40 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 | 狀態 | 主圖 | 其他動作格 | 播放方式（owner 看過的時間） |
 |---|---|---|---|
 | 待命 | `idle.webp`（伸懶腰打哈欠） | `idle-rest`（平常站著）、`idle-mid` | 平常停在 `idle-rest`，隔一陣子 `idle-mid` 220 ms → `idle` 1500 ms → `idle-mid` 220 ms |
-| 工作中 | `working.webp` | `working-type-1`～`3`、`working-look`（轉頭看你） | 打字四格輪流，每格 100～140 ms；偶爾 `working-look` 1500 ms |
-| 等回答 | `asking.webp`（湊近揮手） | `asking-wave-1`、`asking-wave-2` | `asking` → `1` → `2` → `2` → `1` → `asking`，每格 100 ms，揮三次後停一下 |
+| 工作中：打字 | `working.webp` | `working-type-1`～`3`、`working-look`（轉頭看你） | 打字四格輪流 20 次，每格 120 ms，再 `working-look` 1500 ms，一輪 11.1 秒 |
+| 工作中：托下巴思考 | `working-think.webp` | `working-think-tail-1`～`4`、`working-think-half`、`working-think-type-1`～`3` | 9 格，見「工作中的五種動作」 |
+| 工作中：翻看文件 | `working-papers.webp` | `working-papers-1`～`8` | 9 格，見「工作中的五種動作」 |
+| 工作中：坐在地上打字（面向左） | `working-sitl.webp` | `working-sitl-type-1`～`2`、`working-sitl-tail-1`～`3`、`working-sitl-down-1`～`2`（坐下） | 8 格，見「工作中的五種動作」 |
+| 工作中：坐在地上打字（面向右） | `working-sitr.webp` | `working-sitr-type-1`～`2`、`working-sitr-tail-1`～`3`、`working-sitr-down-1`～`2`（坐下） | 8 格，見「工作中的五種動作」 |
+| 工單 blocked | `blocked.webp`（一手扠腰、鄙視地看著你） | `blocked-sigh-1`～`5`、`blocked-hips-1`～`5`（嘆氣） | 11 格，瞪 8 秒嘆一次氣，見「工單 blocked 的嘆氣」 |
+| 對話在等回答 | `asking.webp`（湊近揮手） | `asking-wave-1`、`asking-wave-2` | `asking` → `1` → `2` → `2` → `1` → `asking`，每格 100 ms，揮三次後停一下 |
 | 完成 | `done.webp`（雙手抱胸、淡淡得意） | `done-breath-1`～`11`（深呼吸） | 換成這個姿勢時深呼吸一次（見「完成姿勢的深呼吸」），之後不動 |
+
+### 工單 blocked 的嘆氣
+
+`blocked*.webp`（FOX-324，瞪視是 owner 在第 2 輪選的 1 號，嘆氣是第 4 輪選的 3 號）。只要有工單 blocked 就播，對話同時在等回答也一樣。
+
+- 是兩個不同的姿勢互相切換，不是同一張圖壓低：瞪視要像「ゴミを見るような目」（下巴抬起、上眼皮壓低、虹膜小而沒有光、嘴角微微向下）；嘆氣是ため息的姿勢（閉眼、垂頭、耳朵垂下、肩膀垮下、兩手扠腰）。不皺眉、不張大嘴、不畫白煙。
+- 一輪 14 步、11780 ms，一直重複：`blocked` 8000 → 吸氣 `blocked-sigh-1` 160、`-2` 180、`-3` 420 → 閉眼 `blocked-sigh-4` 80 → 嘆氣 `blocked-hips-1` 90、`-2` 110、`-3` 160、`-4` 220、`-5` 1700 → 回來 `blocked-hips-4` 160、`-2` 110、`blocked-sigh-5` 90 → `blocked` 300。
+- 肩膀先抬高 8 px 再落到原位以下約 29 px，頭跟著低下（以 560×800 的圖計）。腿和靴子完全不動。
+
+### 工作中的五種動作
+
+有工單在跑時，每種動作把自己的一輪重複到約 1 分鐘（取最接近 60 秒的整數輪），再從其他四種平均隨機選下一種，不連續重複（FOX-324）。走動或換過狀態回來時，直接開始下一種。除了打字，都是 FOX-324 的圖。
+
+| 動作 | 一輪 | 重複 | 一輪的順序（ms） |
+|---|---|---|---|
+| 打字 | 11100 ms | 5 次 | 見上表 |
+| 托下巴思考 | 8840 ms | 7 次 | `think` 900 → 尾巴 `tail-1`～`4` 再回到 `1`，每格 190 → `think` 500 → 尾巴再一次 → `think` 600 → `half` 140 → 打字（`type-1` 120、`3` 110、`2` 90、`1` 130、`2` 90、`3` 110）6 次 → `half` 140 |
+| 翻看文件 | 9850 ms | 6 次 | 翻三張，每張先看 2200／1500／2700，再翻過去放手，紙飄走消失：`1`～`8` 是 130、170、130、130、140、140、150、160 |
+| 坐著打字（面向左） | 7450 ms | 8 次 | 打字（主圖 120、`type-2` 110、`type-1` 90、主圖 130、`type-1` 90、`type-2` 110）5 次 → 主圖 500 → 尾巴 `tail-1`～`3` 再回到 `1`，每格 190 → 主圖 500 → 打字 3 次 → 主圖 300 |
+| 坐著打字（面向右） | 5530 ms | 11 次 | 同上，打字是主圖 90、`type-1` 120、主圖 80、`type-2` 120 |
+
+- 坐下和站起來：開始時播 `down-1` 200 → `down-2` 200；結束時，或坐著要走、跑、換狀態時，倒著播 `down-2` 150 → `down-1` 150（共 0.3 秒），站起來才接下一個動作。
+- 坐著時頭、身體、手腳和 `working.webp` 一樣大，裙底是深色短褲。尾巴從後腰長出、貼著身體，所以在背的那一側：面向畫面左邊時在右邊，面向右邊時在左邊。
+- 每種動作的輪廓在寬 110 px 時要分得出來；新增動作時也一樣。
+- 減少動態效果時只顯示 `working.webp`。
+- 這兩節的時間要和 `hub/web/src/mascot-pose.ts` 的 `ROUNDS`、`ACTS` 一致。零件和動作數字在同資料夾的 `poses/`；`node art/characters/brom-fox/poses/render.mjs` 重新產出 blocked 和四種新動作的圖，用法寫在檔頭。
 
 ### 完成姿勢的深呼吸
 

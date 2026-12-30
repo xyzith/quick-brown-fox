@@ -16,7 +16,14 @@ import {
 	stroll,
 	wayOf,
 } from "./mascot-moves.ts";
-import { type Frame, type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
+import {
+	actFrames,
+	type Frame,
+	nextAct,
+	type Pose,
+	ROUNDS,
+	TicketWatch,
+} from "./mascot-pose.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { LS } from "./repos.ts";
 
@@ -39,9 +46,18 @@ async function picture(name: string): Promise<HTMLImageElement> {
 	return img;
 }
 
-const pictureNames = (round: Frame[]) => [
-	...new Set(round.map(([name]) => name)),
+const pictureNames = (frames: Frame[]) => [
+	...new Set(frames.map(([name]) => name)),
 ];
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** The pose on screen: which picture shows, how to show another, and how she stands up from it. */
+interface Stage {
+	name: string;
+	show(name: string): void;
+	up: Frame[];
+}
 
 /**
  * <fox-mascot> (FOX-288): Brom Fox, in front of the page in either theme once
@@ -61,6 +77,10 @@ export class FoxMascot extends HTMLElement {
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
+	/** Undefined while she moves. */
+	#stage?: Stage;
+	/** What she does the next time she works (FOX-324). */
+	#act = nextAct(undefined, Math.random);
 	/** At her place, as big as a pose: holds the pose, or .mascot-run while she moves. */
 	#box = el("div.mascot");
 	#mouse = new Mouse();
@@ -211,6 +231,8 @@ export class FoxMascot extends HTMLElement {
 		try {
 			const sheets = [...new Set(cells.map(({ sheet }) => sheet))];
 			await Promise.all(sheets.map(picture)); // shown at once
+			this.#pose = undefined; // drawn anew after this, and one still loading must not replace her
+			await this.#standUp();
 			if (!this.#mayMove()) return;
 			const run = el("div.mascot-run");
 			run.style.backgroundImage = sheets
@@ -219,14 +241,13 @@ export class FoxMascot extends HTMLElement {
 			run.style.backgroundSize = sheets
 				.map((s) => `${SHEETS[s] * 100}% 100%`)
 				.join();
-			this.#pose = undefined; // one still loading must not replace her
 			for (const [name, px] of Object.entries(place ?? {}))
 				this.#box.style.setProperty(name, px);
 			this.#put(run);
 			this.#animation = this.#animate(run, cells, sheets);
 			// Fetched while she moves, or she would wait for them at her place.
 			const next = this.#poseNow();
-			if (next) void Promise.all(pictureNames(ROUNDS[next]).map(picture));
+			if (next) void Promise.all(pictureNames(this.#frames(next)).map(picture));
 			await this.#animation.finished.catch(() => {}); // cancelled: it ends early
 		} finally {
 			const moved = this.#animation !== undefined;
@@ -275,6 +296,7 @@ export class FoxMascot extends HTMLElement {
 	/** The only one on screen from now on; the pose before it plays no further. */
 	#put(...now: HTMLElement[]) {
 		clearTimeout(this.#frameTimer);
+		this.#stage = undefined;
 		const came = now.length > 0 && !this.#box.childElementCount;
 		this.#box.replaceChildren(...now);
 		if (!now.length) this.#box.remove();
@@ -305,24 +327,61 @@ export class FoxMascot extends HTMLElement {
 		void this.#show(pose);
 	}
 
-	/** Swaps to `pose` once all its pictures are there, then plays them. */
+	/** What `pose` plays, from its start: a round, or while she works a whole act. */
+	#frames(pose: Pose): Frame[] {
+		if (this.#still.matches) return ROUNDS[pose].slice(0, 1);
+		return pose === "working" ? actFrames(this.#act) : ROUNDS[pose];
+	}
+
+	/** When she sits: up on her feet, from the picture on screen on (FOX-324). */
+	async #standUp() {
+		const stage = this.#stage;
+		if (!stage?.up.length || this.#still.matches) return;
+		clearTimeout(this.#frameTimer);
+		const at = stage.up.findIndex(([name]) => name === stage.name);
+		for (const [name, ms] of stage.up.slice(Math.max(at, 0))) {
+			stage.show(name);
+			await sleep(ms);
+		}
+	}
+
+	/** Swaps to `pose` once all its pictures are there and she stands, then plays them. */
 	async #show(pose: Pose) {
-		const round = this.#still.matches ? ROUNDS[pose].slice(0, 1) : ROUNDS[pose];
-		const names = pictureNames(round);
+		const act = this.#act;
+		const frames = this.#frames(pose);
+		const names = pictureNames(frames);
 		const imgs = await Promise.all(names.map(picture));
 		if (pose !== this.#pose) return;
-		const show = (name: string) => {
-			for (const [i, img] of imgs.entries())
-				img.classList.toggle("on", names[i] === name);
+		await this.#standUp();
+		if (pose !== this.#pose) return;
+		const working = pose === "working" && frames.length > 1;
+		const stage: Stage = {
+			name: names[0],
+			show(name) {
+				this.name = name;
+				for (const [i, img] of imgs.entries())
+					img.classList.toggle("on", names[i] === name);
+			},
+			up: (working && act.up) || [],
 		};
-		show(names[0]);
+		stage.show(names[0]);
 		this.#put(...imgs);
-		if (round.length < 2) return;
+		this.#stage = stage;
+		if (frames.length < 2) return;
+		if (working) {
+			this.#act = nextAct(act, Math.random);
+			// Fetched meanwhile, or she would wait for them at the end of this one.
+			void Promise.all(pictureNames(actFrames(this.#act)).map(picture));
+		}
 		const play = (i: number) => {
-			const [name, ms] = round[i];
-			show(name);
+			if (i === frames.length) {
+				if (working) return void this.#show(pose); // the next act
+				i = 0;
+			}
+			const [name, ms] = frames[i];
+			stage.show(name);
 			if (ms === Infinity) return; // the round ends on it
-			this.#frameTimer = setTimeout(play, ms, (i + 1) % round.length);
+			this.#frameTimer = setTimeout(play, ms, i + 1);
 		};
 		play(0);
 	}

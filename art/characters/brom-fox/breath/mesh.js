@@ -23,11 +23,11 @@ const UNDER = [606, 622];
 /** What a tilting head turns around. */
 const NAPE = [290, 219];
 
-const clamp = (v) => Math.min(1, Math.max(0, v));
-const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-const mix = (a, b, t) => a + (b - a) * t;
+export const clamp = (v) => Math.min(1, Math.max(0, v));
+export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+export const mix = (a, b, t) => a + (b - a) * t;
 /** The value at `at` on a line of [at, value, …] points; flat past its ends. */
-const along = (line, at, k = 1) => {
+export const along = (line, at, k = 1) => {
 	if (at <= line[0][0]) return line[0][k];
 	const i = line.findIndex((p) => p[0] >= at);
 	if (i < 0) return line[line.length - 1][k];
@@ -54,11 +54,14 @@ function move(k, x, y) {
 }
 
 /** Draws the picture (ImageData) with its mesh moved as cell `k` says, into a new ImageData of the same size. */
-export function bend(picture, k) {
+export const bend = (picture, k) => warp(picture, (x, y) => move(k, x, y));
+
+/** Draws any picture with each point (x, y) of its mesh moved by `move(x, y)`: [right, down]. */
+export function warp(picture, move) {
 	const { width: W, height: H, data } = picture;
 	const cols = Math.ceil(W / STEP) + 2, rows = Math.ceil(H / STEP) + 2;
 	const mesh = new Float64Array(cols * rows * 2);
-	for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) mesh.set(move(k, c * STEP, r * STEP), (r * cols + c) * 2);
+	for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) mesh.set(move(c * STEP, r * STEP), (r * cols + c) * 2);
 	const at = (x, y, n) => {
 		const c = Math.min(cols - 2, Math.max(0, Math.floor(x / STEP))), r = Math.min(rows - 2, Math.max(0, Math.floor(y / STEP)));
 		const u = x / STEP - c, v = y / STEP - r, i = (r * cols + c) * 2 + n;
