@@ -62,7 +62,7 @@ before(async () => {
 				live.push({ id, seq, event: event as { type: string } }),
 			exit: (id) => exits.push(id),
 		},
-		{ maxLineBytes: 3000, historyBytes: 4000, sandbox: emptyHomeSandbox() },
+		{ maxLineBytes: 3200, historyBytes: 4000, sandbox: emptyHomeSandbox() },
 	);
 });
 
@@ -477,7 +477,7 @@ describe("SessionManager", () => {
 });
 
 /** A second SessionManager on the same state dir: the runner after a restart. */
-function manager(maxLineBytes = 3000) {
+function manager(maxLineBytes = 3200) {
 	const events: { id: string; seq: number; event: { type: string } }[] = [];
 	const m = new SessionManager(
 		tmp,
@@ -731,7 +731,7 @@ describe("questions (can_use_tool)", () => {
 	});
 
 	test("only a ticket's own session compacts against a 200k window (FOX-115)", async () => {
-		// The init line carries argv, a ticket's prompt included: past 3000 bytes.
+		// The init line carries argv, a ticket's prompt included: past the default cap.
 		const { sm: q, live: evs } = manager(200_000);
 		const all = evs as unknown as Ev[];
 		const envOf = (sid: string) => {

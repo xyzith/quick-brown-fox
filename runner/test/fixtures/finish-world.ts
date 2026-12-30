@@ -228,7 +228,9 @@ export async function finishWorld(
 		nova: { configDir: join(dir, "nova-config"), stateDir: join(dir, "nova") },
 		rho: { configDir: join(dir, "rho-config"), stateDir: join(dir, "rho") },
 	};
-	const homes = { nova: join(dir, "nova-home"), rho: join(dir, "rho-home") };
+	// Short: unix sockets are opened in a sandboxed session's temp dir in
+	// there, and node cuts a socket path at 107 characters.
+	const homes = { nova: join(dir, "n"), rho: join(dir, "r") };
 	const clones = {
 		nova: join(homes.nova, REL),
 		rho: join(homes.rho, REL),

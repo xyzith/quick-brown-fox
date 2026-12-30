@@ -347,7 +347,7 @@ const init = () => out({
 		),
 	),
 	pid: process.pid,
-	run: crypto.randomUUID(),
+	run: crypto.randomUUID().slice(0, 8),
 	fakeConfig: fakeConfig(),
 });
 const tasks = (list) =>

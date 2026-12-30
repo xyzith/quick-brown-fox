@@ -38,7 +38,7 @@ import {
 } from "./fixtures/sandbox-weekly.ts";
 import { jsonLines } from "./fixtures/turns.ts";
 
-before(() => finishSetup("sbx-", { web: true }));
+before(() => finishSetup("s-", { web: true }));
 afterEach(sandboxTeardown);
 after(closeBrowser);
 

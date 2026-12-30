@@ -32,7 +32,7 @@ import {
 } from "./fixtures/sandbox.ts";
 import { git, waitFor } from "./fixtures/util.ts";
 
-before(() => finishSetup("sbx-"));
+before(() => finishSetup("s-"));
 afterEach(sandboxTeardown);
 
 describe("a ticket session's sandbox (FOX-316)", () => {
@@ -87,11 +87,15 @@ describe("a ticket session's sandbox (FOX-316)", () => {
 		const w = await sandboxWorld();
 		await sandboxRunner(w);
 		const file = join(w.home, "from-systemd.txt");
+		// A write, not `true`: where the tests run as root already (the Claude
+		// cloud), sudo starts but must gain nothing.
+		const byRoot = `/etc/fox-sandbox-test-${process.pid}`;
 		const steps = {
-			sudo: "sudo -n true",
+			sudo: `sudo -n touch ${byRoot}`,
 			systemd: `timeout 20 systemd-run --user --wait --collect touch '${file}'`,
 		};
-		const outside = stepsOf(await shOutside(w, stepsScript(steps)), steps);
+		const bus = { systemd: steps.systemd };
+		const outside = stepsOf(await shOutside(w, stepsScript(bus)), bus);
 		if (outside.systemd.exit === 0)
 			assert.ok(existsSync(file), "systemd-run works outside");
 		else
@@ -105,10 +109,11 @@ describe("a ticket session's sandbox (FOX-316)", () => {
 			const r = await shTicket(w, "Get out", stepsScript(all));
 			const got = stepsOf(r, all);
 			assert.notEqual(got.sudo.exit, 0, `sudo: ${got.sudo.out}`);
+			assert.ok(!existsSync(byRoot), "nothing was written as root");
 			// Asking for a password means sudo ran as root.
-			assert.match(
+			assert.doesNotMatch(
 				got.sudo.out,
-				/no new privileges|effective uid|setuid|uid 0|not found|denied|not permitted/i,
+				/password is required|terminal is required/i,
 				"sudo itself is off, not just waiting for a password",
 			);
 			assert.notEqual(got.systemd.exit, 0, `systemd-run: ${got.systemd.out}`);

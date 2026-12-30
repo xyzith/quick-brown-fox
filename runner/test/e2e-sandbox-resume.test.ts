@@ -29,7 +29,7 @@ import {
 } from "./fixtures/sandbox.ts";
 import { waitFor } from "./fixtures/util.ts";
 
-before(() => finishSetup("sbx-"));
+before(() => finishSetup("s-"));
 afterEach(sandboxTeardown);
 
 /** The same steps, told apart by `tag`. */

@@ -24,7 +24,7 @@ import {
 	shTicket,
 } from "./fixtures/sandbox.ts";
 
-before(() => finishSetup("sbx-"));
+before(() => finishSetup("s-"));
 afterEach(sandboxTeardown);
 
 const E2E_FILE = "fake.e2e.ts";

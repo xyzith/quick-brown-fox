@@ -28,7 +28,7 @@ import {
 } from "./fixtures/sandbox-weekly.ts";
 import { git, waitFor } from "./fixtures/util.ts";
 
-before(() => finishSetup("sbx-"));
+before(() => finishSetup("s-"));
 afterEach(sandboxTeardown);
 
 /** A check of `fox` has come due on NOVA; its session's first turn ran `script`. `before` runs with the runner up. */
