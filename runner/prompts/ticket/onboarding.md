@@ -29,7 +29,20 @@ If your ticket does not ask for these files and one you need is missing, do not 
 - Exit 0 only when everything passed.
 - A ticket's run is killed after 28 minutes; in the daily full test (both scripts in full, on the base branch) each script has 60 minutes. A killed run keeps the counts of the tests that finished and is marked timed out.
 - `TMPDIR` is an empty directory of this run's own, removed when the run ends (passed, failed or killed): tests may leave files there, and must make their temporary files under it, not under a fixed `/tmp`.
+- They run in the sandbox described below: what they need must be in the checkout, the package caches or installed on the machine.
 - Do not count on files that are only on this machine. When the runner's clone has the remote `fox-sync` (every clone Quick Brown Fox makes has it), the tests run in a new temporary checkout, possibly on another machine: it has the files of your worktree that git does not ignore (committed or not) plus what `.fox/worktree-setup` makes, nothing else.
+
+### The sandbox
+
+Every `.fox/` script a runner runs, and the ticket's session itself, runs in a bubblewrap sandbox:
+
+- Writable: the checkout, `/tmp` (the run's own, empty directory, also `TMPDIR`) and the package caches `~/.npm`, `~/.cache` (except Playwright's browsers in `~/.cache/ms-playwright`) and `~/.cargo`'s `registry` and `git`. The rest of home is read-only, so a script cannot install a tool there: a tool the repo needs on every runner is a manual step (`ticket manual`).
+- Not there: `~/.ssh`, the `gh` login, `~/.git-credentials`, `~/.netrc`, and the ticket system's own settings and data. A script cannot fetch from or push to a remote that needs a login.
+- Not possible: `sudo`, `systemctl --user`, D-Bus, a program of a Windows host, seeing or ending a process outside. When the script ends, whatever it left running ends too.
+- git: commits work, the repo's `.git/config` and hooks cannot be changed. What needs more than a commit fails: `git worktree add`, `git submodule update --init`, `git branch -D`, `git gc`. Tests that need those make a repo of their own under `TMPDIR`.
+- The network works as usual, a port on `127.0.0.1` is the machine's.
+
+The Claude cloud runs the same scripts without this sandbox. The deploy script is not in it either.
 
 ### `.fox/test-unit`
 

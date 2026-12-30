@@ -40,6 +40,7 @@ A runner may share the hub's machine. Runners open no port: they connect out to 
 - Linux with systemd, on the hub's machine and on every runner's.
 - Node 22 with npm on each of them. The defaults expect nvm's 22.23.4; another Node 22 is a setting (below).
 - git, and a git remote all these machines can reach, such as a GitHub repo holding your own copy of this one. Runners push finished work to the remotes of the repos they work on, so their key needs write access there.
+- bubblewrap on each runner's machine (`sudo apt install bubblewrap`), allowed to create user namespaces as a normal user. Ticket sessions and the repos' `.fox/` scripts run in its sandbox. Without it a runner takes no tickets and runs no tests or weekly check, and its line in the Tickets tab says why (some systems, such as Ubuntu 24.04 with its default AppArmor settings, block those namespaces until you allow them for `bwrap`).
 - The `claude` CLI on each runner's machine, with a Claude account. (The `grok` CLI is optional, for Grok agents.)
 - A domain on Cloudflare, with a Cloudflare Tunnel to the hub's machine. Cloudflare Access is required: the hub accepts only requests carrying a valid Access token, and there is no other login.
 - For the page, the latest Chrome. Other browsers are not supported.
@@ -166,10 +167,18 @@ What protects it:
 - The hub listens on loopback only and checks the Access token of every request itself (signature, issuer, audience, expiry), then the email against `OWNER_EMAILS`.
 - The service token only lets a runner knock. Which runner it is comes from its own key, which you approve by hand.
 - Commands to a runner are signed by a paired browser and checked by the runner. The hub only passes them on: it cannot make up or change one.
+- Ticket sessions, the weekly check's session and the repos' `.fox/` scripts run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox. Nobody watches these while they work.
+  - They can write their own git worktree, a temporary directory, the package caches (`~/.npm`, `~/.cache`, `~/.cargo`) and the agent CLI's own state. In the repo's `.git` they can commit, but not change `config` or `hooks`. The rest of the home directory is read-only, the agent CLI's global settings included. The weekly check cannot write the repo at all.
+  - They do not see `~/.ssh`, the `gh` login, the hub's and the runner's settings, keys and pairing data, or the tickets' database and its snapshots.
+  - They cannot use `sudo` or the systemd user bus, nor reach a process outside the sandbox.
+  - If the sandbox cannot be created, nothing runs; there is no fallback without it.
 
 What it does not protect against:
 
-- **Sessions run with the full permissions of the runner's user account.** Permission prompts are bypassed and there is no sandbox: a session can read, change and delete whatever that account can, its ssh keys and logins included, and can use the network. Use a dedicated account or machine if that is too much.
+- **What you start yourself in the page runs with the full permissions of the runner's user account**: chats, planners and other conversations have no sandbox and no permission prompts, and can read, change and delete whatever that account can, its ssh keys and logins included. Use a dedicated account or machine if that is too much.
+- **The deploy script runs outside the sandbox too**, after you press Accept, with the account's full permissions. It is the one you signed in the Repos tab, but it usually runs code from the repo, the accepted ticket's included.
+- The sandbox does not limit the network, and a sandboxed session can read the agent CLI's own login, the repo and every file in the home directory not named above. A session that is led astray can still send those somewhere.
+- What sandboxed work leaves in the package caches is used by later runs, and by you if you use the same caches.
 - Sessions are told not to `git push`, and the plain command is denied. That is a speed bump, not a wall.
 - A session reads the repo, web pages and tool output, and text in them can try to steer it. Only add repos you trust, and read the changes before you press Accept.
 - The hub also serves the page whose code does the signing. Someone who takes over the hub or its Cloudflare account can serve a changed page, and that page could sign commands the next time you open it.

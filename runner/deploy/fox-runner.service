@@ -8,6 +8,8 @@
 #      shared). The repos come from the hub (FOX-128): each is cloned
 #      (remote fox-sync) at its path under ~ on first use, once its
 #      settings are signed in the Repos tab; an existing clone is used.
+#      bubblewrap too (sudo apt install bubblewrap; FOX-316): without a
+#      working bwrap the runner takes no tickets and says so in /admin.
 #   2. ~/.config/fox-runner/env (chmod 600): HUB_URL (wss://<hub host>/runner/ws),
 #      CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET (the shared runner
 #      service token), and optionally RUNNER_NAME=<name> (the name the
