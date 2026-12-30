@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { test } from "node:test";
-import type { TicketStatus } from "../../shared/src/index.ts";
+import type { ManualStep, TicketStatus } from "../../shared/src/index.ts";
 import {
 	ACTS,
 	actFrames,
@@ -13,7 +13,11 @@ import {
 } from "../web/src/mascot-pose.ts";
 
 const list = (...statuses: TicketStatus[]) =>
-	statuses.map((status, i) => ({ id: i + 1, status }));
+	statuses.map((status, i) => ({
+		id: i + 1,
+		status,
+		manualSteps: [] as ManualStep[],
+	}));
 
 test("TicketWatch: a ticket that becomes running is a start; the first list and a same list are not", () => {
 	const w = new TicketWatch();
@@ -39,6 +43,28 @@ test("TicketWatch: the pose is blocked, then asking, then just done for its time
 	assert.equal(w.pose(true, 2000), "blocked", "a chat waits too");
 	w.update(list("done", "cancelled", "done"), 3000);
 	assert.equal(w.pose(false, 1000 + DONE_MS), "idle");
+});
+
+test("TicketWatch: she waves for a ticket in review or with manual steps left, unless one runs", () => {
+	const pose = (tickets: ReturnType<typeof list>) => {
+		const w = new TicketWatch();
+		w.update(tickets, 0);
+		return w.pose(false, 0);
+	};
+	const withStep = (status: TicketStatus, step: Partial<ManualStep>) => {
+		const [ticket] = list(status);
+		const base = { id: "M1", title: "t", note: "n", by: "agent", at: "" };
+		ticket.manualSteps = [{ ...base, when: "after", ...step } as ManualStep];
+		return ticket;
+	};
+	assert.equal(pose(list("review", "done")), "asking");
+	assert.equal(pose(list("review", "running")), "working");
+	assert.equal(pose(list("review", "blocked")), "blocked");
+	const left = withStep("done", {});
+	assert.equal(pose([left]), "asking");
+	assert.equal(pose([left, { ...list("running")[0], id: 2 }]), "working");
+	assert.equal(pose([withStep("done", { doneAt: "x" })]), "idle");
+	assert.equal(pose([withStep("ready", {})]), "idle", "not done yet");
 });
 
 test("the done pose breathes once, about 3 s, from the done picture and back to it for good", () => {

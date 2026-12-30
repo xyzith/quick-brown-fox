@@ -1,4 +1,4 @@
-import type { Ticket } from "../../../shared/src/index.ts";
+import { manualLeft, type Ticket } from "../../../shared/src/index.ts";
 
 /** What the mascot does (FOX-288); each has its own pictures in hub/web/assets/fox/. */
 export type Pose = "blocked" | "asking" | "done" | "working" | "idle";
@@ -8,13 +8,15 @@ export type Frame = [picture: string, ms: number];
 /** How long she shows that a ticket is done. */
 export const DONE_MS = 30_000;
 
-type Seen = Pick<Ticket, "id" | "status">;
+type Seen = Pick<Ticket, "id" | "status" | "manualSteps">;
 
 /** What each new ticket list means for her: the pose, and whether a ticket just started. */
 export class TicketWatch {
 	#before?: Map<number, Ticket["status"]>;
 	#blocked = false;
 	#running = false;
+	/** A ticket waits for the owner: in review, or done with manual steps left (FOX-326). */
+	#waiting = false;
 	#doneUntil = 0;
 
 	/** Takes a list loaded at `now`; true = a ticket started since the one before (the first only says how things are). */
@@ -26,17 +28,19 @@ export class TicketWatch {
 		if (became("done")) this.#doneUntil = now + DONE_MS;
 		this.#blocked = tickets.some((t) => t.status === "blocked");
 		this.#running = tickets.some((t) => t.status === "running");
+		this.#waiting = tickets.some((t) => t.status === "review" || manualLeft(t));
 		const started = became("running");
 		this.#before = new Map(tickets.map((t) => [t.id, t.status]));
 		return started;
 	}
 
-	/** The first that holds: a ticket is blocked, a chat waits (`asking`), done just now, a ticket runs, nothing. */
+	/** The first that holds: a ticket is blocked, a chat waits (`asking`), done just now, a ticket runs, a ticket waits for the owner, nothing. */
 	pose(asking: boolean, now: number): Pose {
 		if (this.#blocked) return "blocked";
 		if (asking) return "asking";
 		if (now < this.#doneUntil) return "done";
-		return this.#running ? "working" : "idle";
+		if (this.#running) return "working";
+		return this.#waiting ? "asking" : "idle";
 	}
 }
 

@@ -30,8 +30,8 @@ import { LS } from "./repos.ts";
 /** Whether she is shown, kept in this browser: "shown", or anything else for hidden. */
 const MASCOT_KEY = "fox.mascot";
 
-/** A cell's width as a share of her pose's, a 256th of it: app.css makes .mascot-run 146% wide. */
-const UNIT = 1.46 / 256;
+/** A cell's width as a share of her pose's, a 256th of it: app.css makes .mascot-run 140% wide. */
+const UNIT = 1.4 / 256;
 
 /** How long she stands before a stroll: 1 to 3 minutes. */
 const restMs = () => (1 + Math.random() * 2) * 60_000;

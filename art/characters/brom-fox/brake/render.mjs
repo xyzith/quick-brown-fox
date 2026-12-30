@@ -57,7 +57,7 @@ const { picture, cells, moves } = await page.evaluate(async ({ rig, gait, keys, 
 	};
 	for (const r of run) await scene(draw(r.pose), r.at, r.ms);
 	for (const [i, k] of BRAKE.entries()) await scene(drawn[i], k.at, k.ms);
-	for (const src of working) { const img = new Image(); img.src = src; await img.decode(); await scene(img, 0, 120, 256 / 1.46, (256 / 1.46) * (800 / 560)); }
+	for (const src of working) { const img = new Image(); img.src = src; await img.decode(); await scene(img, 0, 120, 256 / 1.4, (256 / 1.4) * (800 / 560)); }
 
 	const round = Math.round, deg = (a) => round((a * 180) / Math.PI);
 	const moves = [...run.map((r) => ({ cell: "run", at: r.at, ms: r.ms, pose: r.pose })), ...BRAKE.map((k, i) => ({ cell: `brake ${i + 1}`, at: k.at, ms: k.ms, pose: poses[i] }))].map(({ cell, at, ms, pose: P }) => {
