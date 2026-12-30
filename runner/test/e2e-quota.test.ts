@@ -26,7 +26,7 @@ import { Runner, type RunnerOptions } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, OWNER, ownerHeaders, TEAM } from "./fixtures/access.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
-import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -92,6 +92,7 @@ before(async () => {
 	store.add(runnerKey.pub, "NOVA", "nova");
 	makeRunner = (o = {}) =>
 		new Runner({
+			home: homeIn(tmp),
 			paths,
 			hubUrl: `${base}/runner/ws`,
 			hubHeaders: async () => ({

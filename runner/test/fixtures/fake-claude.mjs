@@ -88,7 +88,7 @@ import {
 	realpathSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { artTurn } from "./art-script.mjs";
@@ -150,8 +150,8 @@ if (process.argv[2] === "update") {
 //           CLAUDE_CONFIG_DIR or null, account: that dir's .credentials.json
 //           claudeAiOauth.accountUuid, settings: its settings.json parsed,
 //           plugins: the names in its plugins/} (null where absent; nothing
-//           read without CLAUDE_CONFIG_DIR). With CLAUDE_CONFIG_DIR under the
-//           OS tmp dir (a test's, never a real config dir) a session (not
+//           read without CLAUDE_CONFIG_DIR). With CLAUDE_CONFIG_DIR outside
+//           the real home (a test's, never a real config dir) a session (not
 //           the quota probe) appends every stdout line to its transcript
 //           <dir>/projects/<cwd with every non-alphanumeric char as "-">/<session id>.jsonl.
 if (process.argv[2] === "auth") {
@@ -295,14 +295,13 @@ const fakeConfig = () => {
 		plugins,
 	};
 };
-const tmpRoot = realpathSync(tmpdir());
+// Never in the real one. The runner's temp dir cannot say which is a test's: a
+// sandboxed claude has a TMPDIR of its own (FOX-316).
 const transcript =
 	configDir &&
 	!probe &&
 	id &&
-	(configDir === tmpRoot ||
-		configDir.startsWith(`${tmpRoot}/`) ||
-		configDir.startsWith(`${tmpdir()}/`))
+	!realpathSync(configDir).startsWith(`${userInfo().homedir}/`)
 		? join(configDir, "projects", process.cwd().replace(/[^A-Za-z0-9]/g, "-"), `${id}.jsonl`)
 		: undefined;
 if (transcript) mkdirSync(dirname(transcript), { recursive: true });
@@ -348,6 +347,7 @@ const init = () => out({
 		),
 	),
 	pid: process.pid,
+	run: crypto.randomUUID(),
 	fakeConfig: fakeConfig(),
 });
 const tasks = (list) =>

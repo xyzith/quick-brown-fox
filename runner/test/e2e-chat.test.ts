@@ -39,7 +39,7 @@ import {
 import { connectDevice, startHub, type TestHub } from "./fixtures/hub.ts";
 import { noisyPng, png } from "./fixtures/png.mjs";
 import { namedRepos } from "./fixtures/repos.ts";
-import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 const named = namedRepos();
 const REPOS = named.repos;
@@ -101,6 +101,7 @@ before(async () => {
 	store.add(runnerKey.pub, "NOVA", "nova");
 	makeRunner = () =>
 		new Runner({
+			home: homeIn(tmp),
 			paths,
 			hubUrl: `${base}/runner/ws`,
 			hubHeaders: async () => ({

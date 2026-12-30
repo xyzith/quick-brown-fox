@@ -225,3 +225,14 @@ export function tamperTicket(
 		db.close();
 	}
 }
+
+/**
+ * A home of its own for a test's runner, made in `dir`: without one a runner
+ * uses the real home, which its sandbox hides parts of (this checkout may lie
+ * there) and whose ~/.claude it fills in (FOX-316).
+ */
+export function homeIn(dir: string): string {
+	const home = join(dir, "home");
+	mkdirSync(home, { recursive: true });
+	return home;
+}

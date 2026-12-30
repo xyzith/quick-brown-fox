@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { RESTART_FILE, Runner } from "../src/runner.ts";
+import { homeIn } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -21,6 +22,7 @@ test("a deploy's restart request: the runner stops and calls onRestart, once, an
 	};
 	let restarts = 0;
 	const runner = new Runner({
+		home: homeIn(tmp),
 		paths,
 		// Nothing listens there: the hub stays unreachable, which is fine here.
 		hubUrl: "ws://127.0.0.1:9/runner/ws",

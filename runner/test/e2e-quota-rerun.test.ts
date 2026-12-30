@@ -23,7 +23,7 @@ import { LEGACY_AGENT, writeAgents } from "../src/agents.ts";
 import type { RunnerPaths } from "../src/paths.ts";
 import { RESUME_TEXT } from "../src/quota.ts";
 import { Runner, type RunnerOptions } from "../src/runner.ts";
-import { sleep, waitFor } from "./fixtures/util.ts";
+import { homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -78,6 +78,7 @@ const runnerOpts = (
 	paths: RunnerPaths,
 	extra: Partial<RunnerOptions> = {},
 ): RunnerOptions => ({
+	home: homeIn(tmp),
 	paths,
 	hubUrl: `ws://127.0.0.1:${port}`,
 	hubHeaders: () => ({}),

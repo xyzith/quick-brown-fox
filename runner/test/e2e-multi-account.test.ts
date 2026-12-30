@@ -571,10 +571,10 @@ describe("several runners on one machine, one Claude account each (FOX-107)", ()
 			false,
 			"the login stays Beta's own",
 		);
-		assert.equal(
-			await lstat(join(bDir, "skills")).catch(() => undefined),
-			undefined,
-			"nothing made for what ~/.claude does not have",
+		assert.deepEqual(
+			await readdir(join(bDir, "skills")),
+			[],
+			"what ~/.claude does not have is made there empty, and linked",
 		);
 		const d = await deviceFor(w);
 		const sid = await turnOn(d, "b", "with shared settings");

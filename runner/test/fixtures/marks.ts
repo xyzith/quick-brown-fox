@@ -35,7 +35,7 @@ import {
 import { connectDevice, restartTo, startHub, type TestHub } from "./hub.ts";
 import { namedRepos } from "./repos.ts";
 import { FAKE_CLAUDE } from "./session-env.ts";
-import { git, gitRepo, waitFor } from "./util.ts";
+import { git, gitRepo, homeIn, waitFor } from "./util.ts";
 
 const MINUTE = 60_000;
 /** How long the page may take to show something: short, so a RED run is quick. */
@@ -119,6 +119,7 @@ export class MarkWorld {
 
 	#newRunner() {
 		return new Runner({
+			home: homeIn(this.#tmp),
 			paths: this.#paths,
 			hubUrl: `${this.#hub.base}/runner/ws`,
 			hubHeaders: async () => ({

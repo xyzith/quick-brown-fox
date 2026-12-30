@@ -23,7 +23,7 @@ import { workerCall } from "../../src/worker-cli.ts";
 import { jwt, ownerHeaders } from "../fixtures/access.ts";
 import type { MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
-import { waitFor } from "../fixtures/util.ts";
+import { homeIn, waitFor } from "../fixtures/util.ts";
 
 export function register(ctx: MainCtx) {
 	const { CN, FAKE, NO_SESSION, REPOS, restartTo, runnerLog } = ctx;
@@ -381,6 +381,7 @@ export function register(ctx: MainCtx) {
 		>("session.list", {});
 		const sessionId = sessions[sessions.length - 1].sessionId;
 		const restarted = new Runner({
+			home: homeIn(ctx.tmp),
 			paths: ctx.paths,
 			hubUrl: `${ctx.base}/runner/ws`,
 			hubHeaders: async () => ({

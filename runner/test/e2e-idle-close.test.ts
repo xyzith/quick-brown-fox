@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterEach, before, describe, test } from "node:test";
 import type { DeviceClient } from "../src/devtools/device.ts";
 import { RESUME_TEXT } from "../src/quota.ts";
-import { processAlive } from "./fixtures/cancel-cleanup.ts";
+import { claudePid, processAlive } from "./fixtures/cancel-cleanup.ts";
 import {
 	type ClaudeInit,
 	claudeConfigOf,
@@ -93,11 +93,11 @@ async function closedAfterTurn(
 	return tr;
 }
 
-/** A new claude for the same session id, resumed, other than `pid`. */
-async function resumedAfter(w: YieldWorld, sid: string, pid: number) {
+/** A new claude for the same session id, resumed, other than `run`. */
+async function resumedAfter(w: YieldWorld, sid: string, run: string) {
 	const init = await waitFor(async () => {
 		const i = (await claudeInits(w, "rho", sid)).at(-1);
-		return i && i.pid !== pid ? i : undefined;
+		return i && i.run !== run ? i : undefined;
 	}, `a new claude for ${sid}`);
 	assert.equal(init.session_id, sid, "the same session id");
 	assert.equal(init.resumed, true, "started with --resume");
@@ -123,7 +123,8 @@ async function waitingTicket(w: YieldWorld, d: DeviceClient, title: string) {
 		async () => (await sessionListed(d, "rho", s.sid))?.busy === true,
 		"the turn is in flight",
 	);
-	const pid = (await lastInit(w, s.sid)).pid;
+	const { run } = await lastInit(w, s.sid);
+	const pid = await claudePid(w, "rho", s.sid);
 	const { out } = await testUntilYield(w, s);
 	assert.equal(out.code, 0, out.text);
 	assert.equal(typeof out.res?.waitingTest, "string", `yielded: ${out.text}`);
@@ -134,7 +135,7 @@ async function waitingTicket(w: YieldWorld, d: DeviceClient, title: string) {
 		"the in-flight turn ended",
 		15_000,
 	);
-	return { ...s, job, pid };
+	return { ...s, job, pid, run };
 }
 
 /**
@@ -163,13 +164,14 @@ async function rejectedTicket(
 		"the quota resume is queued",
 	);
 	await sessionIdle(w, "rho", s.sid);
-	const pid = (await lastInit(w, s.sid)).pid;
+	const { run } = await lastInit(w, s.sid);
+	const pid = await claudePid(w, "rho", s.sid);
 	const tr = await closedAfterTurn(w, d, s, pid, claudeDir);
 	assert.ok(
 		w.live.rho?.quota.resumes.some((r) => r.sessionId === s.sid),
 		"the resume is still pending",
 	);
-	return { ...s, resume, pid, tr };
+	return { ...s, resume, pid, run, tr };
 }
 
 describe("a waiting ticket session's claude is closed after its turn and resumed when woken (FOX-173)", () => {
@@ -189,7 +191,7 @@ describe("a waiting ticket session's claude is closed after its turn and resumed
 		);
 		assert.match(m, /passed/i, m);
 		assert.ok(m.includes(CONTINUE), m);
-		await resumedAfter(w, a.sid, a.pid);
+		await resumedAfter(w, a.sid, a.run);
 		assert.equal(await transcriptOf(claudeDir, a.sid), tr, "same transcript");
 		const text = await readFile(tr, "utf8");
 		assert.ok(
@@ -215,20 +217,20 @@ describe("a waiting ticket session's claude is closed after its turn and resumed
 			async () => (await echoesOf(w, "rho", a.sid)).includes("owner says hi"),
 			"the session got the owner's message",
 		);
-		await resumedAfter(w, a.sid, a.pid);
+		await resumedAfter(w, a.sid, a.run);
 	});
 
 	test("a quota-paused ticket whose claude was closed: at the reset Rho resumes the same session id in a new claude with the resume message, in the same transcript [FOX-173 AC4]", async () => {
 		const w = await yieldWorld(500);
 		const { claudeDir, d } = await rhoWithDevice(w);
 		const s = await rejectedTicket(w, d, claudeDir, "FOX-173 AC4", 8);
-		const { pid, tr } = s;
+		const { run, tr } = s;
 		await waitFor(
 			async () => (await echoesOf(w, "rho", s.sid)).includes(RESUME_TEXT),
 			"the resume message at the reset",
 			30_000,
 		);
-		await resumedAfter(w, s.sid, pid);
+		await resumedAfter(w, s.sid, run);
 		assert.equal(await transcriptOf(claudeDir, s.sid), tr, "same transcript");
 		assert.ok((await readFile(tr, "utf8")).includes(RESUME_TEXT));
 	});

@@ -132,7 +132,7 @@ async function resumedWithMessage(
 	await sessionIdle(w, role, sid);
 	const inits = await claudeInits(w, role, sid);
 	assert.equal(inits.at(-1)?.resumed, true, "claude started with --resume");
-	assert.notEqual(inits.at(-1)?.pid, inits[0].pid, "a new claude");
+	assert.notEqual(inits.at(-1)?.run, inits[0].run, "a new claude");
 	return text;
 }
 

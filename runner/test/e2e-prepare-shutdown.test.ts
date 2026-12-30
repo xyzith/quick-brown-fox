@@ -306,7 +306,7 @@ describe("Prepare to shut down (FOX-262)", () => {
 			await sessionIdle(w, "nova", s.sid);
 			const inits = await claudeInits(w, "nova", s.sid);
 			assert.equal(inits.at(-1)?.resumed, true, "claude --resume");
-			assert.notEqual(inits.at(-1)?.pid, inits[0].pid, "a new claude");
+			assert.notEqual(inits.at(-1)?.run, inits[0].run, "a new claude");
 			await staysAt(w, s.sid, n + 1, "one message to go on", 1_000);
 			assert.equal(finishTicket(w, s.id).status, "running");
 		}

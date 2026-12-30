@@ -23,7 +23,7 @@ import type { RunnerPaths } from "../src/paths.ts";
 import { RESUME_TEXT } from "../src/quota.ts";
 import { Runner } from "../src/runner.ts";
 import { namedRepos } from "./fixtures/repos.ts";
-import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -131,6 +131,7 @@ describe("a hub that sends what it should not (fake hub, real runner)", () => {
 			{ mode: 0o600 },
 		);
 		r = new Runner({
+			home: homeIn(dir),
 			paths: fhPaths,
 			hubUrl: `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`,
 			hubHeaders: () => ({}),

@@ -40,7 +40,7 @@ import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
 import { startHub } from "./fixtures/hub.ts";
-import { git, gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { git, gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -140,6 +140,7 @@ async function bring(
 	const paths = await runnerDirs(w, id);
 	const logs: string[] = [];
 	const runner = new Runner({
+		home: homeIn(w.dir),
 		paths,
 		hubUrl: `${w.base}/runner/ws`,
 		hubHeaders: async () => ({
