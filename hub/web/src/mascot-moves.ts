@@ -96,6 +96,15 @@ export const SHEETS = {
 };
 export type Sheet = keyof typeof SHEETS;
 
+/**
+ * How far ahead of the middle of a cell her shadow lies (FOX-337), under her
+ * feet: her hip where they pass under it, further on where she stands on them.
+ * In the turn she stands like that in the last two cells, before them on her
+ * middle.
+ */
+const FEET = { walk: 8, run: 7, brake: 26, start: 19, stop: 19, turn: 0 };
+const TURNED = 3;
+
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
 const BRAKE_WAY = sum(BRAKE.map(([forward]) => forward));
 
@@ -179,6 +188,17 @@ export function legCells(legs: Leg[], unit: number): Cell[] {
 	}
 	turnTo(false);
 	return cells;
+}
+
+/** Where her shadow's middle is across in a cell, measured like the cell's own, and whether she is off the ground. */
+export function shadowOf({ sheet, cell, x }: Cell) {
+	const [gait, way] = sheet.split("-") as [keyof typeof FEET, string?];
+	const ahead = gait === "turn" && cell >= TURNED ? FEET.stop : FEET[gait];
+	return {
+		x: x + (way === "left" ? -ahead : ahead),
+		// The 5th, 6th, 11th and 12th cell of the run (art/characters/brom-fox/setting.md).
+		air: gait === "run" && cell % 6 > 3,
+	};
 }
 
 /** One lap (FOX-294): out over the right edge, in over the left, brake at her place. */
