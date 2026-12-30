@@ -22,7 +22,7 @@ const { chromium } = createRequire(import.meta.resolve("../../../../runner/packa
 const { values } = parseArgs({ options: { out: { type: "string" }, keys: { type: "string" }, right: { type: "boolean" } } });
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
 const png = (files) => Object.fromEntries(Object.entries(files).map(([n, f]) => [n, url(f, "image/png")]));
-const body = png({ torso: "../run/torso.png", arm: "../run/arm.png", leg: "../run/leg.png", skirt: "../run/skirt.png", tail: "../run/tail.png", front: "front.png", quarter: "quarter.png" });
+const body = png({ torso: "../run/torso.png", neck: "../run/neck.png", arm: "../run/arm.png", leg: "../run/leg.png", skirt: "../run/skirt.png", tail: "../run/tail.png", front: "front.png", quarter: "quarter.png" });
 // By the side she looks to in the cell. One that looks left is drawn looking right, with its head turned over, and the
 // finished cell is turned over: so all angles count forward and up, as in the other movements.
 const heads = { right: png({ headStand: "../walk/head.png", headQuarter: "../run/head.png", headFront: "head-front.png", headLeft: "head-quarter-left.png" }), left: png({ headStand: "../walk/head-left.png", headQuarter: "head-quarter-left.png", headFront: "head-front.png" }) };
@@ -37,7 +37,7 @@ const picture = await page.evaluate(async ({ rig, steps, keys, body, heads, righ
 	const stand = (sink = 0) => ({ ...keyPose(RIG, { ...STAND, hip: [STAND.hip[0], STAND.hip[1] - sink] }), tailWide: 1 });
 	// Everything that swings, seen from the side she started on: forward there is backward on the other one.
 	const swings = (K) => ({ hair: K.hair ?? [0, 0], tail: -(K.tail ?? STAND.tail) * DEG, tip: -(K.tailTip ?? STAND.tailTip), wide: K.tailWide ?? 1 });
-	const posed = (K, S) => ({ ...stand(K.sink), head: (K.head ?? STAND.head) * DEG, hair: S.hair, tail: S.tail, tailTip: () => S.tip, tailWide: S.wide, hairSide: K.view === "front" ? frontHair : stand().hairSide, tailAt: K.view === "stand" ? undefined : [512 - (K.view === "front" ? 0 : 20), 1008 - 548 + (K.sink ?? 0)], figure: K.view === "stand" ? undefined : { piece: K.view, at: 512, high: FIGURE.high - (K.sink ?? 0), wide: FIGURE.wide[K.view] } });
+	const posed = (K, S) => ({ ...stand(K.sink), head: (K.head ?? STAND.head) * DEG, hair: S.hair, tail: S.tail, tailTip: () => S.tip, tailWide: S.wide, hairSide: K.view === "front" ? frontHair : stand().hairSide, tailAt: K.view === "stand" ? undefined : [512 - (K.view === "front" ? 0 : 20), 1008 - 548 + (K.sink ?? 0)], figure: K.view === "stand" ? undefined : { piece: K.view, at: 512, high: FIGURE.high[K.view] - (K.sink ?? 0), head: FIGURE.head - (K.sink ?? 0), wide: FIGURE.wide[K.view] } });
 	/** From the front the hair moves on both sides of the face, up to its outer locks. */
 	const frontHair = (x) => { const t = Math.min(1, Math.max(0, (Math.abs(x - 290) - 130) / 110)); return t * t * (3 - 2 * t); };
 	const cells = TURN.map((K, i) => {

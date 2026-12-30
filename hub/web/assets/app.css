@@ -689,8 +689,8 @@ fox-mascot .mascot img { position: absolute; inset: 0; width: 100%; height: 100%
 fox-mascot .mascot img:not(.on) { visibility: hidden; }
 /*
  * One cell of the sheets she moves with; mascot.ts puts them in as backgrounds,
- * plays them and moves her. She stands 471/512 of a cell tall, 722/800 of her
- * picture: at 1.4 times its width she is as tall as there (FOX-326). Both share
+ * plays them and moves her. She stands 479/512 of a cell tall, 722/800 of her
+ * picture: at 1.38 times its width she is as tall as there (FOX-329). Both share
  * one middle; the cell is lower, for its ground is higher above its edge.
  */
-fox-mascot .mascot-run { position: absolute; left: -20%; bottom: -0.95%; width: 140%; aspect-ratio: 1; background-repeat: no-repeat; }
+fox-mascot .mascot-run { position: absolute; left: -19%; bottom: -0.95%; width: 138%; aspect-ratio: 1; background-repeat: no-repeat; }

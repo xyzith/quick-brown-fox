@@ -18,8 +18,18 @@ const smax = (a, b, k) => (a + b + Math.sqrt((a - b) ** 2 + k * k)) / 2;
 export const RIG = {
 	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, heel: [40, 1005], ball: 228, tread: [[40, 1005], [228, 1015], [246, 1012], [257, 1003], [262, 992]], kneeBand: 105, ankleBand: 70 },
 	arm: { sx: 0.40, sy: 0.295, axis: 65, shoulder: 55, elbow: 455, wrist: 865, band: 230 },
-	torso: { s: 0.45, hip: [165, 560], shoulder: [100, 150], neck: [150, 48], waist: [170, 395] },
+	torso: { s: 0.45, hip: [165, 560], shoulder: [100, 150], neck: [150, 15], waist: [170, 395] },
 	head: { s: 0.345, neck: [290, 545] },
+	// The neck goes from `root` of the torso, inside the collar, to the head's joint and on behind the jaw. wide: in
+	// the frame; from, to: the rows of the drawing that are used, without the lines that close its ends; side: how much of its
+	// thick outline is left out on either side.
+	neck: { root: [153, 62], wide: 40, over: 26, from: 225, to: 20, side: 4 },
+	// Front edge of the collar's opening in each drawing that has one: what is below it lies in front of the neck.
+	collar: {
+		torso: [[103, 11], [110, 17], [120, 21], [140, 27], [160, 31], [180, 33], [192, 32], [204, 27]],
+		front: [[139, 13], [150, 17], [160, 19], [172, 20], [184, 19], [194, 17], [204, 13]],
+		quarter: [[138, 13], [145, 18], [160, 23], [175, 26], [193, 28], [205, 27], [215, 25], [222, 21]],
+	},
 	skirt: { sx: 0.37, sy: 0.31, waist: [142, 430], hem: [5, 575], top: 8, bottom: 555 },
 	tail: { s: 0.31, root: [815, 255] },
 	jumper: { cut: [[185, 180], [160, 611]], from: 380 },
@@ -177,11 +187,20 @@ export async function load(urls, left = false) {
 		T[name] = { w: img.width, h: img.height, d };
 	}
 	T.hoodie = splitHoodie(T, RIG);
+	for (const [name, edge] of Object.entries(RIG.collar)) if (T[name]) T[`${name}Collar`] = splitCollar(T[name], edge);
 	return T;
 }
 
 /** A point of the torso piece in the frame. `long` stretches the body along its own axis; the head never changes. */
 const onTorso = (R, { hip, lean, long }, pt) => add(hip, rot([((pt[0] - R.torso.hip[0]) * R.torso.s) / long, (pt[1] - R.torso.hip[1]) * R.torso.s * long], lean));
+
+/**
+ * How neck and head follow a body that leans further than when she stands (REST), forward or back, as shares of that
+ * extra lean. neck: how far the neck turns back against it (0 = in line with the body, 1 = as upright as when she
+ * stands, below 0 = further out than the body). nod: how far the head tips along with it (0 = keeps its own angle).
+ */
+const REST = -3 * DEG;
+const FOLLOW = { forward: { neck: -0.5, nod: -0.5 }, back: { neck: 1.5, nod: -0.3 } };
 
 /** Angle of the skirt's front (side 1) or back (-1) edge: it lies on the thigh that is out furthest. */
 function skirtEdge(R, { skirtOn, skirtOff, skirtRest }, P, side) {
@@ -268,7 +287,7 @@ const FAR_ARM = [38, -2];
 /**
  * P.figure, for a turn: she is seen from the front or half from it, and a drawing of her whole body in one piece,
  * without head and tail, stands in for the pieces. piece: its name; at: x of its middle, which keeps its place; high:
- * from its soles to the top of its collar, in the frame; wide: how wide, against the drawing.
+ * from its soles to the top of its collar, in the frame; head: the same to the head's joint; wide: how wide, against the drawing.
  */
 function draw(T, R, P) {
 	const { hip, lean, long } = P, out = layer();
@@ -301,11 +320,26 @@ function draw(T, R, P) {
 	if (!P.figure) arm(1, P.farArm ?? FAR_ARM, FAR);
 	const tl = R.tail, tailAt = P.tailAt ?? add(hip, rot([-38, -28], lean)), len = tl.root[0];
 	moving((Q) => mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, Q.tail, (x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [(x - tl.root[0]) * tl.s * ((Q.tailWide ?? 1) - 1), t * t * Q.tailTip(t)]; })));
-	const headOn = (nk) => moving((Q) => mesh(T.head, rigid(T.head, R.head.s, R.head.neck, nk, Q.head, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? runHair)(x, y); return Q.hair.map((v) => t * t * side * v); }, P.hairSide && 60)), P.blur?.head ?? 0);
+	/** The neck, bent evenly from the angle of its root to the head's joint nk, and a little further behind the jaw. */
+	const neckOn = (root, a, nk) => {
+		const N = R.neck, d = [nk[0] - root[0], nk[1] - root[1]], long = Math.hypot(...d), end = Math.atan2(-d[0], -d[1]), rows = [], n = 12, all = long + N.over;
+		let p = root;
+		for (let i = 0; i <= n; i++) {
+			const t = i / n, q = lerp(a, 2 * end - a, Math.min(1, (t * all) / long));
+			rows.push([-1, 1].map((side) => ({ p: add(p, rot([(side * N.wide) / 2, 0], q)), s: [side < 0 ? N.side : T.neck.w - N.side, lerp(N.from, N.to, t)] })));
+			p = add(p, dir(q).map((v) => (-v * all) / n));
+		}
+		over(out, mesh(T.neck, rows));
+	};
+	const headOn = (nk, nod) => moving((Q) => mesh(T.head, rigid(T.head, R.head.s, R.head.neck, nk, Q.head + nod, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? runHair)(x, y); return Q.hair.map((v) => t * t * side * v); }, P.hairSide && 60)), P.blur?.head ?? 0);
 	if (P.figure) {
 		const { piece, at, high, wide } = P.figure, F = T[piece], s = high / F.h;
 		over(out, mesh(F, [0, F.h].map((y) => [0, F.w].map((x) => ({ p: [at + (x - F.w / 2) * s * wide, GROUND + (y - F.h) * s], s: [x, y] })))));
-		headOn([at, GROUND - high + R.torso.neck[1] * R.torso.s]);
+		const s2 = [s * wide, s], pt = ([x, y]) => [at + (x - F.w / 2) * s2[0], GROUND + (y - F.h) * s2[1]], edge = R.collar[piece];
+		const mid = (edge[0][0] + edge.at(-1)[0]) / 2, nk = [at, GROUND - P.figure.head];
+		neckOn(pt([mid, edge[0][1] + 50]), 0, nk);
+		over(out, mesh(T[`${piece}Collar`], [0, F.h].map((y) => [0, F.w].map((x) => ({ p: pt([x, y]), s: [x, y] })))));
+		headOn(nk, 0);
 		return out;
 	}
 	leg(1, FAR); leg(0, [1, 1, 1]);
@@ -329,7 +363,11 @@ function draw(T, R, P) {
 	grid.push(ext(grid[nv], grid[nv - 1]));
 	over(out, mesh(T.skirt, grid));
 	over(out, mesh(T.hoodie, tg));
-	headOn(onTorso(R, P, R.torso.neck));
+	const extra = lean - REST, F = extra < 0 ? FOLLOW.forward : FOLLOW.back, root = onTorso(R, P, R.neck.root);
+	const top = onTorso(R, P, R.torso.neck), nk = add(root, rot([top[0] - root[0], top[1] - root[1]], -extra * F.neck));
+	neckOn(root, lean, nk);
+	over(out, mesh(T.torsoCollar, tg));
+	headOn(nk, extra * F.nod);
 	arm(0, [0, 0], [1, 1, 1]);
 	return out;
 }
@@ -348,6 +386,16 @@ export function frame(T, R, P, cols) {
 		for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const i = ((y * k + a) * SIZE + x * k + b) * 4; for (let q = 0; q < 4; q++) s[q] += buf[i + q]; }
 		const o = (y * cols + x) * 4, al = s[3]; for (let q = 0; q < 3; q++) img.data[o + q] = al ? (s[q] / al) * 255 : 0; img.data[o + 3] = al / (k * k); }
 	return img;
+}
+
+/** The collar's front alone: what of the drawing is below the front edge of its opening, between that edge's ends. */
+function splitCollar({ w, h, d }, edge) {
+	const o = new Float32Array(d.length), [x0] = edge[0], [x1] = edge.at(-1);
+	for (let x = x0; x <= x1; x++) {
+		const i = Math.max(1, edge.findIndex(([q]) => q >= x)), [a, b] = [edge[i - 1], edge[i]], top = lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])) - 1.5;
+		for (let y = Math.ceil(top); y < 90; y++) for (let q = (y * w + x) * 4, n = 0; n < 4; n++) o[q + n] = d[q + n];
+	}
+	return { w, h, d: o };
 }
 
 /** The hoodie alone, below the waist: the torso without its jumper. It is drawn again over the skirt. */
