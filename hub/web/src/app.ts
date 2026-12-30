@@ -11,6 +11,7 @@ import {
 import "./chat.ts";
 import "./concepts-tab.ts";
 import "./daily.ts";
+import { logoButton } from "./logo-button.ts";
 import "./login-expired.ts";
 import "./mascot.ts";
 import "./pair.ts";
@@ -99,9 +100,9 @@ class FoxApp extends HTMLElement {
 
 	connectedCallback() {
 		this.#refresh.onclick = () => location.reload();
-		const title = el("h1", {}, APP_NAME);
+		const logo = logoButton(this.#mascot);
 		this.replaceChildren(
-			el("header", {}, title, this.#tabs, this.#status, themeButton()),
+			el("header", {}, logo, this.#tabs, this.#status, themeButton()),
 			this.#main,
 			this.#mascot,
 		);
