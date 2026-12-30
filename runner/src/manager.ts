@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import {
 	IMAGE_MAX_BYTES,
 	IMAGE_MAX_COUNT,
+	MAX_MANUAL_STEPS,
 	SHOW_EVENTS,
 	TICKET_KINDS,
 	type TicketKind,
@@ -298,6 +299,7 @@ function draftingRules(): string {
 - Prerequisites: whenever a story names a prerequisite ticket ("prerequisite FOX-N", "Prerequisite: FOX-N", "after FOX-N", in any wording or language), also put N in the draft's dependsOn (--depends-on N, once per ticket, or "dependsOn":[N] in JSON). The hub does not read the story; only dependsOn keeps the ticket from starting before FOX-N is done. Keep the field and the story in step on every update.
 - Images: the owner may send screenshots in any message of this conversation. Attach the ones that show what the ticket is about with --image N (once per image, or "image":[N,…] in JSON), where N numbers every image the owner has sent in this conversation, in the order sent, from 1 across all messages (the first message's images first, then the next message's; tool results and files you read do not count). The ticket session that builds it sees them in its first message, so describe in the story what each image shows. On update, --image replaces the draft's images as a whole list (give every one to keep); --image none removes them. Together at most ${IMAGE_MAX_COUNT} images and ${IMAGE_MAX_BYTES / 1024} KB.
 - Write the title, story and criteria in the language the owner uses in this conversation (the commands and flags stay as they are).
+- Manual steps: something the ticket needs that is outside the repo and only the owner can do by hand (installing a package on each machine, a dashboard, sudo, data outside the repo) is recorded on the ticket with ticket manual N once the draft exists, not only written in the story: the owner sees it on the ticket page at once and can do it before the work starts. --when before (the default): to be done before the ticket is accepted; --when after: once it is accepted and deployed. Say in the note exactly what to do and where. Whatever can be written as code (a one-time migration too) stays in the ticket's scope instead. It works on tickets this session created, after approval too, and needs no new approval. You cannot change, tick or delete a step: the owner does that on the ticket page, so record one only once it is settled.
 - As soon as you have a first version of the story and criteria, record it with ticket draft create right away and tell the owner the ticket id (FOX-N). Do not ask for permission first: no "if that looks OK I'll create it". The draft is a working copy the owner reviews in the web UI.
 - The draft story ends with a section headed Open questions (keep this heading as is, in any language): every decision still open, one line each. A guess you made to fill a gap is open until the owner confirms it.`;
 }
@@ -307,6 +309,7 @@ function draftCommands(bin: string, repo: string): string {
 	return `  ${bin} ticket draft create --title T --story S --criterion C [--criterion C …] [--weight light|heavy] [--kind ${TICKET_KINDS.join("|")}] [--priority low|medium|high] [--depends-on N …] [--image N …] [--booking USD --booking-reason T] [--repo REPO]
   ${bin} ticket draft create -          the same as JSON on stdin: {"title","repo","story","acceptance":[…],"weight","kind","priority","dependsOn":[N,…],"image":[N,…],"booking","bookingReason"}   (kind is optional, default feature; priority is optional, default medium: do not ask about priority, the owner sets it)
   ${bin} ticket draft update ID [flags | -]   given fields replace the current ones (criteria as a whole list, prerequisites and images as whole lists; --depends-on none / --image none clear them)
+  ${bin} ticket manual N --title T --note N [--when before|after]   a step only the owner can do by hand, on ticket FOX-N, which this session created (default before; at most ${MAX_MANUAL_STEPS} per ticket)
 
 ${readTicketsLines(bin).join("\n")}
 

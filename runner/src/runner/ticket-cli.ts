@@ -12,6 +12,7 @@ import {
 	NOT_CONCEPT_SESSION,
 	NOT_DEPLOY_SESSION,
 	notCheckedText,
+	parseTicketId,
 	plannerOf,
 	REF_DELETE_OWNER_ONLY,
 	type RefSummary,
@@ -326,17 +327,29 @@ export class TicketCli {
 				});
 			}
 			const draft = msg.op === "draft.create" || msg.op === "draft.update";
-			if (s.planner && !draft)
+			// FOX-319: a session that drafts tickets names the one it is for.
+			const drafts = s.planner || s.drafter;
+			if (drafts && msg.op === "manual") {
+				const { id: n, ...step } = args;
+				const id = parseTicketId(n);
+				if (id === undefined)
+					throw new Error(
+						"name the ticket the manual step is for: ticket manual N --title T --note N",
+					);
+				await this.#ownTicket(id, s.id);
+				return reply({
+					t: "worker.result",
+					ok: true,
+					result: await this.#r.ticketCall(id, s.id, msg.op, step),
+				});
+			}
+			if (drafts && !draft)
 				throw new Error(
-					`a planner session may only create and update ticket drafts (ticket draft create|update) and read tickets (ticket list, ticket show N), not ${String(msg.op)}`,
+					`${s.planner ? "a planner session may only create and update ticket drafts" : "this session may only create and update its own ticket drafts"} (ticket draft create|update), record manual steps on tickets it created (ticket manual N) and read tickets (ticket list, ticket show N), not ${String(msg.op)}`,
 				);
-			if (draft && !s.planner && !s.drafter)
+			if (draft && !drafts)
 				throw new Error(
 					"ticket draft is for planner sessions and sessions the owner allowed to draft tickets",
-				);
-			if (s.drafter && !draft)
-				throw new Error(
-					`this session may only create and update its own ticket drafts (ticket draft create|update) and read tickets (ticket list, ticket show N), not ${String(msg.op)}`,
 				);
 			let result: unknown;
 			if (draft) {
@@ -356,7 +369,7 @@ export class TicketCli {
 				} else {
 					if (!Number.isSafeInteger(id) || (id as number) <= 0)
 						throw new Error("ticket draft update needs a ticket id");
-					if (s.drafter) await this.#ownDraft(id as number, s.id);
+					if (s.drafter) await this.#ownTicket(id as number, s.id);
 					if (fields.repo !== undefined)
 						fields.repo = this.#r.repos.repoName(fields.repo);
 					result = await this.#r.ticketCall(id as number, s.id, msg.op, fields);
@@ -376,6 +389,10 @@ export class TicketCli {
 			if (msg.op === "manual" && (s.parent || s.manager))
 				throw new Error(
 					"only the ticket's own session records manual steps, not a manager or its workers",
+				);
+			if (msg.op === "manual" && args.id !== undefined)
+				throw new Error(
+					"a ticket session records manual steps on its own ticket: leave out the ticket number",
 				);
 			if (msg.op === "ac" && (s.parent || s.manager))
 				throw new Error(
@@ -519,15 +536,15 @@ export class TicketCli {
 		return wt?.repo ?? (await topOf(cwd).catch(() => cwd));
 	}
 
-	/** FOX-145: a drafting session updates only the drafts it created. */
-	async #ownDraft(id: number, session: string): Promise<void> {
+	/** FOX-145, FOX-319: a drafting session writes only to tickets it created. */
+	async #ownTicket(id: number, session: string): Promise<void> {
 		// No `recent`: every event, so the created one is never cut off.
 		const { events } = (await this.#r.ticketCall(id, session, "show", {})) as {
 			events: TicketEvent[];
 		};
 		if (plannerOf(events) !== session)
 			throw new Error(
-				`${ticketRef(id)} was not created by this session; you may update only your own drafts`,
+				`${ticketRef(id)} was not created by this session; you may write only to tickets you created`,
 			);
 	}
 

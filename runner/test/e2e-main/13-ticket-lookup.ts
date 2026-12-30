@@ -320,7 +320,12 @@ export function register(ctx: MainCtx) {
 			]) {
 				const r = await cli(planner.env, args);
 				assert.notEqual(r.code, 0, args.join(" "));
-				assert.match(r.stderr, /ticket draft create\|update/, args.join(" "));
+				// FOX-319: manual is refused for the missing ticket number.
+				const why =
+					args[0] === "manual"
+						? /name the ticket the manual step is for/
+						: /ticket draft create\|update/;
+				assert.match(r.stderr, why, args.join(" "));
 			}
 			const after = tickets.get(id.a) as Ticket;
 			assert.equal(tickets.events(id.a).length, eventsBefore);

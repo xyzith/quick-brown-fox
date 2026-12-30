@@ -159,6 +159,8 @@ test("an allowed plain session gets the planner's drafting rules, not its role (
 		/Open questions/,
 		/ticket draft create/,
 		/ticket draft update/,
+		/ticket manual N --title T --note N/,
+		/only the owner can do by hand.*not only written in the story/,
 		/ticket list/,
 		/ticket show N/,
 		/defaults to \/srv\/repo/,

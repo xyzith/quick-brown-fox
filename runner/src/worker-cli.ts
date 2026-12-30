@@ -97,7 +97,7 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket blocker --where W --need N [--tried T] [[--resource NAME] --image FILE [--image FILE]...]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; FILE:MS,FILE:MS,… instead of FILE is one animated picture: its cells in playing order, each with its time in ms; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; --resource: what the --image flags after it, up to the next --resource, are pictures of, so that the owner answers each resource on its own; the runner sends copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together, making smaller only a picture over 512 KB, an animation's cells counted together)
   fox-runner ticket draw --prompt P|- [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; fails with the reason when none can draw)
   fox-runner ticket followup --title T --note N [--kind existing|unfinished]   (default existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
-  fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only)
+  fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only, on its own ticket)
   fox-runner ticket ac ACn --checked --note N | --unchecked   (refactor, docs and art tickets: the criterion is review-checked, with how; the ticket session only)
   fox-runner ticket status running [--note N]
   fox-runner ticket status review --branch B [--note N]   (manager: B has all of the ticket's work)
@@ -105,9 +105,10 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket test e2e --file F [--file F]...   (these files of .fox/test-e2e --list, relative to the repo root; e2e without --file is refused)
   fox-runner ticket test e2e --red --file F [--file F]...   (the RED run of a feature ticket: with every e2e runner offline it goes on without its result)
   fox-runner ticket test wait JOB   (a test job past ticket test's wait: wait again for that job's result)
-from a planner session (only these):
+from a planner session, or one the owner allowed to draft tickets (only these):
   fox-runner ticket draft create [--title T] [--repo REPO] [--story S] [--criterion C]... [--weight light|heavy] [--kind ${TICKET_KINDS.join("|")}] [--priority low|medium|high] [--depends-on N]... [--goal G1]... [--ref R1]... [--image N]... [--booking USD --booking-reason T]
   fox-runner ticket draft update ID [the same flags]   (--depends-on none clears the prerequisites; --image none clears the images)
+  fox-runner ticket manual N --title T --note N [--when before|after]   (a step only the owner can do by hand, on a ticket this session created, approved or not; default before; ≤${MAX_MANUAL_STEPS} per ticket)
   (--goal, --ref: a planner started from a concept only: the goals of that concept the ticket finishes, and the refs its session may read; on update the whole list, none clears)
   (--booking USD: what the ticket is expected to cost, when it should differ from the median of the last done tickets like it, bookingBaseline in the output; always with its reason)
   (the output's bookingSize: the booking in percent of the largest 5-hour total among the accounts that can take the repo, tooBig over 100%, or unknown and why)
@@ -403,17 +404,22 @@ export async function parseTicketArgs(
 					...(flags.kind && { kind: flags.kind }),
 				},
 			};
-		case "manual":
+		case "manual": {
+			const id = parseTicketId(pos[0]);
+			if (pos.length > 1 || (pos.length && id === undefined))
+				throw new Error(`ticket manual [N]: N is a ticket id\n${TICKET_USAGE}`);
 			if (flags.when !== undefined && !isManualWhen(flags.when))
 				throw new Error("--when before|after");
 			return {
 				op,
 				args: {
+					...(id !== undefined && { id }),
 					title: need("title"),
 					note: need("note"),
 					...(flags.when && { when: flags.when }),
 				},
 			};
+		}
 		case "ac": {
 			if (pos.length !== 1 || !/^AC\d+$/.test(pos[0]) || checked === undefined)
 				throw new Error(

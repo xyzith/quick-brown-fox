@@ -597,12 +597,15 @@ function whyBack(events: TicketEvent[]): string {
  * A log entry of the owner's or the runner's that tells the session something
  * (no bare status move), or a change of the ticket's prerequisites or refs,
  * which are no part of the spec and which a planner may have made for the owner.
+ * A manual step another session recorded counts too (FOX-319): `self` is who
+ * started the ticket last, i.e. the session told, which knows its own.
  */
-const tells = (e: TicketEvent) =>
+const tells = (e: TicketEvent, self: string | undefined) =>
 	e.kind === "depends" ||
+	(e.kind === "manual" && e.by !== self) ||
 	(e.kind === "edited" && e.text.startsWith("refs: ")) ||
 	((e.by === "user" || e.by === "runner") &&
-		(["progress", "blocker", "manual"].includes(e.kind) ||
+		(["progress", "blocker"].includes(e.kind) ||
 			(e.kind === "status" && e.text.includes(": "))));
 
 /**
@@ -628,6 +631,7 @@ export function comeBackBrief(
 	} = {},
 ): string {
 	const since = sinceStop(events);
+	const self = events.findLast(isStart)?.by;
 	const notes = Object.entries(auth.body.notes ?? {}).filter(([id]) =>
 		since.some(
 			(e) => e.kind === "review" && e.text.startsWith(`${id} overruled`),
@@ -647,7 +651,9 @@ export function comeBackBrief(
 		...logLines([
 			...(t.blocker ? [`- It was blocked at ${t.blocker.where}`] : []),
 			...overruledLog(t, notes),
-			...since.filter(tells).map((e) => `- ${e.by} (${e.at}): ${e.text}`),
+			...since
+				.filter((e) => tells(e, self))
+				.map((e) => `- ${e.by} (${e.at}): ${e.text}`),
 		]),
 		...answerImageLines(t, answers, newAnswers(events, answers)),
 		...comeBackLines(t, events, opts.conflict, opts.conflictReturn),

@@ -285,6 +285,22 @@ describe("parseTicketArgs", () => {
 			await parseTicketArgs(["manual", "--title", "T", "--note", "N"], stdin),
 			{ op: "manual", args: { title: "T", note: "N" } },
 		);
+		// FOX-319: a session that drafts tickets names the ticket.
+		assert.deepEqual(
+			await parseTicketArgs(
+				["manual", "FOX-7", "--title", "T", "--note", "N"],
+				stdin,
+			),
+			{ op: "manual", args: { id: 7, title: "T", note: "N" } },
+		);
+		for (const bad of [["x"], ["7", "8"]])
+			await assert.rejects(
+				parseTicketArgs(
+					["manual", ...bad, "--title", "T", "--note", "N"],
+					stdin,
+				),
+				/N is a ticket id/,
+			);
 		await assert.rejects(
 			parseTicketArgs(
 				["manual", "--title", "T", "--note", "N", "--when", "soon"],
@@ -786,6 +802,20 @@ describe("runTests", () => {
 			comeBackBrief(t, grant, "", events, { spec: "lost" }),
 			/here it is again:\n\nStory:/,
 		);
+	});
+
+	test("comeBackBrief tells of a manual step another session recorded, not of the session's own (FOX-319)", () => {
+		const b = comeBackBrief(T(), auth(), "", [
+			ev("session:s", "status", "ready → running"),
+			ev("session:s", "manual", "M1 added (before Accept): OWN"),
+			ev("session:s", "status", "running → review"),
+			ev("session:planner", "manual", "M2 added (before Accept): THEIRS"),
+			ev("user", "manual", "M1 done"),
+			ev("user", "status", "review → ready"),
+		]);
+		assert.match(b, /- session:planner \([^)]*\): M2 added [^\n]*THEIRS/);
+		assert.match(b, /- user \([^)]*\): M1 done/);
+		assert.doesNotMatch(b, /OWN/);
 	});
 
 	test("comeBackBrief after a failed Accept and a Send back has the reason, the owner's note and the steps, not the spec (FOX-291)", () => {
