@@ -9,19 +9,18 @@ export const APP_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(
 	"",
 );
 
-/** The Claude cloud task of one repo's daily test (FOX-278): all three or none. */
+/** The Claude cloud task that runs tests (FOX-278): both or none. */
 export const DAILY_CLOUD_ENV = [
-	"DAILY_CLOUD_REPO",
 	"DAILY_CLOUD_URL",
 	"DAILY_CLOUD_TOKEN",
 ] as const;
 
 /** Its messages name the variable, never its value (one is a token). */
 function dailyCloudOf(env: NodeJS.ProcessEnv): DailyCloud | undefined {
-	const [repo, url, token] = DAILY_CLOUD_ENV.map((k) => env[k]?.trim());
-	if (!repo && !url && !token) return;
-	if (!repo || !url || !token)
-		throw new Error(`set all of ${DAILY_CLOUD_ENV.join(", ")}, or none`);
+	const [url, token] = DAILY_CLOUD_ENV.map((k) => env[k]?.trim());
+	if (!url && !token) return;
+	if (!url || !token)
+		throw new Error(`set both ${DAILY_CLOUD_ENV.join(" and ")}, or neither`);
 	const u = URL.parse(url);
 	if (
 		u?.protocol !== "https:" &&
@@ -30,14 +29,15 @@ function dailyCloudOf(env: NodeJS.ProcessEnv): DailyCloud | undefined {
 		throw new Error("DAILY_CLOUD_URL is not an https URL");
 	if (!/^[\x21-\x7e]+$/.test(token))
 		throw new Error("DAILY_CLOUD_TOKEN has characters a token cannot have");
-	return { repo, url, token };
+	return { url, token };
 }
 
 /**
  * What `serve` runs with, from its environment (the config dir's `env`
  * file already loaded into it): the same on every machine (FOX-68); the
  * name hint from RUNNER_NAME (FOX-106; unset: the host name). RUNNER_ROLE
- * is gone: one left in an old env file is ignored with a warning. Throws
+ * and DAILY_CLOUD_REPO are gone: one left in an old env file is ignored
+ * with a warning. Throws
  * on a missing required variable.
  */
 export function serveOptions({
@@ -61,6 +61,10 @@ export function serveOptions({
 	if (env.RUNNER_ROLE?.trim())
 		warn(
 			"RUNNER_ROLE is no longer used (FOX-106): the hub names each runner when it is approved; delete it from the env file (RUNNER_NAME sets the name hint)",
+		);
+	if (env.DAILY_CLOUD_REPO?.trim())
+		warn(
+			"DAILY_CLOUD_REPO is no longer used (FOX-322): turn on the Claude cloud for a repo on its page in the Repos tab; delete it from the env file",
 		);
 	const name = env.RUNNER_NAME?.trim();
 	const claudeConfigDir = envDir(env, "CLAUDE_CONFIG_DIR", home);

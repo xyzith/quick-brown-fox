@@ -1,6 +1,7 @@
 import {
 	checkAuthorization,
 	checkConflictAuthorization,
+	type DailyCloudRun,
 	isConflictAuthorization,
 	repoByName,
 	type TestJobFrame,
@@ -11,7 +12,11 @@ import {
 } from "@fox/shared";
 import { oneAtATime } from "../accept.ts";
 import { runDaily } from "../daily.ts";
-import { runDailyCloud } from "../daily-cloud.ts";
+import {
+	type CloudRun,
+	runDailyCloud,
+	runTestJobInCloud,
+} from "../daily-cloud.ts";
 import type { Runner } from "../runner.ts";
 import type { IdSetFile } from "../store.ts";
 import {
@@ -21,10 +26,14 @@ import {
 	snapshot,
 	topOf,
 } from "../test-job.ts";
+import type { TestRunResult } from "../ticket-run.ts";
 import { HubAway, TEST_WAIT_MS, WHY } from "./common.ts";
 
 /** How often a waiting `ticket test` asks the hub about its job. */
 const TEST_POLL_MS = 1000;
+
+/** A test for the cloud came to a runner without a cloud task. */
+const NO_CLOUD = "no Claude cloud task on this runner";
 
 /** The wake-up's last words (FOX-161). */
 const CONTINUE_TEXT = "Continue where you left off.";
@@ -50,28 +59,29 @@ export class TestJobs {
 	 * queued, one off this runner's list, or a restart under way is passed
 	 * over. The record goes to the hub with op `daily.result` (retried for
 	 * 10 minutes while the hub is away); main unmoved since `last` sends
-	 * nothing. A repo with a Claude cloud task (FOX-278) is only sent there
-	 * and waited for, so it does not take the one-at-a-time place.
+	 * nothing. With `inCloud` the repo is only sent to this runner's Claude
+	 * cloud task (FOX-278) and waited for, so it does not take the
+	 * one-at-a-time place; without such a task here nothing runs.
 	 */
-	daily(repo: string, last?: string) {
-		if (!this.#r.repos.list.some((r) => r.name === repo))
+	daily(repo: string, last?: string, inCloud?: true) {
+		if (!repoByName(repo, this.#r.repos.list))
 			return this.#r.log(
 				`daily test: ${repo} is not on this runner's repo list`,
 			);
+		const o = this.#r.o;
+		const cloud = inCloud && this.#cloudRun(repo, `daily test of ${repo}`);
+		if (inCloud && !cloud)
+			return this.#r.log(`daily test of ${repo}: ${NO_CLOUD}`);
 		if (this.#r.restarting || this.dailyQueued.has(repo)) return;
 		this.dailyQueued.add(repo);
 		this.#r.shutdown.busyChanged();
-		const o = this.#r.o;
-		const cloud = o.dailyCloud?.repo === repo ? o.dailyCloud : undefined;
 		const job = async () => {
+			// The hub picks the cloud's runner without knowing its clones.
+			const clone = cloud && (await this.#r.repos.cloneProblem(repo));
+			if (clone) throw new Error(clone);
 			const dir = this.#r.repos.dir(repo);
 			const r = cloud
-				? await runDailyCloud(dir, cloud, {
-						last,
-						timeoutMs: o.dailyCloudTimeoutMs,
-						pollMs: o.dailyCloudPollMs,
-						log: (m) => this.#r.log(`daily test of ${repo}: ${m}`),
-					})
+				? await runDailyCloud(dir, repo, cloud, last)
 				: await runDaily(
 						dir,
 						repo,
@@ -101,6 +111,24 @@ export class TestJobs {
 			});
 	}
 
+	/** What sends `repo`'s tests to this runner's Claude cloud task, logged as `what`; undefined without one. */
+	#cloudRun(repo: string, what: string): CloudRun | undefined {
+		const { dailyCloud, dailyCloudTimeoutMs, dailyCloudPollMs } = this.#r.o;
+		return (
+			dailyCloud && {
+				task: dailyCloud,
+				gitUrl: async () => {
+					const set = await this.#r.repos.repoSettings(repo, true);
+					if (!set.ok) throw new Error(set.error);
+					return set.settings.url;
+				},
+				timeoutMs: dailyCloudTimeoutMs,
+				pollMs: dailyCloudPollMs,
+				log: (m) => this.#r.log(`${what}: ${m}`),
+			}
+		);
+	}
+
 	/**
 	 * Sends the ticketless runner op `op` (a daily or test job's result),
 	 * tried again every 3s while the hub is away, for up to 10 min.
@@ -128,7 +156,9 @@ export class TestJobs {
 	 * carries is the owner's start grant of that ticket (signed by a device
 	 * paired here, for this spec; any runner, spent or not), and only the
 	 * commit its ref on fox-sync names. Anything else is refused before any
-	 * fetch. The result (or why not) goes back with op `test.result`.
+	 * fetch. The result (or why not) goes back with op `test.result`. A job
+	 * marked `cloud` passes the same checks, then runs in this runner's Claude
+	 * cloud task instead of here (FOX-322).
 	 */
 	async testJob(f: TestJobFrame) {
 		this.running.add(f.job);
@@ -146,9 +176,11 @@ export class TestJobs {
 					() => {},
 				);
 			} else {
+				const cloud = f.cloud && this.#cloudRun(f.repo, `test job ${f.job}`);
 				const away =
 					(typeof problem === "object" && problem.away) ||
-					(await this.#testJobAway(f));
+					(await this.#testJobAway(f)) ||
+					(f.cloud && !cloud && NO_CLOUD);
 				if (away) {
 					// Not this runner's to run: the hub hands it to another.
 					this.#r.log(`test job ${f.job}: not here: ${away}`);
@@ -156,15 +188,17 @@ export class TestJobs {
 				} else {
 					const top = await topOf(this.#r.repos.dir(f.repo));
 					this.#r.log(
-						`test job ${f.job} (FOX-${f.ticket}, ${f.kind}): running`,
+						`test job ${f.job} (FOX-${f.ticket}, ${f.kind}): ${cloud ? "sending to the Claude cloud" : "running"}`,
 					);
-					const { tail, ...run } = await runTestJob(
-						top,
-						this.#r.o.paths.stateDir,
-						f,
-						this.#r.o.ticketTestTimeoutMs,
-					);
-					answer = { result: run.ok ? run : { ...run, tail } };
+					const o = this.#r.o;
+					const done: TestRunResult & { cloud?: DailyCloudRun } = cloud
+						? await runTestJobInCloud(top, cloud, f)
+						: await runTestJob(top, o.paths.stateDir, f, o.ticketTestTimeoutMs);
+					const { tail, cloud: ranIn, ...run } = done;
+					answer = {
+						result: run.ok ? run : { ...run, tail },
+						...(ranIn && { cloud: ranIn }),
+					};
 					this.#r.log(`test job ${f.job}: ${run.ok ? "passed" : "failed"}`);
 				}
 			}

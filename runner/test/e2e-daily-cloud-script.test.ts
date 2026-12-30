@@ -1,6 +1,6 @@
 /**
  * FOX-278 end to end: the script the Claude cloud session runs
- * (`.claude/scripts/cloud/daily-test/run.sh <commit> <branch>`), in a
+ * (`.claude/scripts/cloud/daily-test/run.sh <repo> <commit> <branch>`), beside a
  * shallow clone of a bare origin with fake `.fox/` scripts and a stub `npx`.
  */
 import assert from "node:assert/strict";
@@ -83,7 +83,10 @@ async function cloudRun(name: string, setup: string) {
 	delete env.LOGNAME;
 	const refs = () => git(origin, "for-each-ref").split("\n");
 	const was = refs();
-	const r = await run("bash", [SCRIPT, commit, BRANCH], { cwd: clone, env });
+	const r = await run("bash", [SCRIPT, "clone", commit, BRANCH], {
+		cwd: dir,
+		env,
+	});
 	const said = `exit ${r.code}\n${(r.stdout + r.stderr).slice(-3000)}`;
 	const added = refs().filter((l) => !was.includes(l));
 	assert.deepEqual(
@@ -106,7 +109,16 @@ async function cloudRun(name: string, setup: string) {
 }
 
 test("in a shallow clone without USER, the script runs both suites at the commit asked for with the full history and a USER, and pushes each one's whole output and exit code to the result branch [FOX-278 AC6]", async () => {
-	const r = await cloudRun("runs", "echo yes > setup.done");
+	const r = await cloudRun(
+		"runs",
+		[
+			"set -e",
+			"echo yes > setup.done",
+			'[ -n "$FOX_CLOUD" ]',
+			"cd runner",
+			"npx playwright install chromium",
+		].join("\n"),
+	);
 	assert.deepEqual(r.files, ["e2e.exit", "e2e.tap", "unit.exit", "unit.tap"]);
 	assert.equal(r.npx(), `${r.clone}/runner: playwright install chromium\n`);
 	const numbers = Array.from({ length: LINES }, (_, i) => i + 1).join("\n");

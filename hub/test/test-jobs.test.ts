@@ -16,6 +16,8 @@ function world(
 		limits?: Record<string, number>;
 		repoOff?: Record<string, string[]>;
 		now?: () => number;
+		/** The runners with a cloud task; set = the repo is switched to it. */
+		cloud?: string[];
 	} = {},
 ) {
 	const ended: string[] = [];
@@ -40,6 +42,8 @@ function world(
 		caps: () => w.caps,
 		limits: () => w.limits,
 		repoOff: () => o.repoOff ?? {},
+		cloudRunner: (_, skip) =>
+			o.cloud?.find((r) => w.online.has(r) && !skip.includes(r)),
 		grantOf: (t) => (t === 1 ? { grant: 1 } : undefined),
 		send: (r, f) => {
 			if (!w.online.has(r)) return false;
@@ -265,5 +269,57 @@ describe("TestJobs yield (FOX-161)", () => {
 		assert.equal(jobs.yieldable(j, 0), false);
 		jobs.finish(j.runner as string, { job: id(1), result: { ok: true } });
 		assert.deepEqual(ended, [id(1)]);
+	});
+});
+
+describe("TestJobs in the Claude cloud (FOX-322)", () => {
+	test("e2e goes to the runner with the cloud task even with others free, and takes no slot; unit stays on a runner", () => {
+		const { jobs, sent, submit } = world({ cloud: ["lab"] });
+		submit(1);
+		submit(2);
+		assert.deepEqual(
+			sent.map(([r, f]) => [r, f.cloud]),
+			[
+				["lab", true],
+				["lab", true],
+			],
+			"nova is free and first, lab's limit is 1",
+		);
+		submit(3, "unit");
+		submit(4, "unit");
+		assert.deepEqual(
+			sent.slice(2).map(([r, f]) => [r, f.cloud]),
+			[
+				["nova", undefined],
+				["lab", undefined],
+			],
+			"lab's one slot is still free",
+		);
+		const url = "https://cloud.example.com/code/1";
+		jobs.finish("lab", { job: id(1), result: { ok: true }, cloud: { url } });
+		assert.deepEqual(jobs.status(1, id(1)).cloud, { url });
+	});
+
+	test("no online runner has a cloud task: a runner runs it as before", () => {
+		const { sent, submit } = world({ cloud: ["rho"] });
+		submit(1);
+		assert.equal(sent[0][0], "nova");
+		assert.equal(sent[0][1].cloud, undefined);
+	});
+
+	test("unavailable: another runner with the cloud task sends it, else it ends; no runner runs it", () => {
+		const { jobs, sent, submit } = world({ cloud: ["lab", "nova"] });
+		submit(1);
+		jobs.finish("lab", { job: id(1), unavailable: "no clone" });
+		assert.deepEqual(
+			sent.map(([r, f]) => [r, f.cloud]),
+			[
+				["lab", true],
+				["nova", true],
+			],
+		);
+		jobs.finish("nova", { job: id(1), unavailable: "no clone" });
+		assert.equal(sent.length, 2);
+		assert.match(jobs.status(1, id(1)).error ?? "", /no clone/);
 	});
 });

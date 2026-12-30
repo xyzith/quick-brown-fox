@@ -143,12 +143,13 @@ function unfinishedFiles(out: string, files: string[]): string[] {
 	return files.filter((f) => !done.has(f));
 }
 
-/** A finished suite's output and exit code, read as a result (ours or the Claude cloud's, FOX-278). */
+/** A finished suite's output and exit code, read as a result (ours or the Claude cloud's, FOX-278); `files`: a partial run's. */
 export const testResult = (
 	out: string,
 	code: number | null,
 	ticket?: number,
 	timedOut = false,
+	files?: string[],
 ) => ({
 	...parseTestOutput(out, ticket, timedOut),
 	...tapDetails(out),
@@ -156,6 +157,8 @@ export const testResult = (
 	ok: code === 0,
 	timedOut,
 	tail: tapTail(out, KEEP_OUTPUT),
+	...(files && { files }),
+	...(timedOut && files && { unfinished: unfinishedFiles(out, files) }),
 });
 
 /**
@@ -222,11 +225,7 @@ export async function runTests(
 		}, timeoutMs);
 		const done = (code: number | null) => {
 			clearTimeout(timer);
-			resolve({
-				...testResult(out, code, ticket, timedOut),
-				...(files && { files }),
-				...(timedOut && files && { unfinished: unfinishedFiles(out, files) }),
-			});
+			resolve(testResult(out, code, ticket, timedOut, files));
 		};
 		child.on("error", () => done(null));
 		child.on("close", done);

@@ -1,6 +1,6 @@
 /**
- * FOX-278 end to end: the daily test of a repo whose runner's env file names
- * a Claude cloud task. The world (hub, NOVA, Rho, canonical copies, the fake
+ * FOX-278 end to end: the daily test of a repo switched to the Claude
+ * cloud. The world (hub, NOVA, Rho, canonical copies, the fake
  * cloud) is fixtures/daily-cloud.ts; each test its own. The Daily tests tab
  * runs in headless Chromium.
  */
@@ -106,7 +106,7 @@ after(async () => {
 	await rm(web.distDir, { recursive: true, force: true });
 });
 
-test("the chosen NOVA is offline and the Rho's env names a cloud task: the Rho fires it once with main's commit and runs no test itself; the tab shows unit's and e2e's passed and failed counts, the failed tests, and Claude cloud linked to the session [FOX-278 AC1]", async () => {
+test("the chosen NOVA is offline and the repo is switched to the cloud, whose task the Rho has: the Rho fires it once with main's commit and runs no test itself; the tab shows unit's and e2e's passed and failed counts, the failed tests, and Claude cloud linked to the session [FOX-278 AC1]", async () => {
 	const w = await start({ plan: { files: RESULT } });
 	const main = git(w.up, "rev-parse", "main");
 	await w.dailyTime();
@@ -117,7 +117,11 @@ test("the chosen NOVA is offline and the Rho's env names a cloud task: the Rho f
 	assert.equal(fire.headers.authorization, `Bearer ${TOKEN}`);
 	assert.ok(fire.headers["anthropic-version"]);
 	assert.match(String(fire.headers["content-type"]), /^application\/json/);
-	assert.ok(fire.branch, `the agreed two lines: ${JSON.stringify(fire.body)}`);
+	assert.equal(fire.repo, "fox");
+	assert.ok(
+		fire.branch,
+		`the agreed three lines: ${JSON.stringify(fire.body)}`,
+	);
 	assert.equal(fire.commit, main);
 	assert.equal(rec.runner, "rho");
 	assert.equal(rec.commit, main);
@@ -147,7 +151,7 @@ test("the chosen NOVA is offline and the Rho's env names a cloud task: the Rho f
 	assert.deepEqual(errors, []);
 });
 
-test("two repos, NOVA chosen and online, the Rho's env names a cloud task for one: the other runs on NOVA as before, that one only in the cloud, once [FOX-278 AC2]", async () => {
+test("two repos, NOVA chosen and online, one switched to the cloud, whose task the Rho has: the other runs on NOVA as before, that one only in the cloud, once [FOX-278 AC2]", async () => {
 	const w = await start({
 		plan: { files: RESULT },
 		names: ["fox", "other-repo"],

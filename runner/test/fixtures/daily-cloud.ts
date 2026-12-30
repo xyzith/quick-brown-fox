@@ -9,13 +9,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type DailyRecord, hhmm, type Repo } from "@fox/shared";
+import {
+	type DailyRecord,
+	generateSigningKey,
+	hhmm,
+	type Repo,
+	signRepoConfig,
+} from "@fox/shared";
 import type { WebDirs } from "../../../hub/src/app.ts";
 import { DailyStore } from "../../../hub/src/daily.ts";
+import { RepoStore } from "../../../hub/src/repos.ts";
 import { RunnerStore } from "../../../hub/src/runners.ts";
 import { TicketStore } from "../../../hub/src/tickets.ts";
 import { controlSocket } from "../../src/paths.ts";
@@ -24,6 +31,7 @@ import { serveOptions } from "../../src/serve-options.ts";
 import { loadOrCreateRunnerKey } from "../../src/store.ts";
 import { jwt, ownerHeaders } from "./access.ts";
 import { type AdminPage, openAdmin, pairInPage } from "./browser.ts";
+import { devicesJson } from "./finish-world.ts";
 import { startHub } from "./hub.ts";
 import { FAKE_CLAUDE } from "./session-env.ts";
 import { git, gitRepo, waitFor } from "./util.ts";
@@ -43,14 +51,15 @@ export interface Fire {
 	method?: string;
 	headers: Record<string, string | string[] | undefined>;
 	body: { text?: string };
-	/** From the text; "" when it is not the agreed two lines. */
+	/** From the text; "" when it is not the agreed three lines. */
+	repo: string;
 	commit: string;
 	branch: string;
 }
 
-/** The agreed fire text: exactly these two lines. */
+/** The agreed fire text: exactly these three lines. */
 const FIRE_TEXT =
-	/^commit: ([0-9a-f]{40})\nbranch: (claude\/daily-[0-9a-z-]+)$/;
+	/^repo: (\S+)\ncommit: ([0-9a-f]{40})\nbranch: (claude\/daily-[0-9a-z-]+)$/;
 
 /** One commit with exactly `files`, pushed to `branch` of the bare repo `up`. */
 function pushResult(
@@ -85,8 +94,8 @@ function canonicalRepo(dir: string, name: string, marker: string) {
 }
 
 /**
- * The world: `names` are the listed repos, the Rho's env file gives the first
- * one the cloud task, NOVA is the chosen runner. Only the Rho is started,
+ * The world: `names` are the listed repos, the first one is switched to the
+ * cloud, the Rho has the cloud task, NOVA is the chosen runner. Only the Rho is started,
  * NOVA too with `nova`. Close it with `close()`.
  */
 export async function dailyCloudWorld(o: {
@@ -100,11 +109,12 @@ export async function dailyCloudWorld(o: {
 	const { dir, names = ["fox"] } = o;
 	await mkdir(dir, { recursive: true });
 	const marker = join(dir, "ran.log");
-	const repos: Repo[] = names.map((name) => ({ name, path: `work/${name}` }));
 	const ups = Object.fromEntries(
 		names.map((name) => [name, canonicalRepo(dir, name, marker)]),
 	);
 	const up = ups[names[0]];
+	// As the hub pushes it to runners: no Git URL.
+	const repos: Repo[] = names.map((name) => ({ name, path: `work/${name}` }));
 
 	const fires: Fire[] = [];
 	const cloud: Server = createServer(async (req, res) => {
@@ -116,8 +126,9 @@ export async function dailyCloudWorld(o: {
 			method: req.method,
 			headers: req.headers,
 			body,
-			commit: m?.[1] ?? "",
-			branch: m?.[2] ?? "",
+			repo: m?.[1] ?? "",
+			commit: m?.[2] ?? "",
+			branch: m?.[3] ?? "",
 		};
 		fires.push(fire);
 		const answer = (status: number, json: unknown) =>
@@ -143,7 +154,14 @@ export async function dailyCloudWorld(o: {
 
 	const db = join(dir, "hub.db");
 	const runners = new RunnerStore(db);
-	const tickets = new TicketStore(db, undefined, repos);
+	const listed = new RepoStore(db);
+	const key = await generateSigningKey();
+	for (const { name, path } of repos)
+		listed.add(
+			await signRepoConfig(key, { name, path, url: ups[name], deploy: "" }),
+		);
+	listed.setCloud(names[0], true);
+	const tickets = new TicketStore(db, undefined, listed);
 	const daily = new DailyStore(db);
 	/** How far the hub's clock is ahead of the real one. */
 	let skew = 0;
@@ -153,7 +171,7 @@ export async function dailyCloudWorld(o: {
 		runners,
 		tickets,
 		daily,
-		repos,
+		repos: listed,
 		dailyMs: 100,
 		now,
 		log: () => {},
@@ -170,6 +188,10 @@ export async function dailyCloudWorld(o: {
 		const paths = pathsOf(id);
 		await mkdir(paths.configDir, { recursive: true, mode: 0o700 });
 		await mkdir(paths.stateDir, { recursive: true, mode: 0o700 });
+		// Paired with the device that signed the repos' settings.
+		await writeFile(join(paths.configDir, "devices.json"), devicesJson([key]), {
+			mode: 0o600,
+		});
 		runners.add((await loadOrCreateRunnerKey(paths.configDir)).pub, name, id);
 		if (!online) return;
 		const home = join(dir, `${id}-home`);
@@ -191,7 +213,6 @@ export async function dailyCloudWorld(o: {
 				CF_ACCESS_CLIENT_ID: "id",
 				CF_ACCESS_CLIENT_SECRET: "secret",
 				...(id === "rho" && {
-					DAILY_CLOUD_REPO: names[0],
 					DAILY_CLOUD_URL: `http://127.0.0.1:${(cloud.address() as AddressInfo).port}/routines/made-up/fire`,
 					DAILY_CLOUD_TOKEN: TOKEN,
 				}),
@@ -286,6 +307,7 @@ export async function dailyCloudWorld(o: {
 			cloud.closeAllConnections();
 			cloud.close();
 			daily.close();
+			listed.close();
 		},
 	};
 }

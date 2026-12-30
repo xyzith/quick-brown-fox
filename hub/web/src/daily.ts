@@ -1,6 +1,5 @@
 import {
 	DAILY_FLAKY_DAYS,
-	type DailyCloudRun,
 	type DailyPart,
 	type DailyRecord,
 	type DailyReport,
@@ -19,6 +18,7 @@ import {
 	ticketRef,
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
+import { cloudMark } from "./cloud-mark.ts";
 import { BusyKeys, el, reconcile, showText } from "./dom.ts";
 import { formText } from "./form.ts";
 import { repoCwd } from "./repos.ts";
@@ -54,16 +54,6 @@ const STATE_TEXT: Record<DailyReport["state"], string> = {
 	failed: "Failed",
 	"not-run": "Did not run",
 };
-
-/** The run was in the Claude cloud (FOX-278), linked to its session when known. */
-const cloudMark = ({ url }: DailyCloudRun) =>
-	url
-		? el(
-				"a.daily-cloud",
-				{ href: url, target: "_blank", rel: "noreferrer" },
-				"Claude cloud",
-			)
-		: el("span.daily-cloud", {}, "Claude cloud");
 
 /** Why a suite failed or did not run: its tails, one <pre> each. */
 const reasonsOf = (reasons: string[]) =>

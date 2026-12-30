@@ -104,6 +104,38 @@ export interface TestJobSpec {
 	files?: string[];
 }
 
+/** Fetches the job's ref (only that one) and refuses one that names another commit. */
+async function checkTestRef(top: string, j: TestJobSpec) {
+	const ref = testRef(j.job);
+	await git(top, [
+		"fetch",
+		"--quiet",
+		"--no-tags",
+		SYNC_REMOTE,
+		`+${ref}:${ref}`,
+	]);
+	const got = await commitOf(top, ref);
+	if (got !== j.commit)
+		throw new Error(
+			`Refused: the job's commit ${j.commit.slice(0, 12)} is not what ${ref} names on ${SYNC_REMOTE} (${got.slice(0, 12)})`,
+		);
+}
+
+/** Runs `run` once the job's ref is checked; its ref here and on fox-sync always goes after. */
+export async function withTestRef<T>(
+	top: string,
+	j: TestJobSpec,
+	run: () => Promise<T>,
+): Promise<T> {
+	try {
+		await checkTestRef(top, j);
+		return await run();
+	} finally {
+		await git(top, ["update-ref", "-d", testRef(j.job)]).catch(() => {});
+		await dropTestRef(top, j.job);
+	}
+}
+
 /**
  * Runs one job in the clone `top`: fetches its ref (only that ref), checks
  * it names `commit`, checks the commit out detached under
@@ -118,33 +150,20 @@ export async function runTestJob(
 	j: TestJobSpec,
 	timeoutMs?: number,
 ): Promise<TestRunResult> {
-	const ref = testRef(j.job);
 	const dir = join(stateDir, "test-jobs");
 	const path = join(dir, j.job);
-	try {
-		await git(top, [
-			"fetch",
-			"--quiet",
-			"--no-tags",
-			SYNC_REMOTE,
-			`+${ref}:${ref}`,
-		]);
-		const got = await commitOf(top, ref);
-		if (got !== j.commit)
-			throw new Error(
-				`Refused: the job's commit ${j.commit.slice(0, 12)} is not what ${ref} names on ${SYNC_REMOTE} (${got.slice(0, 12)})`,
-			);
-		await mkdir(dir, { recursive: true, mode: 0o700 });
-		await git(top, ["worktree", "add", "--detach", path, j.commit]);
-		const why = await setupProblem(top, path, j.commit, 2000);
-		if (why) throw new Error(why);
-		return await runTests(path, j.kind, j.ticket, {
-			files: j.files,
-			timeoutMs,
-		});
-	} finally {
-		await dropWorktree(top, path).catch(() => {});
-		await git(top, ["update-ref", "-d", ref]).catch(() => {});
-		await dropTestRef(top, j.job);
-	}
+	return withTestRef(top, j, async () => {
+		try {
+			await mkdir(dir, { recursive: true, mode: 0o700 });
+			await git(top, ["worktree", "add", "--detach", path, j.commit]);
+			const why = await setupProblem(top, path, j.commit, 2000);
+			if (why) throw new Error(why);
+			return await runTests(path, j.kind, j.ticket, {
+				files: j.files,
+				timeoutMs,
+			});
+		} finally {
+			await dropWorktree(top, path).catch(() => {});
+		}
+	});
 }

@@ -420,6 +420,13 @@ export function createApp({
 			if (f.op !== "show" && f.op !== "ref") relay.ticketChanged(f.ticket);
 			return r;
 		};
+	/** The runner whose Claude cloud task runs `repo`'s tests (FOX-322): switched on, and one is online. */
+	const cloudRunner = (repo: string, skip: readonly RunnerId[] = []) =>
+		repos instanceof RepoStore && repos.cloud(repo)
+			? runners
+					.order()
+					.find((id) => !skip.includes(id) && relay.sendsToCloud(id))
+			: undefined;
 	// The daily full test (FOX-70): its own timer, never the scheduler's
 	// limits or quota; its result is a runner op of its own.
 	const dailyTimer = new DailyTimer({
@@ -427,8 +434,7 @@ export function createApp({
 		repos,
 		takesTests: (id) => relay.takesTests(id),
 		send: (id, f) => relay.toRunner(id, f),
-		cloudRunner: (repo) =>
-			runners.order().find((id) => relay.sendsToCloud(id, repo)),
+		cloudRunner,
 		repoOff: (id) => runners.repoOff()[id] ?? [],
 		name: (id) => relay.nameOf(id),
 		intervalMs: dailyMs,
@@ -469,6 +475,7 @@ export function createApp({
 				limits: () => runners.testLimits(),
 				grantOf: (id) => tickets.get(id)?.authorization,
 				send: (id, f) => relay.toRunner(id, f),
+				cloudRunner,
 				finished: (j) => {
 					// FOX-179: a deferred RED job (any of them, a rerun too) that
 					// ends after a later e2e run of its ticket was recorded does
@@ -495,6 +502,7 @@ export function createApp({
 									timedOut,
 									unfinished,
 									...(j.files && { files: j.files }),
+									...(j.cloud && { cloud: j.cloud }),
 								},
 							},
 							j.runner ?? "",
@@ -680,7 +688,9 @@ export function createApp({
 				job: j.id,
 				state: j.state,
 				commit: j.commit,
-				...(j.runner && { ranOn: relay.nameOf(j.runner) }),
+				...(j.runner && {
+					ranOn: j.cloud ? "Claude cloud" : relay.nameOf(j.runner),
+				}),
 				...(j.result && { result: j.result }),
 				...(j.error && { error: relay.named(j.error) }),
 				...(j.state === "queued" && {
@@ -935,7 +945,8 @@ const writeHeader: MiddlewareHandler = async (c, next) => {
  * against their devices.json; the hub only stores it). DELETE takes one off
  * the list and cancels its drafts (FOX-134), unsigned: it leaves nothing a
  * runner could run. DELETE of a repo's proposal drops the deploy script an
- * agent proposed (FOX-131).
+ * agent proposed (FOX-131). PUT /:name/cloud says whether its tests run in the
+ * Claude cloud (FOX-322), unsigned: the runner checks each job's grant itself.
  */
 function repoApi(
 	source: RepoSource,
@@ -965,6 +976,8 @@ function repoApi(
 				signed: r.config !== undefined,
 				proposal:
 					source instanceof RepoStore ? source.proposal(r.name) : undefined,
+				...(source instanceof RepoStore &&
+					source.cloud(r.name) && { cloud: true }),
 			})),
 		}),
 	);
@@ -979,6 +992,17 @@ function repoApi(
 		const r = store().put(c.req.param("name"), b?.config);
 		relay.reposChanged();
 		return c.json({ repo: r.name });
+	});
+	api.put("/:name/cloud", async (c) => {
+		const b = await c.req.json().catch(() => ({}));
+		if (typeof b?.cloud !== "boolean")
+			throw new RepoError("cloud is true or false");
+		const name = c.req.param("name");
+		store().setCloud(name, b.cloud);
+		relay.reposChanged();
+		// An e2e job waiting for a runner may go to the cloud now.
+		relay.onSchedulingChange?.();
+		return c.json({ repo: name, cloud: b.cloud });
 	});
 	api.delete("/:name", (c) => {
 		const name = c.req.param("name");

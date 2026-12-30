@@ -180,7 +180,8 @@ export async function finishTeardown() {
 	world = undefined;
 }
 
-const devicesJson = (keys: SigningKey[]) =>
+/** A runner's devices.json, paired with these keys. */
+export const devicesJson = (keys: SigningKey[]) =>
 	JSON.stringify(
 		keys.map((k) => ({ kid: k.kid, pub: k.pub, name: "phone", pairedAt: "x" })),
 	);

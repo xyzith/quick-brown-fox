@@ -86,6 +86,14 @@ set -euo pipefail
 npm ci
 ```
 
+It also prepares the repo in the Claude cloud, when the owner turned on 「Run tests in the Claude cloud」 on the repo's page in the Repos tab: the daily full test and the tickets' e2e then run there. `FOX_CLOUD` is `1` there and unset everywhere else. Each cloud run is a new machine with only common tools, and the script runs as root: install what the tests need beyond the repo there, such as a browser or system packages (`apt-get update` first). Downloads work only from hosts the owner's cloud environment allows; name the ones you need in a manual step (`ticket manual`).
+
+```bash
+if [[ -n ${FOX_CLOUD:-} ]]; then
+	apt-get update && apt-get install -y some-package
+fi
+```
+
 A file that must not be committed (such as `.env`) must be in `.gitignore`: a test run commits every file git does not ignore to a temporary ref and pushes it to the remote. The setup script can copy such a file from `"$FOX_MAIN_REPO"`, but only the owner can put it there, in the clone on every runner: that is a manual step (`ticket manual`).
 
 ### `.fox/accept-check` (optional)

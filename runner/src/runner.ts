@@ -176,7 +176,7 @@ export interface RunnerOptions {
 	ticketTestTimeoutMs?: number;
 	/** Each suite of the daily full test is killed after this long (default `DAILY_TEST_TIMEOUT_MS`, 60 min; tests shorten it). */
 	dailyTestTimeoutMs?: number;
-	/** The Claude cloud task one repo's daily test is sent to instead of running here (FOX-278). */
+	/** The Claude cloud task that runs the daily test and ticket e2e the hub marks `cloud` (FOX-278, FOX-322). */
 	dailyCloud?: DailyCloud;
 	/** From the cloud task's start to its result (default `DAILY_CLOUD_TIMEOUT_MS`, 120 min; tests shorten it). */
 	dailyCloudTimeoutMs?: number;
@@ -651,7 +651,7 @@ export class Runner {
 			...(queued.length > 0 && {
 				acceptQueued: queued.map(([id]) => id),
 			}),
-			...(this.o.dailyCloud && { dailyCloud: this.o.dailyCloud.repo }),
+			...(this.o.dailyCloud && { dailyCloud: true as const }),
 			...(this.shutdown.preparing && {
 				shutdown: { busy: this.shutdown.busyWork() },
 			}),
@@ -840,7 +840,7 @@ export class Runner {
 			return this.#onAuthState(f.state, f.id, f.name, f.hubCommit);
 		if (f.t === "start")
 			return this.starts.autoStart(f.ticket, f.resume === true, f.agent);
-		if (f.t === "daily") return this.testJobs.daily(f.repo, f.last);
+		if (f.t === "daily") return this.testJobs.daily(f.repo, f.last, f.cloud);
 		if (f.t === "weekly") return this.weekly.check(f.repo, f.config);
 		if (f.t === "test.job") return this.testJobs.testJob(f);
 		if (f.t === "thresholds") {

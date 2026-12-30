@@ -142,6 +142,23 @@ After that a runner updates itself: when the hub is on a newer commit, it follow
 
 In the Repos tab press Add repo and give a name, the Git URL and a path; runners clone it when they first need it. The repo needs the scripts `.fox/test-unit` and `.fox/test-e2e`: see [`runner/prompts/ticket/onboarding.md`](runner/prompts/ticket/onboarding.md).
 
+### Run a repo's tests in the Claude cloud (optional)
+
+A repo's daily full test and its tickets' end-to-end tests can run in a Claude cloud task instead of on a runner. One task serves every repo.
+
+1. On claude.ai make a cloud task with an API trigger. Give it every repo you want to test there and your copy of this one, which has the script, and paste [`.claude/scripts/cloud/daily-test/prompt.txt`](.claude/scripts/cloud/daily-test/prompt.txt) as its prompt. The Claude GitHub App needs access to those repos and the task must be allowed to push `claude/` branches.
+2. In the task's cloud environment set `BASH_DEFAULT_TIMEOUT_MS=7200000` and allow the hosts the repos' setup downloads from. This repo needs `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`.
+3. On at least one runner add the trigger to `~/.config/fox-runner/env` and restart the runner. The token stays on that machine; the hub never sees it.
+
+   ```bash
+   DAILY_CLOUD_URL=<the trigger's URL>
+   DAILY_CLOUD_TOKEN=<its token>
+   ```
+
+4. In the Repos tab open the repo and turn on "Run tests in the Claude cloud".
+
+While no runner with the trigger is online, the tests run on a runner as usual. A cloud run that fails to start or gives no result is reported as an error and is not repeated on a runner. A task can be started 30 times an hour. What a repo needs on a new machine is installed by its `.fox/worktree-setup`.
+
 ## Security model and its limits
 
 What protects it:

@@ -30,6 +30,8 @@ interface ListedRepo {
 	url: string;
 	deploy: string;
 	signed: boolean;
+	/** Its tests run in the Claude cloud (FOX-322). */
+	cloud?: true;
 	/** An agent's deploy script waiting for the owner (FOX-131). */
 	proposal?: DeployProposal;
 }
@@ -52,7 +54,9 @@ const repoLine = (label: string, value: Node) =>
  * fires `fox-open-session`); what it proposes shows there as its note and a
  * diff against the current script, for 「Use proposal」 (fills the box; Save
  * signs it as always) or 「Discard」. `<fox-lore>` (FOX-305) shows the repo's
- * lore/, read again each time the page is opened. Add and Save sign the
+ * lore/, read again each time the page is opened. The Tests card's switch
+ * (FOX-322) sends the repo's daily test and ticket e2e to the Claude cloud,
+ * stored on click, unsigned. Add and Save sign the
  * settings with this browser's device key (the runners check that
  * signature); the hub stores them and tells every page and runner. The
  * page sets `key` and `conn`, calls `show(name?)` for the route and `load()` on a
@@ -90,6 +94,24 @@ export class FoxRepos extends HTMLElement {
 		variant: "danger",
 	});
 	readonly #deleteCard = el("section.runner-card.repo-delete");
+	readonly #cloud = el("input", { type: "checkbox" });
+	/** Why the switch has no effect now: no online runner has a cloud task. */
+	readonly #noCloud = el(
+		"p.sub.repo-no-cloud",
+		{ hidden: true },
+		"No online runner has a Claude cloud task, so the tests run on the runners. To add one, set DAILY_CLOUD_URL and DAILY_CLOUD_TOKEN in a runner's env file and restart it.",
+	);
+	readonly #cloudCard = el(
+		"section.runner-card.repo-cloud",
+		{},
+		el("label", {}, this.#cloud, " Run tests in the Claude cloud"),
+		el(
+			"p.sub",
+			{},
+			"The daily test and the tickets' e2e tests run in the Claude cloud, even when a runner is free. Unit tests of tickets stay on the runners.",
+		),
+		this.#noCloud,
+	);
 	readonly #lore = el("fox-lore");
 	readonly #url = el("input", { name: "url", required: true });
 	readonly #deploy = el("textarea.repo-deploy", { name: "deploy", rows: "12" });
@@ -220,8 +242,37 @@ export class FoxRepos extends HTMLElement {
 			),
 			this.#delete,
 		);
+		this.#cloud.onchange = () => void this.#setCloud(this.#cloud.checked);
 		this.#lore.toasts = this.#toasts;
-		this.#detail.append(back, form, this.#lore, this.#deleteCard);
+		this.#detail.append(
+			back,
+			form,
+			this.#cloudCard,
+			this.#lore,
+			this.#deleteCard,
+		);
+	}
+
+	/** Store the open repo's switch (FOX-322); a refusal puts it back. */
+	async #setCloud(cloud: boolean) {
+		const name = this.#open;
+		if (name === undefined) return;
+		this.#cloud.disabled = true;
+		try {
+			await this.#api("PUT", `/${encodeURIComponent(name)}/cloud`, { cloud });
+			this.#toasts.error("");
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+		}
+		await this.load();
+		this.#cloud.disabled = false;
+	}
+
+	/** A runner came, went or changed: the Tests card's note. */
+	statusChanged() {
+		this.#noCloud.hidden = Boolean(
+			this.conn?.runners.some((r) => r.dailyCloud),
+		);
 	}
 
 	/** Delete the open repo (FOX-134), then back to the list. */
@@ -429,6 +480,9 @@ export class FoxRepos extends HTMLElement {
 		if (this.#open === undefined) return;
 		this.#deleteCard.hidden = !open;
 		this.#lore.hidden = !open;
+		this.#cloudCard.hidden = !open;
+		this.#cloud.checked = open?.cloud === true;
+		this.statusChanged();
 		if (open && this.conn && this.#loreOf !== open.name) {
 			this.#loreOf = open.name;
 			this.#lore.show(this.conn, open.name);
@@ -474,6 +528,7 @@ export class FoxRepos extends HTMLElement {
 				r.deploy.trim()
 					? el("fox-tag", { tone: "good" }, "Deploys")
 					: el("fox-tag", { tone: "muted" }, "No deploy"),
+				r.cloud && el("fox-tag", {}, "Claude cloud"),
 			),
 			repoLine("Path", el("span", {}, r.path)),
 			repoLine("Git URL", el("span", {}, r.url)),

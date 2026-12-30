@@ -51,9 +51,10 @@ import {
  *                              ~/.claude; FOX-107: a second runner on one
  *                              machine logged in to another account)
  *   RUNNER_REPO_ROOT           where the repo list's paths are (default ~)
- *   DAILY_CLOUD_REPO, DAILY_CLOUD_URL, DAILY_CLOUD_TOKEN
- *                              send that repo's daily test to this Claude
- *                              cloud task (its API trigger's URL and token)
+ *   DAILY_CLOUD_URL, DAILY_CLOUD_TOKEN
+ *                              this Claude cloud task's API trigger: it runs
+ *                              the tests of the repos switched to the cloud
+ *                              in the Repos tab
  */
 const paths = defaultPaths();
 const cmd = process.argv[2];

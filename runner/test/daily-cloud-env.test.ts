@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { serveOptions } from "../src/serve-options.ts";
 
 const TOKEN = "made-up-token-123456";
-const dailyCloud = (env: Record<string, string>) =>
+const dailyCloud = (env: Record<string, string>, warn = (_: string) => {}) =>
 	serveOptions({
 		env: {
 			HUB_URL: "https://hub.example.com",
@@ -12,23 +12,22 @@ const dailyCloud = (env: Record<string, string>) =>
 			...env,
 		},
 		home: "/srv/home",
+		warn,
 	}).dailyCloud;
 const full = {
-	DAILY_CLOUD_REPO: "fox",
 	DAILY_CLOUD_URL: "https://api.example.com/fire",
 	DAILY_CLOUD_TOKEN: TOKEN,
 };
 
-test("the env file's cloud task: all three or none (FOX-278)", () => {
+test("the env file's cloud task: both or none (FOX-278, FOX-322)", () => {
 	assert.equal(dailyCloud({}), undefined);
 	assert.deepEqual(dailyCloud(full), {
-		repo: "fox",
 		url: "https://api.example.com/fire",
 		token: TOKEN,
 	});
 	assert.throws(
 		() => dailyCloud({ ...full, DAILY_CLOUD_URL: "" }),
-		/set all of DAILY_CLOUD_REPO/,
+		/set both DAILY_CLOUD_URL and DAILY_CLOUD_TOKEN/,
 	);
 });
 
@@ -43,4 +42,15 @@ test("a bad value is refused without quoting it (FOX-278)", () => {
 			(e: Error) =>
 				/DAILY_CLOUD_(URL|TOKEN)/.test(e.message) && !e.message.includes(TOKEN),
 		);
+});
+
+test("a leftover DAILY_CLOUD_REPO is ignored with one warning (FOX-322)", () => {
+	const said: string[] = [];
+	const warn = (m: string) => said.push(m);
+	assert.deepEqual(
+		dailyCloud({ ...full, DAILY_CLOUD_REPO: "fox" }, warn),
+		dailyCloud(full, warn),
+	);
+	assert.equal(said.length, 1);
+	assert.match(said[0], /DAILY_CLOUD_REPO is no longer used/);
 });

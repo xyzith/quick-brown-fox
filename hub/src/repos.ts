@@ -37,6 +37,14 @@ const PROPOSALS_TABLE = `
 `;
 
 /**
+ * The repos whose tests run in the Claude cloud (FOX-322): the hub's own
+ * setting, not part of the signed row, since a runner checks each job itself.
+ */
+const CLOUD_TABLE = `
+	CREATE TABLE IF NOT EXISTS repo_cloud (repo TEXT PRIMARY KEY)
+`;
+
+/**
  * The repo list in hub.db (FOX-128): each repo's name, path, git URL and
  * deploy script, plus the owner's signed config over them (NULL = an
  * imported, unsigned repo). Read from the table on every use, no cache:
@@ -54,6 +62,7 @@ export class RepoStore {
 		this.#db.exec("PRAGMA journal_mode = WAL;");
 		this.#db.exec(REPOS_TABLE);
 		this.#db.exec(PROPOSALS_TABLE);
+		this.#db.exec(CLOUD_TABLE);
 	}
 
 	/** Every repo, by name. */
@@ -159,6 +168,26 @@ export class RepoStore {
 		const r = this.#db.prepare("DELETE FROM repos WHERE name = ?").run(name);
 		if (!r.changes) throw new RepoError(`No repo named ${name}`);
 		this.discard(name);
+		this.#db.prepare("DELETE FROM repo_cloud WHERE repo = ?").run(name);
+	}
+
+	/** Its tests run in the Claude cloud (FOX-322). */
+	cloud(name: string): boolean {
+		return (
+			this.#db.prepare("SELECT 1 FROM repo_cloud WHERE repo = ?").get(name) !==
+			undefined
+		);
+	}
+
+	setCloud(name: string, on: boolean) {
+		if (!this.get(name)) throw new RepoError(`No repo named ${name}`);
+		this.#db
+			.prepare(
+				on
+					? "INSERT OR IGNORE INTO repo_cloud (repo) VALUES (?)"
+					: "DELETE FROM repo_cloud WHERE repo = ?",
+			)
+			.run(name);
 	}
 
 	close() {

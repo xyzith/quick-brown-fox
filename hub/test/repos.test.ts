@@ -75,6 +75,25 @@ describe("RepoStore (FOX-128)", () => {
 	});
 });
 
+describe("the Claude cloud switch (FOX-322)", () => {
+	test("off by default, per repo, only for a listed one, gone with it", async () => {
+		const key = await generateSigningKey();
+		const store = new RepoStore(":memory:");
+		store.add(await signRepoConfig(key, S));
+		store.add(await signRepoConfig(key, { ...S, name: "b", path: "work/b" }));
+		assert.equal(store.cloud(S.name), false);
+		store.setCloud(S.name, true);
+		assert.equal(store.cloud(S.name), true);
+		assert.equal(store.cloud("b"), false);
+		assert.ok(!JSON.stringify(store.list()).includes("cloud"));
+		assert.throws(() => store.setCloud("nope", true), /No repo named nope/);
+		store.remove(S.name);
+		store.add(await signRepoConfig(key, S));
+		assert.equal(store.cloud(S.name), false);
+		store.close();
+	});
+});
+
 describe("deleting a repo (FOX-134)", () => {
 	const TEAM = "https://example-team.cloudflareaccess.com";
 	const OWNER = "owner@example.com";
@@ -134,6 +153,17 @@ describe("deleting a repo (FOX-134)", () => {
 						...headers,
 					},
 				}),
+			setCloud: (name: string, body: unknown, headers = {}) =>
+				made.app.request(`/admin/api/repos/${name}/cloud`, {
+					method: "PUT",
+					headers: {
+						"Cf-Access-Jwt-Assertion": jwt,
+						"X-Fox": "1",
+						"Content-Type": "application/json",
+						...headers,
+					},
+					body: JSON.stringify(body),
+				}),
 			close: () => {
 				made.close();
 				tickets.close();
@@ -141,6 +171,20 @@ describe("deleting a repo (FOX-134)", () => {
 			},
 		};
 	}
+
+	test("the cloud switch's route takes only on or off, with X-Fox (FOX-322)", async () => {
+		const h = await hub();
+		for (const bad of [{}, { cloud: "yes" }])
+			assert.equal((await h.setCloud(S.name, bad)).status, 400);
+		assert.notEqual(
+			(await h.setCloud(S.name, { cloud: true }, { "X-Fox": "" })).status,
+			200,
+		);
+		assert.equal(h.repos.cloud(S.name), false);
+		assert.equal((await h.setCloud(S.name, { cloud: true })).status, 200);
+		assert.equal(h.repos.cloud(S.name), true);
+		h.close();
+	});
 
 	test("takes the repo off the list and cancels its drafts only", async () => {
 		const h = await hub();

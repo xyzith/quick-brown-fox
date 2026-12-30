@@ -43,7 +43,7 @@ export const broken = (why: string): DailyPart => ({
 	tail: why.slice(-DAILY_TAIL),
 });
 
-/** What a record keeps of a suite's result. */
+/** What a record keeps of a suite's result; one killed at a time limit is marked. */
 export const dailyPart = ({
 	pass,
 	fail,
@@ -53,15 +53,23 @@ export const dailyPart = ({
 	tail,
 	flaky,
 	times,
-}: Omit<DailyPart, "timedOut">): DailyPart => ({
+	timedOut,
+}: Omit<DailyPart, "timedOut"> & { timedOut?: boolean }): DailyPart => ({
 	pass,
 	fail,
 	skip,
-	ok,
+	ok: ok && !timedOut,
 	failed,
-	tail,
 	flaky,
 	times,
+	tail: timedOut
+		? noteTail(
+				"killed at the time limit; counts are only what came before.",
+				tail,
+				DAILY_TAIL,
+			)
+		: tail,
+	...(timedOut && { timedOut }),
 });
 
 /** A run whose suites could not start: both failed, with why. */
@@ -146,19 +154,7 @@ export async function runDaily(
 		if (why) return brokenRun(name, commit, why);
 		const suite = async (kind: "unit" | "e2e"): Promise<DailyPart> => {
 			try {
-				const r = await runTests(path, kind, undefined, { timeoutMs });
-				if (r.timedOut)
-					return {
-						...dailyPart(r),
-						ok: false,
-						timedOut: true,
-						tail: noteTail(
-							"killed at the time limit; counts are only what came before.",
-							r.tail,
-							DAILY_TAIL,
-						),
-					};
-				return dailyPart(r);
+				return dailyPart(await runTests(path, kind, undefined, { timeoutMs }));
 			} catch (e) {
 				return broken((e as Error).message);
 			}

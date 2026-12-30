@@ -146,6 +146,23 @@ hub 的 log 用 `journalctl --user -u fox` 看。資料庫是 `~/.local/state/fo
 
 在 Repos 分頁按 Add repo，填入名稱、Git URL 和路徑；runner 第一次需要它時會自己 clone。該 repo 必須有 `.fox/test-unit` 和 `.fox/test-e2e` 這兩支腳本：見 [`runner/prompts/ticket/onboarding.md`](runner/prompts/ticket/onboarding.md)。
 
+### 在 Claude 雲端跑 repo 的測試（選用）
+
+repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任務裡跑，不佔用 runner。所有 repo 共用一個任務。
+
+1. 在 claude.ai 建一個有 API 觸發的雲端任務。把要在雲端測試的 repo 都加進去，也要加入你的這份 repo（script 在裡面），並貼上 [`.claude/scripts/cloud/daily-test/prompt.txt`](.claude/scripts/cloud/daily-test/prompt.txt) 當作 prompt。Claude GitHub App 要有這些 repo 的存取權，任務也要能 push `claude/` 開頭的 branch。
+2. 在任務的雲端環境設定 `BASH_DEFAULT_TIMEOUT_MS=7200000`，並允許連到各 repo 準備環境時要下載的主機。這個 repo 需要 `cdn.playwright.dev` 和 `playwright.download.prss.microsoft.com`。
+3. 至少在一台 runner 的 `~/.config/fox-runner/env` 加上觸發設定，然後重啟那台 runner。token 只留在那台機器上，hub 不會看到。
+
+   ```bash
+   DAILY_CLOUD_URL=<the trigger's URL>
+   DAILY_CLOUD_TOKEN=<its token>
+   ```
+
+4. 在 Repos 分頁打開該 repo，開啟「Run tests in the Claude cloud」。
+
+有觸發設定的 runner 都不在線時，測試照常在 runner 上跑。雲端沒有成功啟動或沒有交回結果時會回報錯誤，不會改在 runner 上重跑。一個任務每小時最多啟動 30 次。repo 在新機器上需要的東西由它的 `.fox/worktree-setup` 安裝。
+
 ## 安全模型與它的限制
 
 有哪些保護：

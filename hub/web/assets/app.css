@@ -253,7 +253,7 @@ fox-ticket-detail.pane.new, fox-ticket-form.pane.new { max-width: none; }
 	.tab-col > :first-child, .tab-cols > fox-weekly h3 { margin-top: 0; }
 	.card-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
 	/* Lore comes before Delete in the page but stands beside them all; the last row takes what it is taller by. */
-	.repo-pane.repo-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto) 1fr; column-gap: 28px; }
+	.repo-pane.repo-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto) 1fr; column-gap: 28px; }
 	.repo-detail > button:first-child { grid-column: 1 / -1; }
 	.repo-detail > fox-lore { grid-area: 2 / 2 / -1; align-self: start; }
 	/* The other columns are as wide as their text. */

@@ -12,10 +12,10 @@
 #      CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET (the shared runner
 #      service token), and optionally RUNNER_NAME=<name> (the name the
 #      approval is prefilled with; default the host name). State goes to
-#      ~/.local/state/fox-runner. To send one repo's daily test to a
-#      Claude cloud task (FOX-278): DAILY_CLOUD_REPO=<its name in the
-#      Repos tab>, DAILY_CLOUD_URL and DAILY_CLOUD_TOKEN (the task's API
-#      trigger); the task's prompt is
+#      ~/.local/state/fox-runner. To run tests in a Claude cloud
+#      task (FOX-278, FOX-322): DAILY_CLOUD_URL and DAILY_CLOUD_TOKEN (the
+#      task's API trigger); which repos use it is switched in the Repos
+#      tab. The task's prompt is
 #      .claude/scripts/cloud/daily-test/prompt.txt, what its cloud
 #      environment needs is in .claude/rules/tickets-daily.md.
 #   3. ln -sf ~/workspace/fox/runner/deploy/fox-runner.service ~/.config/systemd/user/

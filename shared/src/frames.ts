@@ -129,8 +129,8 @@ export type RunnerStatusFrame = {
 	accepting?: number[];
 	/** Those of `accepting` still waiting for another 驗收 of their repo (FOX-214). */
 	acceptQueued?: number[];
-	/** The repo whose daily test it sends to the Claude cloud (FOX-278); never the task's URL or token. */
-	dailyCloud?: string;
+	/** It has a Claude cloud task to send tests to (FOX-278, FOX-322); never the task's URL or token. */
+	dailyCloud?: true;
 	/** Set while it prepares for its machine's shutdown (FOX-262). */
 	shutdown?: RunnerShutdown;
 	/** Its claude login and work (FOX-105, the Runner tab's card). */
@@ -432,6 +432,8 @@ export interface RunnerView {
 	acceptQueued?: number[];
 	/** Set while it prepares for its machine's shutdown, online only (FOX-262). */
 	shutdown?: RunnerShutdown;
+	/** The hub can send tests to its Claude cloud task now: online, no shutdown ahead (FOX-322). */
+	dailyCloud?: true;
 	/** Its claude (FOX-105); offline: the last known login. */
 	claude?: RunnerClaude;
 	/** Its claude config dir and repo root while online (FOX-107). */
@@ -677,7 +679,9 @@ export type GrantCheckFrame = {
  * ticket's stored owner grant) against its own devices.json and the ticket,
  * and that `commit` is what fox-sync's `refs/fox/test/<job>` holds,
  * before it fetches or runs anything; it answers with runner op
- * `test.result {job, result | error}`.
+ * `test.result {job, result | error}`. With `cloud` it does not run the job
+ * itself but, after the same checks, sends it to its Claude cloud task
+ * (FOX-322) and answers with what came back.
  */
 export type TestJobFrame = {
 	t: "test.job";
@@ -687,6 +691,7 @@ export type TestJobFrame = {
 	commit: string;
 	kind: TestKind;
 	files?: string[];
+	cloud?: true;
 	authorization: unknown;
 };
 
@@ -735,9 +740,15 @@ export type StartTicketFrame = {
  * Unsigned like `start`: the hub decides only when. The runner takes the
  * commit from its own fetch of fox-sync and runs the repo's own committed
  * test scripts; `last` (the commit of the repo's newest record) only lets
- * it skip a main that has not moved.
+ * it skip a main that has not moved. `cloud`: send it to this runner's Claude
+ * cloud task instead of running it here (FOX-322).
  */
-export type DailyTestFrame = { t: "daily"; repo: string; last?: string };
+export type DailyTestFrame = {
+	t: "daily";
+	repo: string;
+	last?: string;
+	cloud?: true;
+};
 
 /**
  * The hub's weekly timer (FOX-261): "open the weekly check on `repo` now".
@@ -939,7 +950,7 @@ export function parseRunnerFrame(raw: string): RunnerFrame | undefined {
 			...(env && { env }),
 			...(accepting && { accepting }),
 			...(acceptQueued && { acceptQueued }),
-			...(isStr(f.dailyCloud) && { dailyCloud: f.dailyCloud }),
+			...(f.dailyCloud === true && { dailyCloud: true as const }),
 			...(shutdown && { shutdown }),
 			...(claude && { claude }),
 			...(install && { install }),
@@ -1025,6 +1036,7 @@ export function parseHubToRunnerFrame(
 			t: "daily",
 			repo: f.repo,
 			...(isCommit(f.last) && { last: f.last }),
+			...(f.cloud === true && { cloud: true as const }),
 		};
 	if (f?.t === "weekly" && isStr(f.repo) && f.repo.length <= 200)
 		return { t: "weekly", repo: f.repo, config: f.config };
@@ -1061,6 +1073,7 @@ export function parseHubToRunnerFrame(
 			commit: f.commit,
 			kind: f.kind,
 			...(f.files !== undefined && { files: f.files }),
+			...(f.cloud === true && { cloud: true as const }),
 			authorization: f.authorization,
 		};
 	if (f?.t === "auth.state" && (f.state === "paired" || f.state === "pending"))

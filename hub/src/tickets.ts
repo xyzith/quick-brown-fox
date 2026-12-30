@@ -17,6 +17,7 @@ import {
 	type ConceptLink,
 	type Criterion,
 	canonicalJson,
+	cloudOf,
 	type Decision,
 	type DependencyInfo,
 	dependencies,
@@ -1711,6 +1712,7 @@ export class TicketStore {
 					throw new TicketError(
 						`test files: an e2e run's list of 1–${MAX_TEST_FILES} paths`,
 					);
+				const cloud = cloudOf(args.cloud);
 				const run: TestRun = {
 					at: this.#now(),
 					by: session,
@@ -1723,6 +1725,7 @@ export class TicketStore {
 						Array.isArray(args.unfinished) && {
 							unfinished: args.unfinished.map((f) => String(f).slice(0, 500)),
 						}),
+					...(cloud && { cloud }),
 				};
 				t.tests[kind] = run;
 				if (
@@ -1738,7 +1741,7 @@ export class TicketStore {
 					id,
 					by,
 					"test",
-					`${kind}${run.files ? ` (--file: ${run.files.length})` : ""}: ${run.pass} pass, ${run.fail} fail${testRunNote(run)}`,
+					`${kind}${run.files ? ` (--file: ${run.files.length})` : ""}${cloud ? " in the Claude cloud" : ""}: ${run.pass} pass, ${run.fail} fail${testRunNote(run)}`,
 				);
 				return this.#save(t);
 			}

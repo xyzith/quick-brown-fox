@@ -243,7 +243,7 @@ export interface DailyTimerOptions {
 	/** Whether that runner is online now and not preparing to shut down (FOX-262). */
 	takesTests: (id: RunnerId) => boolean;
 	send: (id: RunnerId, f: DailyTestFrame) => boolean;
-	/** The online runner that sends `repo`'s daily test to the Claude cloud (FOX-278); default none. */
+	/** The online runner that sends `repo`'s daily test to the Claude cloud: only for a repo switched there (FOX-322); default none. */
 	cloudRunner?: (repo: string) => RunnerId | undefined;
 	/** The repos the owner turned off for that runner (FOX-149); default none. */
 	repoOff?: (id: RunnerId) => readonly string[];
@@ -256,9 +256,9 @@ export interface DailyTimerOptions {
 }
 
 /**
- * Decides once at each day's set time (FOX-70): a repo some online runner
- * has a Claude cloud task for goes to that runner, whichever is chosen
- * (FOX-278); the others go to the chosen runner if it is online, else they
+ * Decides once at each day's set time (FOX-70): a repo switched to the
+ * Claude cloud goes to an online runner with a cloud task, whichever is
+ * chosen (FOX-322); the others go to the chosen runner if it is online, else they
  * are not tested that day (no catch-up, no other runner). Never through the scheduler: no limit,
  * quota or auto-start applies. The next time is armed at start and after
  * each decision or settings change, always strictly after now, so a hub
@@ -304,7 +304,7 @@ export class DailyTimer {
 				own.push(name);
 				continue;
 			}
-			this.#ask(name, cloud);
+			this.#ask(name, cloud, true);
 			log(`daily test: asked ${cloud} to send ${name} to the Claude cloud`);
 		}
 		if (!this.#o.takesTests(s.runner)) {
@@ -326,9 +326,14 @@ export class DailyTimer {
 		log(`daily test: asked ${s.runner} to test ${asked} repo(s)`);
 	}
 
-	#ask(repo: string, runner: RunnerId) {
+	#ask(repo: string, runner: RunnerId, cloud?: true) {
 		const last = this.#o.store.last(repo, runner);
-		this.#o.send(runner, { t: "daily", repo, ...(last && { last }) });
+		this.#o.send(runner, {
+			t: "daily",
+			repo,
+			...(last && { last }),
+			...(cloud && { cloud }),
+		});
 	}
 
 	/**

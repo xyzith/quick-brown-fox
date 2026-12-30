@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Runs in each new Quick Brown Fox worktree before claude starts (runner/src/worktree.ts).
-# Env: FOX_MAIN_REPO, FOX_WORKTREE, FOX_BRANCH, FOX_BASE.
+# Env: FOX_MAIN_REPO, FOX_WORKTREE, FOX_BRANCH, FOX_BASE; FOX_CLOUD=1 in the
+# Claude cloud, a new machine each time. Runner machines have Chromium already.
 set -euo pipefail
 npm ci --prefer-offline --no-audit --no-fund
+if [[ -n ${FOX_CLOUD:-} ]]; then
+	cd runner
+	npx playwright install chromium
+fi

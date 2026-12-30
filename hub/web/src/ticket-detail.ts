@@ -56,6 +56,7 @@ import {
 import { backButton } from "./back-button.ts";
 import "./attach.ts";
 import type { FoxAttach } from "./attach.ts";
+import { cloudMark } from "./cloud-mark.ts";
 import "./confirm.ts";
 import type { FoxConfirm } from "./confirm.ts";
 import { answer, BusyKeys, el, reconcile, request, setText } from "./dom.ts";
@@ -510,7 +511,13 @@ export class FoxTicketDetail extends HTMLElement {
 					),
 				],
 			),
-			this.#card("tests", "Tests", [tests("unit"), tests("e2e")]),
+			this.#card("tests", "Tests", [
+				tests("unit"),
+				tests("e2e"),
+				...(t.tests.e2e?.cloud
+					? [el("div.sub", {}, "e2e ran in: ", cloudMark(t.tests.e2e.cloud))]
+					: []),
+			]),
 			this.#decisions(t),
 			this.#followups(t),
 			this.#manualSteps(t),

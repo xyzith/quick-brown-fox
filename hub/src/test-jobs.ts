@@ -1,4 +1,6 @@
 import {
+	cloudOf,
+	type DailyCloudRun,
 	isCommit,
 	isSessionId,
 	isTestFiles,
@@ -35,6 +37,8 @@ export interface TestJob {
 	runner?: RunnerId;
 	/** That runner's connection the job was sent on (`TestJobsOptions.conn`). */
 	conn?: object;
+	/** Its runner sends it to the Claude cloud (FOX-322); done: what is known of that run. */
+	cloud?: DailyCloudRun;
 	/** Runners that said it cannot run there (`unavailable`): not asked again. */
 	skip?: RunnerId[];
 	/** Done: the executor's TestRunResult, or why it refused. */
@@ -60,6 +64,14 @@ export interface TestJobsOptions {
 	limits: () => Record<RunnerId, number>;
 	/** The ticket's stored start grant (sent with the job for the executor to check). */
 	grantOf: (ticket: number) => unknown;
+	/**
+	 * The online runner, none of `skip`, that sends `repo`'s ticket e2e to the
+	 * Claude cloud (FOX-322); default none.
+	 */
+	cloudRunner?: (
+		repo: string,
+		skip: readonly RunnerId[],
+	) => RunnerId | undefined;
 	/** Sends the job to that runner; false if it is not connected. */
 	send: (id: RunnerId, f: TestJobFrame) => boolean;
 	/** A job is done: record its run on the ticket. */
@@ -123,7 +135,8 @@ export class TestJobs {
 	 * The executor's answer (`result` or `error`), from the runner it went
 	 * to only. `unavailable` (it cannot run there: restarting, the repo not
 	 * clonable there) puts the job back in the queue for the other runners;
-	 * with none left that could take it, it ends with that reason.
+	 * with none left that could take it, it ends with that reason. A job sent
+	 * to the Claude cloud (FOX-322) goes on only to another cloud task.
 	 */
 	finish(
 		from: RunnerId,
@@ -132,6 +145,7 @@ export class TestJobs {
 			result?: unknown;
 			error?: unknown;
 			unavailable?: unknown;
+			cloud?: unknown;
 		},
 	) {
 		const j =
@@ -142,18 +156,23 @@ export class TestJobs {
 			const why = args.unavailable.slice(0, 2000);
 			j.skip = [...(j.skip ?? []), from];
 			const caps = this.#o.caps();
-			const left = this.#o.order().some((id) => this.#canTake(j, id, caps));
+			// A cloud job goes on only to another cloud task, never to a runner.
+			const left = j.cloud
+				? this.#cloudRunner(j) !== undefined
+				: this.#o.order().some((id) => this.#canTake(j, id, caps));
 			this.#o.log?.(`test job ${j.id}: not on ${from}: ${why}`);
 			if (left) {
 				j.state = "queued";
 				j.runner = undefined;
 				j.conn = undefined;
+				j.cloud = undefined;
 				this.dispatch();
 				return {};
 			}
 			args = { error: `No runner can run it (${from}: ${why})` };
 		}
 		j.state = "done";
+		if (j.cloud) j.cloud = cloudOf(args.cloud) ?? {};
 		if (typeof args.error === "string") j.error = args.error.slice(0, 2000);
 		else if (typeof args.result === "object" && args.result !== null)
 			j.result = args.result as Record<string, unknown>;
@@ -207,6 +226,12 @@ export class TestJobs {
 		const busy = this.#busy();
 		let ended = false;
 		for (const j of queued) {
+			// FOX-322: to the cloud even with a runner free; no test slot is used.
+			const cloudTo = this.#cloudRunner(j);
+			if (cloudTo) {
+				this.#send(j, cloudTo, true);
+				continue;
+			}
 			// No runner in the order takes it (its kind off everywhere, or
 			// every one turned it down): it ends now rather than wait for
 			// nothing.
@@ -228,22 +253,7 @@ export class TestJobs {
 				this.#seeOffline(j);
 				continue;
 			}
-			const sent = this.#o.send(to, {
-				t: "test.job",
-				job: j.id,
-				ticket: j.ticket,
-				repo: j.repo,
-				commit: j.commit,
-				kind: j.kind,
-				...(j.files && { files: j.files }),
-				authorization: this.#o.grantOf(j.ticket) ?? null,
-			});
-			if (!sent) continue;
-			j.state = "running";
-			j.runner = to;
-			j.conn = this.#o.conn(to);
-			busy.set(to, (busy.get(to) ?? 0) + 1);
-			this.#o.log?.(`test job ${j.id} (${j.kind}, ticket ${j.ticket}) → ${to}`);
+			if (this.#send(j, to)) busy.set(to, (busy.get(to) ?? 0) + 1);
 		}
 		if (ended) this.#prune();
 	}
@@ -298,11 +308,11 @@ export class TestJobs {
 		return this.#o.now?.() ?? Date.now();
 	}
 
-	/** Running jobs per runner. */
+	/** Running jobs per runner, less those that run in the Claude cloud. */
 	#busy() {
 		const busy = new Map<RunnerId, number>();
 		for (const j of this.#jobs.values())
-			if (j.state === "running" && j.runner)
+			if (j.state === "running" && j.runner && !j.cloud)
 				busy.set(j.runner, (busy.get(j.runner) ?? 0) + 1);
 		return busy;
 	}
@@ -314,6 +324,37 @@ export class TestJobs {
 			!j.skip?.includes(id) &&
 			!this.#o.repoOff?.()[id]?.includes(j.repo)
 		);
+	}
+
+	/** Where `j` goes when its repo's tests run in the Claude cloud: e2e only. */
+	#cloudRunner(j: TestJob) {
+		return j.kind === "e2e"
+			? this.#o.cloudRunner?.(j.repo, j.skip ?? [])
+			: undefined;
+	}
+
+	/** Hands `j` to runner `to`; false (still queued) if it is not connected. */
+	#send(j: TestJob, to: RunnerId, cloud?: true): boolean {
+		const sent = this.#o.send(to, {
+			t: "test.job",
+			job: j.id,
+			ticket: j.ticket,
+			repo: j.repo,
+			commit: j.commit,
+			kind: j.kind,
+			...(j.files && { files: j.files }),
+			...(cloud && { cloud }),
+			authorization: this.#o.grantOf(j.ticket) ?? null,
+		});
+		if (!sent) return false;
+		j.state = "running";
+		j.runner = to;
+		j.conn = this.#o.conn(to);
+		if (cloud) j.cloud = {};
+		this.#o.log?.(
+			`test job ${j.id} (${j.kind}, ticket ${j.ticket}) → ${to}${cloud ? " (Claude cloud)" : ""}`,
+		);
+		return true;
 	}
 
 	#prune() {

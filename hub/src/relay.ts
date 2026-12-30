@@ -117,8 +117,8 @@ interface Conn {
 	accepting?: number[];
 	/** Those of them still waiting (status frame, FOX-214). */
 	acceptQueued?: number[];
-	/** The repo whose daily test it sends to the Claude cloud (status frame, FOX-278). */
-	dailyCloud?: string;
+	/** It has a Claude cloud task to send tests to (status frame, FOX-278, FOX-322). */
+	dailyCloud?: true;
 	/** It prepares for a shutdown of its machine (status frame, FOX-262). */
 	shutdown?: RunnerShutdown;
 	/** Its claude login and work (status frame, FOX-105). */
@@ -150,6 +150,7 @@ function schedulingKey(c: Conn): string {
 		gate(c.quota),
 		c.env,
 		c.claude?.account,
+		c.dailyCloud,
 		c.agents?.map((a) => [a.id, a.problem, a.claude.account, gate(a.quota)]),
 	]);
 }
@@ -1002,9 +1003,9 @@ export class Relay {
 		return c !== undefined && !c.shutdown;
 	}
 
-	/** It may get test jobs and has a Claude cloud task for `repo`'s daily test (FOX-278). */
-	sendsToCloud(id: RunnerId, repo: string): boolean {
-		return this.takesTests(id) && this.#live.get(id)?.dailyCloud === repo;
+	/** It may get test jobs and has a Claude cloud task to send them to (FOX-278, FOX-322). */
+	sendsToCloud(id: RunnerId): boolean {
+		return this.takesTests(id) && this.#live.get(id)?.dailyCloud === true;
 	}
 
 	/**
@@ -1282,6 +1283,7 @@ export class Relay {
 				...(c?.accepting && { accepting: c.accepting }),
 				...(c?.acceptQueued && { acceptQueued: c.acceptQueued }),
 				...(c?.shutdown && { shutdown: c.shutdown }),
+				...(this.sendsToCloud(r.id) && { dailyCloud: true as const }),
 				...(claude && { claude }),
 				...(c?.install && { install: c.install }),
 				...(c?.claudeVersion && { claudeVersion: c.claudeVersion }),

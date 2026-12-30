@@ -49,6 +49,7 @@ import {
 	runnerDetails,
 	webDirs,
 } from "./fixtures/browser.ts";
+import { devicesJson } from "./fixtures/finish-world.ts";
 import { startHub } from "./fixtures/hub.ts";
 import {
 	button,
@@ -108,11 +109,6 @@ interface World {
 }
 let world: World | undefined;
 let n = 0;
-
-const devicesJson = (keys: SigningKey[]) =>
-	JSON.stringify(
-		keys.map((k) => ({ kid: k.kid, pub: k.pub, name: "phone", pairedAt: "x" })),
-	);
 
 /**
  * Starts a hub on `<dir>/hub.db` whose clock is hubNow. `rhoDevices: false`

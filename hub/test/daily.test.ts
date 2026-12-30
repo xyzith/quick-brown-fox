@@ -184,7 +184,10 @@ describe("DailyTimer and the Claude cloud (FOX-278)", () => {
 		timer.tick();
 		return sent;
 	};
-	const toRho = ["rho", { t: "daily", repo: "fox", last: rec(1).commit }];
+	const toRho = [
+		"rho",
+		{ t: "daily", repo: "fox", last: rec(1).commit, cloud: true },
+	];
 
 	test("the repo goes to the runner with its cloud task, the rest to the chosen one", () => {
 		assert.deepEqual(at(true), [

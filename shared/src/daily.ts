@@ -169,7 +169,8 @@ export const httpsUrl = (v: unknown): string | undefined =>
 		? v
 		: undefined;
 
-function cloudOf(v: unknown): DailyCloudRun | undefined {
+/** A runner's word on its cloud run, checked; undefined = none. */
+export function cloudOf(v: unknown): DailyCloudRun | undefined {
 	if (typeof v !== "object" || v === null) return;
 	const url = httpsUrl((v as Record<string, unknown>).url);
 	return url ? { url } : {};

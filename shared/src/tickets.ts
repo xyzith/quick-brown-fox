@@ -9,6 +9,7 @@ import type { Artifact } from "./artifacts.ts";
 import type { StartGrant } from "./authorization.ts";
 import type { Booking, BookingBaseline } from "./booking.ts";
 import type { ConceptLink } from "./concepts.ts";
+import type { DailyCloudRun } from "./daily.ts";
 import type { BlockerImage, ImageAttachment } from "./images.ts";
 import type { RunnerId } from "./runner-id.ts";
 import { TAP_DIRECTIVE, tapUnsummed } from "./tap.ts";
@@ -297,6 +298,8 @@ export interface TestRun {
 	timedOut?: true;
 	/** Of a timed out e2e run: its files that had not finished, when known. */
 	unfinished?: string[];
+	/** It ran in the Claude cloud (FOX-322). */
+	cloud?: DailyCloudRun;
 }
 
 /** What a run's counts leave out: why the script did not end well, "" when it did. */

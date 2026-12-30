@@ -197,6 +197,7 @@ class FoxApp extends HTMLElement {
 		this.#renderStatus();
 		this.#tickets.runnerChanged();
 		this.#runners.statusChanged();
+		this.#panes.repos.statusChanged();
 		this.#pair.statusChanged(this.#conn);
 	}
 
