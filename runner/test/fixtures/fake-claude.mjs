@@ -16,6 +16,10 @@
 //              denied: it is not.
 //              The result text is "edited <file name>" or
 //              "not edited <file name>: <why>".
+//   "SH <base64>" (a line of its own, anywhere in the message) really runs
+//              that bash script in the cwd with this process's env; the
+//              tool_result and the result text are "SH <exit code>\n<output>"
+//              (stdout and stderr). An interrupt kills the script.
 //   "TOOL <text>" first runs a Bash tool call with <text> as both its
 //              command and its output (a tool_use, then its tool_result).
 //   "TOOLJSON <json>" runs any tool call: json = {name, input, result,
@@ -74,7 +78,7 @@
 // replaced by the text of .fake-probe there, if any ("DIE" exits at once).
 // Like the real CLI, total_cost_usd is cumulative for the session id and
 // carries on under --resume (kept in a file under the OS tmp dir).
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
 	appendFileSync,
 	existsSync,
@@ -89,6 +93,24 @@ import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { artTurn } from "./art-script.mjs";
 import { png } from "./png.mjs";
+
+// Own options, given through the runner's `prefixArgs` and hidden from the
+// argv the tests see (FOX-316):
+//   --fake-sh <base64>  every turn of a session without an "SH" line runs
+//                       this script as one would (a session whose messages
+//                       the test cannot write)
+//   --fake-log <file>   appends {pid, argv} at each start, --version too
+const ownFlag = (f) => {
+	const i = process.argv.indexOf(f);
+	return i === -1 ? undefined : process.argv.splice(i, 2)[1];
+};
+const fakeSh = ownFlag("--fake-sh");
+const fakeLog = ownFlag("--fake-log");
+if (fakeLog)
+	appendFileSync(
+		fakeLog,
+		`${JSON.stringify({ pid: process.pid, argv: process.argv.slice(2) })}\n`,
+	);
 
 // The runner's updater (FOX-223): already up to date. A test that controls
 // updates uses update-claude.mjs.
@@ -585,6 +607,33 @@ async function edit({ name, input }) {
 	return `edited ${file}`;
 }
 
+/** Runs a bash script to its end (or the interrupt); the result text. */
+async function runScript(b64) {
+	const command = Buffer.from(b64, "base64").toString("utf8");
+	const toolUseId = newToolId();
+	assistant([{ type: "tool_use", id: toolUseId, name: "Bash", input: { command } }]);
+	const said = await new Promise((r) => {
+		const p = spawn("bash", ["-c", command], {
+			detached: true,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let text = "";
+		for (const s of [p.stdout, p.stderr])
+			s.on("data", (b) => {
+				text += b;
+			});
+		p.on("error", (e) => r(`SH -1\n${e.message}`));
+		p.on("close", (code) => r(`SH ${code}\n${text}`));
+		current.onAbort.push(() => {
+			try {
+				process.kill(-p.pid, "SIGKILL");
+			} catch {}
+		});
+	});
+	toolResult(toolUseId, said);
+	return said;
+}
+
 const costDir = join(tmpdir(), "fox-fake-claude-cost");
 mkdirSync(costDir, { recursive: true });
 const costFile = join(costDir, String(id));
@@ -823,7 +872,10 @@ for (let msg = await nextUser(); msg; msg = await nextUser()) {
 	writeFileSync(tokensFile, JSON.stringify(tokens));
 	if (sleep) await pause(Number(sleep[1]));
 	if (await interrupted(aborted, msg)) continue;
-	const reply = big
+	const script = probe ? undefined : (/^SH (\S+)$/m.exec(text)?.[1] ?? fakeSh);
+	const reply = script
+		? await runScript(script)
+		: big
 		? "x".repeat(Number(big[1]))
 		: text === "ASK"
 			? await ask()

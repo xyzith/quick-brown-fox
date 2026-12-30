@@ -2,7 +2,8 @@
  * A runner as a process of its own (finish-world.ts: finishRunnerProcess):
  * `node --import tsx runner-proc.mjs`, its options as JSON in
  * FOX_RUNNER_PROC (what finishRunner gives an in-process one, the Access
- * headers already signed). Runs until killed; logs to stderr.
+ * headers already signed; `fakeArgs`: the fake claude's own options). Runs
+ * until killed; logs to stderr.
  */
 import { Runner } from "../../src/runner.ts";
 
@@ -14,7 +15,7 @@ const r = new Runner({
 	home: o.home,
 	hubUrl: o.hubUrl,
 	hubHeaders: async () => o.headers,
-	claude: { bin: process.execPath, prefixArgs: [o.fake] },
+	claude: { bin: process.execPath, prefixArgs: [o.fake, ...(o.fakeArgs ?? [])] },
 	log: (m) => console.error(`[${o.role} proc] ${m}`),
 	selfCheckIntervalMs: 150,
 	quotaProbeIdleMs: 3_600_000,
