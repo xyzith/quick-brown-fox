@@ -14,6 +14,7 @@ import {
 	stat,
 	writeFile,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -63,6 +64,8 @@ import {
 	weeklyRules,
 	workerTicketPrompt,
 } from "./manager.ts";
+import { defaultPaths } from "./paths.ts";
+import { type Box, type Boxed, Sandbox } from "./sandbox.ts";
 import { shellQuote } from "./shell.ts";
 import { ensurePrivateDir, writePrivate } from "./store.ts";
 import { writeTicketPlugin } from "./ticket-prompt.ts";
@@ -87,6 +90,8 @@ export interface ClaudeCommand {
 	env?: Readonly<Record<string, string>>;
 	/** It is the Grok adapter: no --settings, so its plain sessions do not ask before an edit (FOX-254). */
 	grok?: true;
+	/** Called before each run: puts back what a sandboxed session may have changed in its config dir (FOX-316). */
+	guard?: () => void;
 }
 
 export interface SessionEvents {
@@ -108,6 +113,8 @@ export interface SessionLimits {
 	squashes?: (repoDir: string) => Promise<Squash[]>;
 	/** How long interrupt / withdraw wait for claude's control_response. */
 	controlTimeoutMs?: number;
+	/** What ticket sessions, the weekly check and setup scripts run in (default: one for this user's home). */
+	sandbox?: Sandbox;
 }
 
 /** See Meta.spec. */
@@ -255,6 +262,11 @@ function askToEdit(allowed: string): string {
 	});
 }
 
+/** Runs in the sandbox (FOX-316): nobody watches it. The others work with the owner there. */
+function isSandboxed(m: Meta): boolean {
+	return m.ticket !== undefined || m.planner?.weekly === true;
+}
+
 /** Project dir of a session that runs in a scratch dir (manager, planner, deploy script). */
 function projectDir(m: Meta): string | undefined {
 	return (m.manager ?? m.planner ?? m.deployScript)?.repoDir;
@@ -329,6 +341,7 @@ const STRIP_ENV = [
  * carry project content).
  */
 export function childEnv(claude?: ClaudeCommand): NodeJS.ProcessEnv {
+	claude?.guard?.();
 	const env: NodeJS.ProcessEnv = { ...process.env, DISABLE_TELEMETRY: "1" };
 	for (const k of STRIP_ENV) delete env[k];
 	for (const k of Object.keys(env)) if (k.startsWith("FOX_")) delete env[k];
@@ -431,6 +444,7 @@ export class SessionManager {
 	readonly #settingUp = new Map<string, Promise<void>>();
 	readonly #log?: (msg: string) => void;
 	readonly #controlTimeoutMs: number;
+	readonly #sandbox: Sandbox;
 
 	constructor(
 		stateDir: string,
@@ -451,6 +465,13 @@ export class SessionManager {
 		this.#log = limits.log;
 		this.#squashesOf = limits.squashes;
 		this.#controlTimeoutMs = limits.controlTimeoutMs ?? CONTROL_TIMEOUT_MS;
+		this.#sandbox =
+			limits.sandbox ??
+			new Sandbox({
+				home: homedir(),
+				configDir: defaultPaths().configDir,
+				stateDir,
+			});
 	}
 
 	/**
@@ -656,6 +677,50 @@ export class SessionManager {
 			await writeFile(join(dir, referenceFile(i, mediaType)), data, "base64");
 	}
 
+	/** A file a ticket session names → the same file for the runner. */
+	outside(id: string, path: string): string {
+		return this.#sandbox.outside(path, this.tmpDir(id));
+	}
+
+	/** A sandboxed session's `/tmp`, kept across its resumes. */
+	tmpDir(id: string): string {
+		return join(this.#dir, id, "tmp");
+	}
+
+	async #dropTmp(id: string) {
+		await rm(this.tmpDir(id), { recursive: true, force: true });
+	}
+
+	/** `claude args` in the sandbox of a session nobody watches (FOX-316). */
+	async #boxed(
+		meta: Meta,
+		claude: ClaudeCommand,
+		args: string[],
+		env: NodeJS.ProcessEnv,
+	): Promise<Boxed> {
+		const dir = join(this.#dir, meta.id);
+		const tmp = this.tmpDir(meta.id);
+		await mkdir(tmp, { recursive: true, mode: 0o700 });
+		const box: Box = {
+			cwd: meta.cwd,
+			tmp,
+			tree: meta.worktree?.path,
+			// Without a worktree it runs in a scratch dir of its own.
+			rw: [
+				...(meta.worktree ? [] : [meta.cwd]),
+				...(env.FOX_ART_DIR ? [env.FOX_ART_DIR] : []),
+			],
+			ro: [join(dir, "plugin"), join(dir, "setup.log")],
+		};
+		if (claude.grok) box.grokDir = env.GROK_HOME;
+		else {
+			box.claudeDir = env.CLAUDE_CONFIG_DIR ?? this.#sandbox.claudeDir;
+			box.claudeJson = join(dir, "claude.json");
+			await this.#sandbox.copyClaudeJson(box.claudeDir, box.claudeJson);
+		}
+		return this.#sandbox.wrap(claude.bin, args, env, box);
+	}
+
 	async #setupThenStart(
 		meta: Meta,
 		wt: Worktree,
@@ -663,8 +728,10 @@ export class SessionManager {
 		images?: ImageAttachment[],
 	) {
 		const logPath = join(this.#dir, meta.id, "setup.log");
-		const r = await runSetup(wt, logPath).catch((e: Error) => {
+		let why = "";
+		const r = await runSetup(this.#sandbox, wt, logPath).catch((e: Error) => {
 			this.#log?.(`setup ${meta.id}: ${e.message}`);
+			why = e.message;
 			return { ran: true as const, code: null, timedOut: false };
 		});
 		const ok = r.ran && r.code === 0;
@@ -673,7 +740,7 @@ export class SessionManager {
 		);
 		const note = ok
 			? ""
-			: `[fox] The worktree setup script (${SETUP_SCRIPT}) ${r.ran && r.timedOut ? "timed out" : `failed (exit ${r.ran ? r.code : "?"})`}. Log: ${logPath}. Fix the environment first if the task needs it.`;
+			: `[fox] The worktree setup script (${SETUP_SCRIPT}) ${r.ran && r.timedOut ? "timed out" : `failed (${why || `exit ${r.ran ? r.code : "?"}`})`}. Log: ${logPath}. Fix the environment first if the task needs it.`;
 		try {
 			const live = await this.#spawn(meta, "new", { offset: 0, seq: 0 });
 			live.busy = true;
@@ -724,6 +791,7 @@ export class SessionManager {
 			throw new Error(
 				`session ${id}: claude (pid ${meta.pid}) is still running a turn`,
 			);
+		await this.#dropTmp(id);
 		if (!meta.worktree) return { sessionId: id };
 		const r = await removeWorktree(
 			meta.worktree,
@@ -805,6 +873,7 @@ export class SessionManager {
 				await new Promise((r) => setTimeout(r, 200));
 			}
 		}
+		await this.#dropTmp(id);
 		if (!meta.worktree || meta.worktree.removed) return;
 		await discardWorktree(meta.worktree);
 		await this.#patchMeta(id, {
@@ -1092,7 +1161,9 @@ export class SessionManager {
 			Object.assign(env, {
 				FOX_SESSION_ID: id,
 				FOX_SESSION_TOKEN: t.token,
-				FOX_RUNNER_STATE: this.#stateDir,
+				FOX_RUNNER_STATE: isSandboxed(meta)
+					? this.#sandbox.socketDir
+					: this.#stateDir,
 				FOX_RUNNER_BIN: RUNNER_BIN,
 				...(meta.ticket && { FOX_TICKET: String(meta.ticket) }),
 			});
@@ -1168,9 +1239,12 @@ export class SessionManager {
 			mode === "new" ? "--session-id" : "--resume",
 			id,
 		];
-		const child = spawn(claude.bin, args, {
+		const run = isSandboxed(meta)
+			? await this.#boxed(meta, claude, args, env)
+			: { bin: claude.bin, args, env };
+		const child = spawn(run.bin, run.args, {
 			cwd,
-			env,
+			env: run.env,
 			detached: true,
 			stdio: ["pipe", out.fd, err.fd],
 		});
@@ -1182,7 +1256,7 @@ export class SessionManager {
 		await out.close();
 		await err.close();
 		const spawned = await spawning;
-		if (spawned) throw new Error(`spawn ${claude.bin}: ${spawned.message}`);
+		if (spawned) throw new Error(`spawn ${run.bin}: ${spawned.message}`);
 
 		// Only this process's own fields over what is on disk (a new session
 		// may have nothing there yet).

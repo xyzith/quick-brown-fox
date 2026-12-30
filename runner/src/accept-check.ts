@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { git, runLogged } from "./accept.ts";
 import { dropWorktree, setupProblem } from "./daily.ts";
+import { type Sandbox, withTmp } from "./sandbox.ts";
 import { scriptEnv } from "./ticket-run.ts";
 
 /** A repo's optional check of a squash, before its push (FOX-214). */
@@ -16,12 +17,13 @@ export const hasAcceptCheck = (top: string, commit: string) =>
 
 /**
  * Runs the check of the squash `commit` in a temporary worktree of it,
- * after the repo's worktree-setup; why it failed, with the last of its
+ * after the repo's worktree-setup, both in the sandbox; why it failed, with the last of its
  * output, or undefined when it passed. The worktree is under `stateDir`,
  * never in the checkout (Node would find that one's old node_modules
  * further up), and is always removed. One at a time per repo.
  */
 export async function checkMerged(
+	sandbox: Sandbox,
 	top: string,
 	commit: string,
 	o: { name: string; stateDir: string; timeoutMs?: number },
@@ -33,15 +35,17 @@ export async function checkMerged(
 	await dropWorktree(top, path);
 	try {
 		await git(top, ["worktree", "add", "--detach", path, commit]);
-		const setup = await setupProblem(top, path, commit, TAIL);
+		const setup = await setupProblem(sandbox, top, path, commit, TAIL);
 		if (setup) return setup;
-		const { code, out } = await runLogged(CHECK, {
-			what: "check",
-			cwd: path,
-			env: scriptEnv(),
-			log: `${path}.log`,
-			timeoutMs: o.timeoutMs ?? CHECK_TIMEOUT_MS,
-		});
+		const { code, out } = await withTmp(async (tmp) =>
+			runLogged({
+				what: "check",
+				cwd: path,
+				...(await sandbox.script(path, [CHECK], scriptEnv(), tmp)),
+				log: `${path}.log`,
+				timeoutMs: o.timeoutMs ?? CHECK_TIMEOUT_MS,
+			}),
+		);
 		if (code === 0) return undefined;
 		return `${CHECK} failed (${code === null ? "killed" : `exit ${code}`}):\n${out.slice(-TAIL)}`;
 	} finally {

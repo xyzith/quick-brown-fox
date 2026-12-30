@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { access, copyFile, mkdir } from "node:fs/promises";
+import { access, copyFile, mkdir, realpath } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, relative, resolve, sep } from "node:path";
 import {
@@ -31,7 +31,7 @@ import { deliveryHead, pathsIn, worktreeDirty } from "../accept.ts";
 import { grokLogin } from "../grok/agent.ts";
 import { DrawQuotaError, grokDraw } from "../grok/draw.ts";
 import type { Runner } from "../runner.ts";
-import { shrinkImages } from "../shrink-images.ts";
+import { type ImageFiles, shrinkImages } from "../shrink-images.ts";
 import { hasSyncRemote, pushHandIn, requireBase } from "../sync.ts";
 import { topOf } from "../test-job.ts";
 import { runTests } from "../ticket-run.ts";
@@ -200,6 +200,7 @@ export class TicketCli {
 			throw new Error("ticket draw needs the picture's file name");
 		if (!Array.isArray(images) || !images.every((f) => typeof f === "string"))
 			throw new Error("the images must be files");
+		const files = images.map((f) => this.#r.sessions.outside(s.id, f));
 		const dir = this.#r.sessions.artDir(s.id);
 		const file = resolve(dir, out);
 		if (!file.startsWith(dir + sep))
@@ -207,9 +208,9 @@ export class TicketCli {
 		// Each round is kept: the owner may go back to an earlier picture.
 		if (existsSync(file))
 			throw new Error(`${out} already exists: give the picture another name`);
-		for (const f of images)
+		for (const [i, f] of files.entries())
 			await access(f).catch(() => {
-				throw new Error(`cannot read the image ${f}`);
+				throw new Error(`cannot read the image ${images[i]}`);
 			});
 		const { agents } = (await this.#r.ticketCall(
 			undefined,
@@ -240,7 +241,7 @@ export class TicketCli {
 			try {
 				drawn = await grokDraw(this.#r.agents.grok, a.claude.env ?? {}, {
 					prompt,
-					images,
+					images: files,
 				});
 			} catch (e) {
 				if (!(e instanceof DrawQuotaError))
@@ -253,6 +254,13 @@ export class TicketCli {
 				continue;
 			}
 			await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+			// The session may have made a directory in it a link elsewhere.
+			if (
+				!`${await realpath(dirname(file))}/`.startsWith(
+					`${await realpath(dir)}/`,
+				)
+			)
+				throw new Error(`${out} is not in $FOX_ART_DIR`);
 			// Another draw may have taken the name meanwhile.
 			await copyFile(drawn, file, constants.COPYFILE_EXCL);
 			const by = a.label ? `${a.label} (${a.id})` : a.id;
@@ -500,14 +508,20 @@ export class TicketCli {
 				// A manager's own cwd is a scratch dir: it tests one of its
 				// workers' worktrees (--worker) or the main checkout.
 				let cwd = s.cwd;
+				let tested = s.id;
 				if (typeof args.worker === "string" && args.worker) {
 					if (!s.manager) throw new Error("--worker is for managers");
 					if ((await this.#r.sessions.parentOf(args.worker)) !== s.id)
 						throw new Error(`not your worker: ${args.worker}`);
 					cwd = (await this.#r.sessions.cwdOf(args.worker)) ?? cwd;
+					tested = args.worker;
 				} else if (s.manager)
 					cwd = (await this.#r.sessions.repoDirOf(s.id)) ?? cwd;
-				const top = await topOf(cwd);
+				// Its own worktree, never what git finds from the cwd: a session
+				// can put a `.git` of its own there (FOX-316).
+				const top =
+					(await this.#r.sessions.worktreeOf(tested))?.path ??
+					(await topOf(cwd));
 				if (await hasSyncRemote(top))
 					return reply({
 						t: "worker.result",
@@ -520,7 +534,7 @@ export class TicketCli {
 							args.red === true,
 						),
 					});
-				const run = await runTests(cwd, kind, s.ticket, {
+				const run = await runTests(this.#r.sandbox, top, kind, s.ticket, {
 					files,
 					timeoutMs: this.#r.o.ticketTestTimeoutMs,
 				});
@@ -541,6 +555,7 @@ export class TicketCli {
 				// The full wait, whatever `testWaitMs` (a test's short first wait) says.
 				result = await this.#r.testJobs.awaitTestJob(s, args.job, TEST_WAIT_MS);
 			else {
+				const outside = (f: string) => this.#r.sessions.outside(s.id, f);
 				// FOX-176: the session names files; the hub gets small copies,
 				// a frame each (FOX-312: together they outgrow MAX_FRAME).
 				if (
@@ -548,7 +563,14 @@ export class TicketCli {
 					args.images !== undefined
 				) {
 					const images = await shrinkImages(
-						Array.isArray(args.images) ? args.images : [],
+						(Array.isArray(args.images)
+							? (args.images as ImageFiles[])
+							: []
+						).map((img) =>
+							typeof img === "string"
+								? outside(img)
+								: img.map((c) => ({ ...c, file: outside(c.file) })),
+						),
 					);
 					const upload = crypto.randomUUID();
 					for (const image of images)

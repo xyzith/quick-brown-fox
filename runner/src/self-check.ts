@@ -9,6 +9,7 @@ import {
 	type RunnerId,
 	repoDir,
 	type SessionCreate,
+	setupProblem,
 } from "@fox/shared";
 import { hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
 
@@ -35,7 +36,7 @@ export function envProblem(
 	env: RunnerEnv | undefined,
 	name: string,
 ): string | undefined {
-	return env?.claude ?? env?.repos?.[name];
+	return setupProblem(env) ?? env?.repos?.[name];
 }
 
 async function executable(p: string): Promise<boolean> {

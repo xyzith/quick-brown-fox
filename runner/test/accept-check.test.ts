@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { restoreSquash } from "../src/accept.ts";
 import { checkMerged, hasAcceptCheck } from "../src/accept-check.ts";
+import { sandboxIn } from "./fixtures/box.ts";
 import { git, gitRepo } from "./fixtures/util.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fox-accept-check-"));
@@ -30,7 +31,11 @@ function repo(scripts: Record<string, string>) {
 }
 
 const check = (r: { dir: string; commit: string }, timeoutMs?: number) =>
-	checkMerged(r.dir, r.commit, { name: "example", stateDir, timeoutMs });
+	checkMerged(sandboxIn(root), r.dir, r.commit, {
+		name: "example",
+		stateDir,
+		timeoutMs,
+	});
 
 /** Nothing of the check is left: not on disk, not in git's list. */
 function gone(dir: string) {

@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, stat, utimes } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { copyFile, mkdir, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { TestKind } from "@fox/shared";
 import { dropWorktree, setupProblem } from "./daily.ts";
+import { type Sandbox, withTmp } from "./sandbox.ts";
 import { commitOf, SYNC_REMOTE } from "./sync.ts";
 import { runTests, type TestRunResult } from "./ticket-run.ts";
 
@@ -47,17 +47,22 @@ export const topOf = (cwd: string) =>
  * tracked change (staged or not) and untracked file that is not ignored.
  * Like `git stash create`, but nothing in the worktree, its index or its
  * refs changes: the tree is built in a copy of the index. The message
- * names the job, so two jobs of the same state are two commits.
+ * names the job, so two jobs of the same state are two commits. The adding
+ * is done in the sandbox: git looks into a nested repo a session may have
+ * made, and runs what that one's config names.
  */
-export async function snapshot(top: string, job: string): Promise<string> {
+export async function snapshot(
+	sandbox: Sandbox,
+	top: string,
+	job: string,
+): Promise<string> {
 	const index = await git(top, [
 		"rev-parse",
 		"--path-format=absolute",
 		"--git-path",
 		"index",
 	]);
-	const dir = await mkdtemp(join(tmpdir(), "fox-test-index-"));
-	try {
+	return withTmp(async (dir) => {
 		const tmpIndex = join(dir, "index");
 		// The copy keeps the index's mtime: git trusts an entry's stat data
 		// only for files older than the index, so a fresh mtime would hide a
@@ -68,7 +73,9 @@ export async function snapshot(top: string, job: string): Promise<string> {
 			await utimes(tmpIndex, st.atime, st.mtime);
 		}
 		const env = { GIT_INDEX_FILE: tmpIndex };
-		await git(top, ["add", "-A"], env);
+		const add = 'GIT_INDEX_FILE="$TMPDIR/index" git add -A';
+		const b = await sandbox.script(top, ["-c", add], { ...process.env }, dir);
+		await run(b.bin, b.args, { cwd: top, env: b.env, timeout: 120_000 });
 		const tree = await git(top, ["write-tree"], env);
 		return await git(
 			top,
@@ -80,9 +87,7 @@ export async function snapshot(top: string, job: string): Promise<string> {
 				GIT_COMMITTER_EMAIL: "fox@invalid",
 			},
 		);
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
+	});
 }
 
 /** Pushes `commit` to fox-sync as the job's ref. */
@@ -145,6 +150,7 @@ export async function withTestRef<T>(
  * job's commit) when the tests could not run.
  */
 export async function runTestJob(
+	sandbox: Sandbox,
 	top: string,
 	stateDir: string,
 	j: TestJobSpec,
@@ -156,9 +162,9 @@ export async function runTestJob(
 		try {
 			await mkdir(dir, { recursive: true, mode: 0o700 });
 			await git(top, ["worktree", "add", "--detach", path, j.commit]);
-			const why = await setupProblem(top, path, j.commit, 2000);
+			const why = await setupProblem(sandbox, top, path, j.commit, 2000);
 			if (why) throw new Error(why);
-			return await runTests(path, j.kind, j.ticket, {
+			return await runTests(sandbox, path, j.kind, j.ticket, {
 				files: j.files,
 				timeoutMs,
 			});

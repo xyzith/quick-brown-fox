@@ -5,6 +5,8 @@
 set -euo pipefail
 npm ci --prefer-offline --no-audit --no-fund
 if [[ -n ${FOX_CLOUD:-} ]]; then
+	# What the runner's sandbox tests need (FOX-316).
+	command -v bwrap >/dev/null || { apt-get update && apt-get install -y bubblewrap; }
 	cd runner
 	npx playwright install chromium
 fi

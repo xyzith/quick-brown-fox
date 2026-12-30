@@ -320,7 +320,7 @@ export class Accepts {
 					throw new Error(
 						`${m.base} moved on right after the squash ${m.merged.slice(0, 8)}: press Accept again`,
 					);
-				const problem = await checkMerged(dir, m.merged, {
+				const problem = await checkMerged(this.#r.sandbox, dir, m.merged, {
 					name: repo,
 					stateDir: this.#r.o.paths.stateDir,
 				});

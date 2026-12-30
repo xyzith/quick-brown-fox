@@ -358,13 +358,16 @@ function acceptingOf(v: unknown): number[] | undefined {
 
 /**
  * A runner's self-check. `claude` = why claude is unusable (absent = OK;
- * set = no ticket goes to it); `repos` = repo name → why its clone is
+ * set = no ticket goes to it); `sandbox` = why it cannot make a sandbox
+ * (FOX-316: no ticket, test or weekly check goes to it; plain chats need
+ * none); `repos` = repo name → why its clone is
  * unusable (absent / empty = all OK; only those repos stay off it);
  * `migration` = the id of the runner migration that failed at its start
  * (FOX-76; auto-start is paused for that start).
  */
 export interface RunnerEnv {
 	claude?: string;
+	sandbox?: string;
 	repos?: Record<string, string>;
 	migration?: string;
 }
@@ -377,6 +380,8 @@ function envOf(v: unknown): RunnerEnv | undefined {
 	const out: RunnerEnv = {};
 	if (typeof e.claude === "string" && e.claude)
 		out.claude = e.claude.slice(0, MAX_ENV_TEXT);
+	if (typeof e.sandbox === "string" && e.sandbox)
+		out.sandbox = e.sandbox.slice(0, MAX_ENV_TEXT);
 	if (typeof e.migration === "string" && e.migration)
 		out.migration = e.migration.slice(0, MAX_ENV_TEXT);
 	if (

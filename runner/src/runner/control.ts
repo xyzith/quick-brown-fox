@@ -55,7 +55,7 @@ export class Control {
 		this.#r = r;
 	}
 
-	server?: Server;
+	#servers: Server[] = [];
 	#pair?: PairWindow;
 	/** Pairing: the key is the one being offered, so it is looked up from the request itself. */
 	#verifier!: Verifier;
@@ -140,18 +140,35 @@ export class Control {
 			lookup: (kid) => this.#offeredKey(kid),
 			notBefore,
 		});
-		const path = controlSocket(this.#r.o.paths);
+		await this.#listen(controlSocket(this.#r.o.paths), (sock) =>
+			this.#onControl(sock, true),
+		);
+		// What sandboxed sessions reach: no pairing (FOX-316).
+		await this.#listen(
+			controlSocket({
+				...this.#r.o.paths,
+				stateDir: this.#r.sandbox.socketDir,
+			}),
+			(sock) => this.#onControl(sock, false),
+		);
+	}
+
+	close() {
+		for (const s of this.#servers) s.close();
+	}
+
+	async #listen(path: string, on: (sock: Socket) => void) {
 		await rm(path, { force: true });
-		const server = createServer((sock) => this.#onControl(sock));
+		const server = createServer(on);
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);
 			server.listen(path, () => resolve());
 		});
 		await chmod(path, 0o600);
-		this.server = server;
+		this.#servers.push(server);
 	}
 
-	#onControl(sock: Socket) {
+	#onControl(sock: Socket, mayPair: boolean) {
 		let buf = "";
 		let win: PairWindow | undefined;
 		sock.setEncoding("utf8");
@@ -170,6 +187,7 @@ export class Control {
 					return sock.destroy();
 				}
 				if (msg.t === "pair" && !win) {
+					if (!mayPair) return sock.destroy();
 					if (this.#pair)
 						this.#closePair(this.#pair, "another pair window opened");
 					win = { sock, attempts: 0 };

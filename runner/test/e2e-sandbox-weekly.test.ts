@@ -31,7 +31,7 @@ import { git, waitFor } from "./fixtures/util.ts";
 before(() => finishSetup("sbx-"));
 afterEach(sandboxTeardown);
 
-/** A check of `fox` has come due on NOVA; its session's first turn ran `script`. */
+/** A check of `fox` has come due on NOVA; its session's first turn ran `script`. `before` runs with the runner up. */
 async function checkRuns(
 	script: (w: SandboxWorld) => string,
 	before?: (w: SandboxWorld) => Promise<void>,
@@ -39,9 +39,9 @@ async function checkRuns(
 	const { clock, hub } = hubClock();
 	const w = await sandboxWorld({ hub });
 	const key = await pairedKey(w);
-	await before?.(w);
 	const sh = Buffer.from(script(w)).toString("base64");
 	await sandboxRunner(w, { fakeArgs: ["--fake-sh", sh] });
+	await before?.(w);
 	await weeklyDue(w, key, clock);
 	const sid = await waitFor(async () => {
 		const run = await weeklyRun(w);

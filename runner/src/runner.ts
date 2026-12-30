@@ -56,7 +56,7 @@ import {
 	Verifier,
 } from "@fox/shared";
 import { readAgents } from "./agents.ts";
-import { linkSharedConfig } from "./claude-config.ts";
+import { fillClaudeConfig, linkSharedConfig } from "./claude-config.ts";
 import { ClaudeUpdater } from "./claude-update.ts";
 import { SlashCommands } from "./commands.ts";
 import type { DailyCloud } from "./daily-cloud.ts";
@@ -82,6 +82,7 @@ import { TicketStarts } from "./runner/ticket-starts.ts";
 import { UsageReports } from "./runner/usage-reports.ts";
 import { WeeklyChecks } from "./runner/weekly-checks.ts";
 import { WorkerOps } from "./runner/worker-ops.ts";
+import { Sandbox } from "./sandbox.ts";
 import { createFor } from "./self-check.ts";
 import { type ClaudeCommand, isRefusal, SessionManager } from "./sessions.ts";
 import {
@@ -234,6 +235,10 @@ export class Runner {
 	devices!: DeviceStore;
 	#verifier!: Verifier;
 	sessions!: SessionManager;
+	/** What ticket sessions, the weekly check and `.fox/` scripts run in (FOX-316). */
+	sandbox!: Sandbox;
+	/** Puts back the shared entries of its own claude config dir. */
+	#guard?: () => void;
 	hub!: HubClient;
 	settings!: SettingsStore;
 	used!: UsedAuths;
@@ -293,6 +298,7 @@ export class Runner {
 			: {
 					...this.o.claude,
 					env: { ...this.o.claude.env, CLAUDE_CONFIG_DIR: dir },
+					guard: this.#guard,
 				};
 	}
 	/** The last self-check. */
@@ -310,6 +316,8 @@ export class Runner {
 	async start() {
 		const { paths } = this.o;
 		await ensurePrivateDir(paths.stateDir);
+		this.sandbox = new Sandbox({ home: this.home, ...paths });
+		await ensurePrivateDir(this.sandbox.socketDir);
 		// One runner per state dir: a second one would take the control
 		// socket from the first, adopt its sessions and fight it for the hub.
 		if (await answers(controlSocket(paths)))
@@ -329,8 +337,14 @@ export class Runner {
 		// Its own claude config dir shares the owner's setup (FOX-107).
 		const own = this.o.claudeConfigDir;
 		const shared = join(this.home, ".claude");
+		fillClaudeConfig(shared);
 		if (own !== undefined && resolve(own) !== resolve(shared))
-			await linkSharedConfig(own, shared, this.log);
+			this.#guard = await linkSharedConfig(
+				own,
+				shared,
+				this.log,
+				join(paths.stateDir, "claude-links.json"),
+			);
 		this.key = await loadOrCreateRunnerKey(paths.configDir);
 		this.#code = await runnerKeyCode(this.key.pub);
 		this.devices = await DeviceStore.open(paths.configDir);
@@ -399,6 +413,7 @@ export class Runner {
 			{
 				log: this.log,
 				squashes: (dir) => this.accepts.squashes(this.repos.repoName(dir)),
+				sandbox: this.sandbox,
 			},
 		);
 		if (this.o.app) this.#appCommit = await headOf(this.o.app.dir);
@@ -562,7 +577,7 @@ export class Runner {
 			new Promise((r) => setTimeout(r, 20_000).unref()),
 		]);
 		this.hub?.stop();
-		this.control.server?.close();
+		this.control.close();
 		await this.sessions?.closeAll();
 	}
 

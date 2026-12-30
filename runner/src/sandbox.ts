@@ -1,0 +1,372 @@
+import { execFile } from "node:child_process";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { promisify } from "node:util";
+import {
+	fill,
+	fillClaudeConfig,
+	SHARED_CLAUDE_ENTRIES,
+	tryMake,
+} from "./claude-config.ts";
+
+const exec = promisify(execFile);
+
+/**
+ * The bubblewrap sandbox that ticket sessions, the weekly check and a repo's
+ * `.fox/` scripts run in (FOX-316). What it hides, protects and leaves
+ * writable, and why: Sandbox in `.claude/rules/runner.md`.
+ */
+
+/** Runner env that is a secret, or a way to something outside the sandbox. */
+const STRIP_ENV =
+	/^(CF_ACCESS_.*|HUB_URL|SSH_AUTH_SOCK|SSH_AGENT_PID|DBUS_.*|XDG_RUNTIME_DIR|WSL_INTEROP|WAYLAND_DISPLAY|GH_TOKEN|GITHUB_TOKEN|INVOCATION_ID|NOTIFY_SOCKET|JOURNAL_STREAM|LISTEN_.*)$/;
+
+/** Secrets under home: dirs shown empty, files shown unreadable. */
+const HIDDEN_DIRS = [
+	".ssh",
+	".gnupg",
+	".cloudflared",
+	".config/gh",
+	".config/fox",
+	".config/fox-runner",
+	".local/state/fox",
+	".local/state/fox-runner",
+	"backup/fox-hub",
+];
+const HIDDEN_FILES = [
+	".config/fox.env",
+	".config/git/credentials",
+	".git-credentials",
+	".netrc",
+];
+
+/** Package caches a session may fill; the last two only when they exist. */
+const CACHES = [".npm", ".cache", ".cargo/registry", ".cargo/git"];
+
+/**
+ * What claude itself writes in its config dir. Anything else there may be
+ * something claude runs or obeys later, outside the sandbox: read-only.
+ */
+const CLAUDE_STATE =
+	/^(\.credentials\.json|\.claude\.json|projects|sessions|session-env|shell-snapshots|todos|tasks|teams|jobs|plans|history\.jsonl|file-history|paste-cache|image-cache|uploads|debug|cache|downloads|telemetry|statsig|stats-cache\.json|backups|\.last-.*|.*\.lock)$/;
+const GROK_DIRS = ["hooks", "skills", "commands", "rules", "plugins"];
+const GROK_FILES = { "config.toml": "", "AGENTS.md": "" };
+/** All a session of another Grok home needs of `~/.grok`: the program. */
+const GROK_PROGRAM = ["bin", "downloads"];
+
+export interface Box {
+	cwd: string;
+	/** Host dir that is its temp dir. */
+	tmp: string;
+	/** The worktree it works in: writable, and git can commit in it. */
+	tree?: string;
+	/** More it may write / see of what is hidden. */
+	rw?: string[];
+	ro?: string[];
+	/** The config dir of the agent CLI it runs. */
+	claudeDir?: string;
+	grokDir?: string;
+	/** Where its own copy of `.claude.json` goes (with claudeDir). */
+	claudeJson?: string;
+}
+
+export interface Boxed {
+	bin: string;
+	args: string[];
+	env: NodeJS.ProcessEnv;
+}
+
+const real = (p: string) => (existsSync(p) ? realpathSync(p) : p);
+const inside = (dir: string, p: string) => p === dir || p.startsWith(`${dir}/`);
+
+/** The git dirs of the checkout at `top`: its own, and the shared one. */
+async function gitDirs(top: string) {
+	const { stdout } = await exec("git", [
+		"-C",
+		top,
+		"rev-parse",
+		"--path-format=absolute",
+		"--git-dir",
+		"--git-common-dir",
+	]);
+	const [own = "", common = ""] = stdout.trim().split("\n").map(real);
+	return { own, common };
+}
+
+/**
+ * A temp dir for one sandboxed run, removed however it ends (FOX-299).
+ * A short name: tests open unix sockets in there, whose paths are limited.
+ */
+export async function withTmp<T>(run: (tmp: string) => Promise<T>): Promise<T> {
+	const tmp = await mkdtemp(join(tmpdir(), "fxt-"));
+	try {
+		return await run(tmp);
+	} finally {
+		// A failed removal must not cost the run its result.
+		await rm(tmp, { recursive: true, force: true, maxRetries: 5 }).catch((e) =>
+			console.error(`could not remove the temp dir ${tmp}:`, e),
+		);
+	}
+}
+
+export class Sandbox {
+	readonly #home: string;
+	readonly #configDir: string;
+	readonly #stateDir: string;
+
+	constructor(o: { home: string; configDir: string; stateDir: string }) {
+		this.#home = real(o.home);
+		this.#configDir = real(o.configDir);
+		this.#stateDir = real(o.stateDir);
+	}
+
+	/** Claude's config dir when nothing names another. */
+	get claudeDir() {
+		return join(this.#home, ".claude");
+	}
+
+	/** The one socket a sandboxed session reaches (`FOX_RUNNER_STATE`). */
+	get socketDir() {
+		return join(this.#stateDir, "box");
+	}
+
+	/** Why this machine cannot sandbox anything, if it cannot. */
+	async problem(): Promise<string | undefined> {
+		try {
+			await exec("bwrap", [...BASE, "true"], { timeout: 10_000 });
+			return undefined;
+		} catch (e) {
+			const { code, stderr, message } = e as NodeJS.ErrnoException & {
+				stderr?: string;
+			};
+			return code === "ENOENT"
+				? "bubblewrap is not installed (no bwrap on PATH)"
+				: `bubblewrap cannot create a sandbox: ${stderr?.trim() || message}`;
+		}
+	}
+
+	/**
+	 * What to spawn so that `bin args` runs in `box`. Throws when the machine
+	 * cannot: nothing falls back to running outside.
+	 */
+	async wrap(
+		bin: string,
+		args: string[],
+		env: NodeJS.ProcessEnv,
+		box: Box,
+	): Promise<Boxed> {
+		const why = await this.problem();
+		if (why) throw new Error(why);
+		const out: NodeJS.ProcessEnv = {};
+		for (const [k, v] of Object.entries(env))
+			if (!STRIP_ENV.test(k)) out[k] = v;
+		out.TMPDIR = this.#sharesTmp ? real(box.tmp) : "/tmp";
+		return {
+			bin: "bwrap",
+			args: [...(await this.#mounts(box)), "--", bin, ...args],
+			env: out,
+		};
+	}
+
+	/** What to spawn for a repo's own script: bash with `args` in the checkout `top`. */
+	script(top: string, args: string[], env: NodeJS.ProcessEnv, tmp: string) {
+		return this.wrap("bash", args, env, { cwd: top, tree: top, tmp });
+	}
+
+	/** A path as a sandboxed session names it → the same file outside. */
+	outside(path: string, tmp: string): string {
+		return this.#sharesTmp || !inside("/tmp", path)
+			? path
+			: join(tmp, relative("/tmp", path));
+	}
+
+	/**
+	 * A runner whose own state is under /tmp (tests): what the sandbox needs
+	 * of it would vanish under a private /tmp.
+	 */
+	get #sharesTmp() {
+		return inside("/tmp", this.#stateDir);
+	}
+
+	async #mounts(box: Box): Promise<string[]> {
+		const home = this.#home;
+		const m = [...BASE];
+		const bind = (how: "--bind" | "--ro-bind", p: string, at = p) =>
+			m.push(how, p, at);
+		const sealed: string[] = [];
+		/** Shows `dir` empty; binds made in it later stay writable. */
+		const hide = (dir: string) => {
+			const at = real(dir);
+			if (sealed.includes(at) || !existsSync(at)) return;
+			m.push("--tmpfs", at);
+			sealed.push(at);
+		};
+
+		// Names are looked up through /etc/resolv.conf, often a link into /run.
+		const resolv = real("/etc/resolv.conf");
+		if (inside("/run", resolv)) bind("--ro-bind", dirname(resolv));
+		if (existsSync("/mnt/wslg")) m.push("--tmpfs", "/mnt/wslg");
+
+		const tmp = real(box.tmp);
+		if (this.#sharesTmp) bind("--bind", "/tmp");
+		else bind("--bind", tmp, "/tmp");
+
+		bind("--ro-bind", home);
+		for (const d of HIDDEN_DIRS) hide(join(home, d));
+		// Other runners of this machine keep theirs beside these (FOX-107).
+		for (const d of [".config", ".local/state"])
+			for (const e of existsSync(join(home, d))
+				? readdirSync(join(home, d))
+				: [])
+				if (e.startsWith("fox-runner")) hide(join(home, d, e));
+		hide(this.#configDir);
+		hide(this.#stateDir);
+		for (const f of HIDDEN_FILES) {
+			const at = join(home, f);
+			if (existsSync(at)) bind("--ro-bind", "/dev/null", real(at));
+		}
+
+		const caches = CACHES.map((c) => join(home, c));
+		for (const c of caches.slice(0, 2)) tryMake(() => mkdirSync(c));
+		for (const c of caches) if (existsSync(c)) bind("--bind", real(c));
+		// The runner itself runs this Chromium (shrink-images.ts).
+		const browsers = join(home, ".cache/ms-playwright");
+		if (existsSync(browsers)) bind("--ro-bind", real(browsers));
+
+		this.#agentDirs(box, hide, bind, m);
+
+		if (this.#sharesTmp) bind("--bind", tmp);
+		for (const p of box.rw ?? []) bind("--bind", real(p));
+		for (const p of box.ro ?? []) if (existsSync(p)) bind("--ro-bind", real(p));
+		if (existsSync(this.socketDir)) bind("--ro-bind", this.socketDir);
+		if (box.tree) await this.#worktree(real(box.tree), bind);
+
+		for (const dir of sealed) m.push("--remount-ro", dir);
+		m.push("--chdir", real(box.cwd));
+		return m;
+	}
+
+	#agentDirs(
+		box: Box,
+		hide: (dir: string) => void,
+		bind: (how: "--bind" | "--ro-bind", p: string, at?: string) => void,
+		m: string[],
+	) {
+		const shared = join(this.#home, ".claude");
+		const grok = join(this.#home, ".grok");
+		const claudeDir = box.claudeDir && real(box.claudeDir);
+		const grokDir = box.grokDir && real(box.grokDir);
+		if (existsSync(shared) && real(shared) !== claudeDir) {
+			// Whole, not only the login: claude replaces that file, and a new
+			// one would show.
+			hide(shared);
+			for (const e of [...SHARED_CLAUDE_ENTRIES, "local"]) {
+				const p = join(shared, e);
+				if (existsSync(p)) bind("--ro-bind", real(p), join(real(shared), e));
+			}
+		}
+		if (existsSync(grok) && real(grok) !== grokDir) {
+			hide(grok);
+			for (const e of GROK_PROGRAM)
+				if (existsSync(join(grok, e))) bind("--ro-bind", join(real(grok), e));
+		}
+		/** Every entry but `state` and links (their targets are read-only). */
+		const protect = (dir: string, state: RegExp) => {
+			for (const e of readdirSync(dir))
+				if (!state.test(e) && !lstatSync(join(dir, e)).isSymbolicLink())
+					bind("--ro-bind", join(dir, e));
+		};
+		if (claudeDir) {
+			fillClaudeConfig(claudeDir);
+			bind("--bind", claudeDir);
+			protect(claudeDir, CLAUDE_STATE);
+			// Shell code each session sources: never another session's.
+			for (const e of ["shell-snapshots", "session-env"])
+				if (existsSync(join(claudeDir, e)))
+					m.push("--tmpfs", join(claudeDir, e));
+		}
+		if (grokDir) {
+			fill(grokDir, GROK_DIRS, GROK_FILES);
+			bind("--bind", grokDir);
+			for (const e of [...GROK_DIRS, ...Object.keys(GROK_FILES)])
+				if (existsSync(join(grokDir, e))) bind("--ro-bind", join(grokDir, e));
+		}
+		// It names MCP servers, i.e. commands to run, and claude writes it all
+		// the time: each session gets a copy of its own.
+		if (box.claudeJson && existsSync(box.claudeJson))
+			bind(
+				"--bind",
+				box.claudeJson,
+				this.#claudeJsonOf(box.claudeDir as string),
+			);
+	}
+
+	/** Where claude reads `.claude.json`: beside `~/.claude`, but inside any other config dir. */
+	#claudeJsonOf(claudeDir: string) {
+		const own = join(real(claudeDir), ".claude.json");
+		return real(claudeDir) === real(join(this.#home, ".claude"))
+			? real(join(this.#home, ".claude.json"))
+			: real(own);
+	}
+
+	/** Gives a session its copy of `.claude.json` at `to` (nothing to copy: none). */
+	async copyClaudeJson(claudeDir: string, to: string) {
+		const from = this.#claudeJsonOf(claudeDir);
+		// Missing in a config dir of its own, a session could else put one there.
+		if (from.startsWith(`${real(claudeDir)}/`))
+			tryMake(() => writeFileSync(from, "{}\n", { flag: "wx", mode: 0o600 }));
+		if (existsSync(from)) await copyFile(from, to);
+	}
+
+	/**
+	 * `tree` writable, and of its repo's `.git` what a commit needs. The rest
+	 * of `.git` (config, hooks, other worktrees) says what git runs, outside
+	 * too; so do the files that name a worktree's git dir.
+	 */
+	async #worktree(
+		tree: string,
+		bind: (how: "--bind" | "--ro-bind", p: string) => void,
+	) {
+		const { own, common } = await gitDirs(tree);
+		bind("--bind", tree);
+		if (existsSync(common)) bind("--ro-bind", common);
+		for (const d of ["objects", "refs", "logs", "lfs"])
+			if (existsSync(join(common, d))) bind("--bind", join(common, d));
+		if (own === common) return;
+		if (dirname(own) !== join(common, "worktrees"))
+			throw new Error(`${tree}: ${own} is not a worktree of ${common}`);
+		bind("--bind", own);
+		fill(own, [], { "config.worktree": "" });
+		for (const p of [
+			join(own, "config.worktree"),
+			join(tree, ".git"),
+			join(own, "commondir"),
+			join(own, "gitdir"),
+		])
+			bind("--ro-bind", p);
+	}
+}
+
+/** The system read-only, no process or service of the host in reach. */
+const BASE = [
+	"--ro-bind",
+	"/",
+	"/",
+	"--dev",
+	"/dev",
+	"--proc",
+	"/proc",
+	"--unshare-pid",
+	"--unshare-ipc",
+	"--tmpfs",
+	"/run",
+];

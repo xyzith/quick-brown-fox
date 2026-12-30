@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { snapshot } from "../src/test-job.ts";
+import { sandboxIn } from "./fixtures/box.ts";
 
 const git = (cwd: string, ...args: string[]) =>
 	execFileSync("git", ["-C", cwd, ...args], {
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 	}).trim();
+const boxes = mkdtempSync(join(tmpdir(), "fox-box-"));
+after(() => rm(boxes, { recursive: true, force: true }));
 let tmp: string | undefined;
 after(() => (tmp ? rm(tmp, { recursive: true, force: true }) : undefined));
 
@@ -35,7 +39,7 @@ describe("snapshot (FOX-122)", () => {
 		const index = await readFile(join(tmp, ".git", "index"));
 		const refs = git(tmp, "for-each-ref");
 
-		const c = await snapshot(tmp, "j1");
+		const c = await snapshot(sandboxIn(boxes), tmp, "j1");
 		assert.equal(git(tmp, "rev-parse", `${c}^`), head);
 		assert.equal(git(tmp, "show", `${c}:a.txt`), "staged");
 		assert.equal(git(tmp, "show", `${c}:b.txt`), "unstaged");
@@ -57,7 +61,7 @@ describe("snapshot (FOX-122)", () => {
 			git(dir, "commit", "-qm", "c1");
 			await writeFile(join(dir, "slow.txt"), "5\n");
 			await new Promise((r) => setTimeout(r, 1100));
-			const c = await snapshot(dir, "j2");
+			const c = await snapshot(sandboxIn(boxes), dir, "j2");
 			assert.equal(git(dir, "show", `${c}:slow.txt`), "5");
 		} finally {
 			await rm(dir, { recursive: true, force: true });

@@ -13,6 +13,7 @@ import { DAILY_TAIL, type DailyPart, parseDailyResult } from "@fox/shared";
 import { WebSocketServer } from "ws";
 import { runDaily } from "../src/daily.ts";
 import { HubClient } from "../src/hub-client.ts";
+import { sandboxIn } from "./fixtures/box.ts";
 import { gitRepo, waitFor } from "./fixtures/util.ts";
 
 const dirs: string[] = [];
@@ -120,7 +121,7 @@ test("a daily run whose unit and e2e fail early in a long output keeps each fail
 	const clone = join(dir, "clone");
 	execFileSync("git", ["clone", "-q", "-o", "fox-sync", up, clone]);
 
-	const r = await runDaily(clone, "repo", join(dir, "state"));
+	const r = await runDaily(sandboxIn(dir), clone, "repo", join(dir, "state"));
 	assert.equal(r.ran, true, JSON.stringify(r));
 	if (!r.ran) return;
 	const stored = parseDailyResult(JSON.parse(JSON.stringify(r.result)));
