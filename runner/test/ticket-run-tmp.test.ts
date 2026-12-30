@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { runTests } from "../src/ticket-run.ts";
-import { sandboxIn } from "./fixtures/box.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 import { gitRepo, waitFor } from "./fixtures/util.ts";
 
 type Kind = "unit" | "e2e";
@@ -96,7 +96,7 @@ const setMode = (mode: Mode) => writeFileSync(join(ctl, "mode"), mode);
 
 /** The runner's run of `.fox/test-<kind>`, the parts of its result that matter here. */
 async function runKind(kind: Kind, timeoutMs = 60_000) {
-	const r = await runTests(sandboxIn(root), repo, kind, undefined, {
+	const r = await runTests(emptyHomeSandbox(), repo, kind, undefined, {
 		timeoutMs,
 	});
 	const { pass, fail, ok, timedOut } = r;

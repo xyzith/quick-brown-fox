@@ -34,6 +34,7 @@ import {
 	repoProblem,
 	selfCheck,
 } from "../src/self-check.ts";
+import { homeIn } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -212,7 +213,7 @@ async function rhoSetup(o: {
 	const r = new Runner({
 		paths,
 		repos: o.repos,
-		...(o.home && { home: o.home }),
+		home: o.home ?? homeIn(dir),
 		hubUrl: `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`,
 		hubHeaders: () => ({}),
 		claude: o.claudeBin

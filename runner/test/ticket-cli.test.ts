@@ -14,7 +14,7 @@ import {
 	ticketBrief,
 } from "../src/ticket-run.ts";
 import { parseRepoArgs, parseTicketArgs } from "../src/worker-cli.ts";
-import { sandboxIn } from "./fixtures/box.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 
 const stdin = async () => "from stdin";
 let tmp: string | undefined;
@@ -495,7 +495,7 @@ describe("parseTicketArgs: draft", () => {
 
 describe("runTests", () => {
 	const home = mkdtempSync(join(tmpdir(), "fox-box-"));
-	const box = sandboxIn(home);
+	const box = emptyHomeSandbox();
 	after(() => rmSync(home, { recursive: true, force: true }));
 
 	test("runs .fox/test-<kind> from the repo top and counts its output", async () => {

@@ -11,6 +11,7 @@ import {
 import { WEEKLY_PROMPT } from "../src/manager.ts";
 import { WEEKLY_MIN_MS, WeeklyChecks } from "../src/runner/weekly-checks.ts";
 import type { Runner } from "../src/runner.ts";
+import { gitRepo } from "./fixtures/util.ts";
 
 const key = await generateSigningKey();
 const pub = await importPublicKey(key.pub);
@@ -24,7 +25,9 @@ after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true }))));
 async function world() {
 	const dir = await mkdtemp(join(tmpdir(), "fox-weekly-"));
 	dirs.push(dir);
+	gitRepo(join(dir, "fox"));
 	const x = {
+		dir,
 		now: 1e12,
 		quota: true,
 		createError: "",
@@ -46,8 +49,9 @@ async function world() {
 				{ name: "other-repo", path: "work/other-repo" },
 			],
 			cloneProblem: async () => undefined,
-			dir: (name: string) => `/srv/${name}`,
+			dir: (name: string) => join(dir, name),
 		},
+		sandbox: { problem: async () => undefined },
 		sessions: {
 			create: async (cwd: string, prompt: string, opts: unknown) => {
 				if (x.createError) throw new Error(x.createError);
@@ -97,7 +101,7 @@ describe("WeeklyChecks (FOX-261)", () => {
 		const w = await world();
 		assert.deepEqual(await w.ask(), { repo: "fox", session: "s1" });
 		const [c] = w.created;
-		assert.equal(c.cwd, "/srv/fox");
+		assert.equal(c.cwd, join(w.dir, "fox"));
 		assert.equal(c.prompt, WEEKLY_PROMPT);
 		const { planner, weekly } = c.opts as Record<string, unknown>;
 		assert.deepEqual({ planner, weekly }, { planner: true, weekly: true });

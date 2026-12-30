@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { plainRules } from "../src/manager.ts";
 import { type ClaudeCommand, SessionManager } from "../src/sessions.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 import { FAKE_CLAUDE } from "./fixtures/session-env.ts";
 import { waitFor } from "./fixtures/util.ts";
 
@@ -30,6 +31,7 @@ function manager(name: string, extra: Partial<ClaudeCommand> = {}) {
 			event: (id, _seq, event) => lines.push({ id, event: event as Line }),
 			exit: () => {},
 		},
+		{ sandbox: emptyHomeSandbox() },
 	);
 	managers.push(sm);
 	return sm;

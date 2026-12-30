@@ -14,7 +14,6 @@ import {
 	stat,
 	writeFile,
 } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -64,8 +63,7 @@ import {
 	weeklyRules,
 	workerTicketPrompt,
 } from "./manager.ts";
-import { defaultPaths } from "./paths.ts";
-import { type Box, type Boxed, Sandbox } from "./sandbox.ts";
+import type { Box, Boxed, Sandbox } from "./sandbox.ts";
 import { shellQuote } from "./shell.ts";
 import { ensurePrivateDir, writePrivate } from "./store.ts";
 import { writeTicketPlugin } from "./ticket-prompt.ts";
@@ -113,8 +111,8 @@ export interface SessionLimits {
 	squashes?: (repoDir: string) => Promise<Squash[]>;
 	/** How long interrupt / withdraw wait for claude's control_response. */
 	controlTimeoutMs?: number;
-	/** What ticket sessions, the weekly check and setup scripts run in (default: one for this user's home). */
-	sandbox?: Sandbox;
+	/** What ticket sessions, the weekly check and setup scripts run in. */
+	sandbox: Sandbox;
 }
 
 /** See Meta.spec. */
@@ -451,7 +449,7 @@ export class SessionManager {
 		/** FOX-177: one command, or the command of a session's agent (Meta.agent). */
 		claude: ClaudeCommand | ((agent: string | undefined) => ClaudeCommand),
 		on: SessionEvents,
-		limits: SessionLimits = {},
+		limits: SessionLimits,
 	) {
 		this.#dir = join(stateDir, "sessions");
 		this.#worktrees = join(stateDir, "worktrees");
@@ -465,13 +463,7 @@ export class SessionManager {
 		this.#log = limits.log;
 		this.#squashesOf = limits.squashes;
 		this.#controlTimeoutMs = limits.controlTimeoutMs ?? CONTROL_TIMEOUT_MS;
-		this.#sandbox =
-			limits.sandbox ??
-			new Sandbox({
-				home: homedir(),
-				configDir: defaultPaths().configDir,
-				stateDir,
-			});
+		this.#sandbox = limits.sandbox;
 	}
 
 	/**

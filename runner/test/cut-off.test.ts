@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { SessionManager } from "../src/sessions.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 
 let tmp = "";
 after(() => rm(tmp, { recursive: true, force: true }));
@@ -58,10 +59,15 @@ test("cutOffTicketSessions: only the ticket's own started session whose last tur
 	const setup = await session([]);
 	await rm(join(tmp, "sessions", setup, "out.jsonl"));
 
-	const sm = new SessionManager(tmp, () => ({ bin: "false" }), {
-		event: () => {},
-		exit: () => {},
-	});
+	const sm = new SessionManager(
+		tmp,
+		() => ({ bin: "false" }),
+		{
+			event: () => {},
+			exit: () => {},
+		},
+		{ sandbox: emptyHomeSandbox() },
+	);
 	const got = await sm.cutOffTicketSessions();
 	assert.deepEqual([...got].sort(), [
 		[first, undefined],

@@ -29,6 +29,7 @@ import {
 	SessionManager,
 	summarizeInput,
 } from "../src/sessions.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 import { tk } from "./fixtures/usage.ts";
 import { sleep, waitFor } from "./fixtures/util.ts";
 
@@ -61,7 +62,7 @@ before(async () => {
 				live.push({ id, seq, event: event as { type: string } }),
 			exit: (id) => exits.push(id),
 		},
-		{ maxLineBytes: 3000, historyBytes: 4000 },
+		{ maxLineBytes: 3000, historyBytes: 4000, sandbox: emptyHomeSandbox() },
 	);
 });
 
@@ -408,6 +409,7 @@ describe("SessionManager", () => {
 					event: (_id, _seq, e) => evs.push(e as (typeof evs)[number]),
 					exit: () => {},
 				},
+				{ sandbox: emptyHomeSandbox() },
 			);
 		const results = () => evs.filter((e) => e.type === "result");
 		const m1 = m();
@@ -485,7 +487,7 @@ function manager(maxLineBytes = 3000) {
 				events.push({ id, seq, event: event as { type: string } }),
 			exit: () => {},
 		},
-		{ maxLineBytes, historyBytes: 4000 },
+		{ maxLineBytes, historyBytes: 4000, sandbox: emptyHomeSandbox() },
 	);
 	return { sm: m, live: events };
 }
@@ -835,6 +837,7 @@ describe("questions (can_use_tool)", () => {
 				exit: () => {},
 				state: () => log.push("state"),
 			},
+			{ sandbox: emptyHomeSandbox() },
 		);
 		try {
 			const sid = await q.create(tmp, "SELF 300");
@@ -1538,6 +1541,7 @@ describe("session cost", () => {
 			dir,
 			{ bin: process.execPath, prefixArgs: [FAKE] },
 			{ event: () => {}, exit: () => {} },
+			{ sandbox: emptyHomeSandbox() },
 		);
 		const ids = [
 			"11111111-1111-4111-8111-111111111111",
