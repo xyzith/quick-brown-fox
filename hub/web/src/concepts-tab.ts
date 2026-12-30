@@ -129,9 +129,9 @@ export class FoxConcepts extends HTMLElement {
 
 	readonly #pane = el("div");
 	readonly #listPane = el("div.concept-pane");
-	readonly #rowList = el("div.runner-cards");
+	readonly #rowList = el("div.runner-cards.card-grid");
 	readonly #archivedCount = el("summary");
-	readonly #archivedList = el("div.runner-cards");
+	readonly #archivedList = el("div.runner-cards.card-grid");
 	readonly #archive = el(
 		"details.concept-fold",
 		{ hidden: true },
@@ -405,14 +405,26 @@ export class FoxConcepts extends HTMLElement {
 			this.#archivedMark,
 			this.#actions,
 			this.#discuss,
-			this.#edit,
-			this.#newer,
-			this.#body,
-			this.#versions,
-			this.#goalsBox,
-			this.#refsBox,
-			this.#tickets,
-			this.#plan,
+			el(
+				"div.tab-cols",
+				{},
+				el(
+					"div.tab-col",
+					{},
+					this.#edit,
+					this.#newer,
+					this.#body,
+					this.#versions,
+				),
+				el(
+					"div.tab-col",
+					{},
+					this.#goalsBox,
+					this.#refsBox,
+					this.#tickets,
+					this.#plan,
+				),
+			),
 		);
 	}
 

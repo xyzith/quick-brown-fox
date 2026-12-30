@@ -252,20 +252,32 @@ export class FoxRunners extends HTMLElement {
 			this.#addPanel,
 			this.#matrix,
 			el(
-				"p.sub",
+				"div.tab-cols",
 				{},
-				"Drag a card by its grip (or focus it and press the up / down arrow) to reorder: new chats go to the first online runner that takes them.",
+				el(
+					"div.tab-col",
+					{},
+					el(
+						"p.sub",
+						{},
+						"Drag a card by its grip (or focus it and press the up / down arrow) to reorder: new chats go to the first online runner that takes them.",
+					),
+					this.#cardList,
+					this.#pairedNone,
+				),
+				el(
+					"div.tab-col",
+					{},
+					el("h3", {}, "Ticket order"),
+					el(
+						"p.sub",
+						{},
+						"A new ticket goes to the first agent here that can take it: one that is paused, out of quota or on a full runner is passed over. A started ticket stays with its agent. Drag to reorder, or focus a row and press the up / down arrow.",
+					),
+					this.#agentList,
+					this.#agentsNone,
+				),
 			),
-			this.#cardList,
-			this.#pairedNone,
-			el("h3", {}, "Ticket order"),
-			el(
-				"p.sub",
-				{},
-				"A new ticket goes to the first agent here that can take it: one that is paused, out of quota or on a full runner is passed over. A started ticket stays with its agent. Drag to reorder, or focus a row and press the up / down arrow.",
-			),
-			this.#agentList,
-			this.#agentsNone,
 			this.#toasts.toast,
 		);
 		// The toast goes into an open details dialog, or the modal's backdrop

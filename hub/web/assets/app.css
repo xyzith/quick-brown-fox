@@ -239,6 +239,25 @@ fox-session-list .session .title { display: -webkit-box; -webkit-box-orient: ver
 /* The ticket detail and the draft editor fill the right column (FOX-48). */
 fox-ticket-detail.pane.new, fox-ticket-form.pane.new { max-width: none; }
 .pane.new h2 { margin: 0; font-size: 18px; }
+/* FOX-317: a tab's two columns; one below the other until the page is wide. */
+.tab-cols, .tab-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+@media (width >= 1200px) {
+	:is(fox-runners, fox-daily, fox-repos, fox-concepts).pane.new { max-width: none; }
+	/* Intro text and the forms outside the columns stay readable. */
+	:is(.runners, .daily, .usage, .repo-pane) > p.sub, .add-runner-panel, .repo-form, .usage > fox-field > label, .concept-pane > fox-form { max-width: 640px; }
+	.concept-pane > fox-form { display: grid; gap: 14px; }
+	.tab-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+	.concept-pane .tab-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+	/* Both columns start at the same height. */
+	.tab-col > :first-child, .tab-cols > fox-weekly h3 { margin-top: 0; }
+	.card-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+	/* Lore comes before Delete in the page but stands beside them all; the last row takes what it is taller by. */
+	.repo-pane.repo-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto) 1fr; column-gap: 28px; }
+	.repo-detail > button:first-child { grid-column: 1 / -1; }
+	.repo-detail > fox-lore { grid-area: 2 / 2 / -1; align-self: start; }
+	/* The other columns are as wide as their text. */
+	.usage .table, .usage .usage-title { inline-size: 100%; }
+}
 /* FOX-95: a form's first message images: the button, then the thumbnails. */
 .pane.new fox-attach { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pane.chat { display: flex; flex-direction: column; height: 100%; }

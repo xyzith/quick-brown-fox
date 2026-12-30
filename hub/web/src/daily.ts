@@ -235,13 +235,21 @@ export class FoxDaily extends HTMLElement {
 				{},
 				"Every day at the chosen time (the hub's local time) the chosen runner runs the full unit and e2e tests on the latest commit of main. If that runner is offline at that time, nothing runs until the same time the next day; nothing runs either when main has not changed. A repo with a Claude cloud task in a runner's env file runs in the cloud instead, whichever runner is chosen, as long as that runner is online.",
 			),
-			this.#status,
-			form,
-			this.#repos,
-			el("h3", {}, "Runs"),
-			this.#list,
-			this.#none,
-			this.#weekly,
+			el(
+				"div.tab-cols",
+				{},
+				el(
+					"div.tab-col",
+					{},
+					this.#status,
+					form,
+					this.#repos,
+					el("h3", {}, "Runs"),
+					this.#list,
+					this.#none,
+				),
+				this.#weekly,
+			),
 			this.#toasts.toast,
 		);
 		this.#render();

@@ -74,13 +74,13 @@ export class FoxRepos extends HTMLElement {
 	#loreOf?: string;
 	readonly #toasts = new ToastFeed(this);
 	readonly #cards = new Map<string, HTMLAnchorElement>();
-	readonly #list = el("div.runner-cards.repo-list");
+	readonly #list = el("div.runner-cards.repo-list.card-grid");
 	readonly #addForm = el("fox-form");
 	readonly #createForm = el("fox-form");
-	readonly #formSlot = el("div");
+	readonly #formSlot = el("div.repo-form");
 	readonly #pane = el("div");
 	readonly #listPane = el("div.repo-pane");
-	readonly #detail = el("div.repo-pane");
+	readonly #detail = el("div.repo-pane.repo-detail");
 	readonly #title = el("h3");
 	readonly #path = el("span.repo-path");
 	readonly #delete = el("fox-confirm", {
