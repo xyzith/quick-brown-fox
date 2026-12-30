@@ -300,11 +300,17 @@
 - 簽名：`themeButton(): HTMLButtonElement`
 - 用途：頁首切換素色／狐狸主題的按鈕（FOX-288）；`aria-pressed` 是目前是否為狐狸主題。
 
+### `logoButton`
+
+- 檔案：`hub/web/src/logo-button.ts`
+- 簽名：`logoButton(mascot: FoxMascot): HTMLButtonElement`
+- 用途：頁首的 logo，點一下顯示或隱藏看板娘（FOX-318）；`aria-pressed` 是她目前是否顯示，外觀不變。
+
 ### `toggleTheme`
 
 - 檔案：`hub/web/src/theme.ts`
 - 簽名：`toggleTheme(): void`
-- 用途：換成另一個主題、存進 localStorage，並在 window 發 `fox-theme`；目前主題用同檔的 `foxTheme()` 讀。
+- 用途：換成另一個主題並存進 localStorage；目前主題用同檔的 `foxTheme()` 讀。
 
 ### `startPlanner`
 

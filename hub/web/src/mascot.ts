@@ -18,7 +18,9 @@ import {
 } from "./mascot-moves.ts";
 import { type Frame, type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
-import { foxTheme } from "./theme.ts";
+
+/** Whether she is shown, kept in this browser: "shown", or anything else for hidden. */
+const MASCOT_KEY = "fox.mascot";
 
 /** A cell's width as a share of her pose's, a 256th of it: app.css makes .mascot-run 146% wide. */
 const UNIT = 1.46 / 256;
@@ -41,19 +43,22 @@ const pictureNames = (round: Frame[]) => [
 ];
 
 /**
- * <fox-mascot> (FOX-288): Brom Fox in the Fox theme, in front of the page. She
- * stands in the pose of what goes on, walks to another place now and then, and
+ * <fox-mascot> (FOX-288): Brom Fox, in front of the page in either theme once
+ * the header's logo has shown her (FOX-318); hidden until then. She stands in the pose of what goes on, walks to another place now and then, and
  * leaves when the mouse comes near (FOX-313); when a ticket starts she runs one
  * lap from where she stands (FOX-302). There is only ever one of her. Under
- * reduced motion she stays in the corner. On a phone it is empty; in the Plain
- * theme too, and then it loads nothing, neither pictures nor tickets.
+ * reduced motion she stays in the corner. On a phone it is empty; while
+ * hidden too, and then it loads nothing, neither pictures nor tickets.
  */
-class FoxMascot extends HTMLElement {
+export class FoxMascot extends HTMLElement {
 	#phone = matchMedia("(width <= 760px)");
 	#still = matchMedia("(prefers-reduced-motion: reduce)");
 	#api = api("/admin/api/tickets");
-	/** Undefined in the Plain theme: what starts meanwhile is no news later. */
-	#watch?: TicketWatch;
+	/** Undefined while she is hidden: what starts meanwhile is no news later. */
+	#watch =
+		localStorage.getItem(MASCOT_KEY) === "shown"
+			? new TicketWatch()
+			: undefined;
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
@@ -73,7 +78,6 @@ class FoxMascot extends HTMLElement {
 
 	connectedCallback() {
 		this.ariaHidden = "true";
-		window.addEventListener("fox-theme", () => this.#themeChanged());
 		this.#phone.onchange = () => this.#render();
 		this.#still.onchange = () => {
 			this.#animation?.cancel();
@@ -87,7 +91,21 @@ class FoxMascot extends HTMLElement {
 		document.documentElement.addEventListener("mouseleave", () =>
 			this.#mouse.left(),
 		);
-		this.#themeChanged();
+		void this.#reload();
+		this.#render();
+	}
+
+	get shown() {
+		return this.#watch !== undefined;
+	}
+
+	/** Shows or hides her at once, and keeps it. */
+	toggle() {
+		const shown = !this.shown;
+		localStorage.setItem(MASCOT_KEY, shown ? "shown" : "hidden");
+		this.#watch = shown ? new TicketWatch() : undefined;
+		void this.#reload();
+		this.#render();
 	}
 
 	/** Follow the hub's ticket hints, and the chats that wait for an answer. */
@@ -103,12 +121,6 @@ class FoxMascot extends HTMLElement {
 			this.#asking = e.detail;
 			this.#render();
 		});
-	}
-
-	#themeChanged() {
-		this.#watch = foxTheme() ? new TicketWatch() : undefined;
-		void this.#reload();
-		this.#render();
 	}
 
 	readonly #reload = oneAtATime(() => this.#load());
@@ -322,8 +334,5 @@ customElements.define("fox-mascot", FoxMascot);
 declare global {
 	interface HTMLElementTagNameMap {
 		"fox-mascot": FoxMascot;
-	}
-	interface WindowEventMap {
-		"fox-theme": Event;
 	}
 }

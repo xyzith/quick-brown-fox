@@ -9,12 +9,11 @@ const root = document.documentElement;
 
 export const foxTheme = () => root.dataset.theme === "fox";
 
-/** Switches to the other theme, keeps it, and fires `fox-theme` on window. */
+/** Switches to the other theme and keeps it. */
 export function toggleTheme() {
 	const fox = !foxTheme();
 	localStorage.setItem(THEME_KEY, fox ? "fox" : "plain");
 	apply(fox);
-	window.dispatchEvent(new Event("fox-theme"));
 }
 
 function apply(fox: boolean) {

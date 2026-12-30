@@ -111,7 +111,8 @@ header {
 	display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
 	padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
 }
-header h1 { font-size: 16px; margin: 0; }
+/* As high as a tab at most, so the header stays as high as it was. */
+header button.logo img { display: block; width: 32px; height: 32px; }
 .status { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
@@ -176,8 +177,8 @@ button.row.unread-done, button.row.unread-ask { animation: fox-unread 1.6s ease-
 /* The tab bar and its open tab: links (FOX-306) that look like icon buttons, not a variant of their own. */
 nav.tabs a { padding: 4px 12px; font-size: 16px; line-height: 1.6; text-align: center; border-color: transparent; }
 @media (max-width: 760px) { nav.tabs a { padding-inline: 0; } }
-/* The open tab, and a toggle that is on (FOX-293). */
-button[aria-pressed="true"], nav.tabs a.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
+/* The open tab, and a toggle that is on (FOX-293); a plain one, the header's logo, shows no state (FOX-318). */
+button:where(:not(.plain))[aria-pressed="true"], nav.tabs a.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
 nav.tabs a.active:hover { background: var(--accent-tint-hover); }
 /*
  * Busy (FOX-84): aria-busy="true" + disabled while its request is out. The
@@ -340,7 +341,7 @@ dialog.lightbox fox-animation img { max-height: calc(95vh - 60px); }
 	 * wraps under that line and the toggle stays in it.
 	 */
 	header { gap: 6px 8px; padding: 6px 8px; }
-	header h1 { display: none; }
+	header button.logo { display: none; }
 	/* At least its icons wide: what does not fit beside them wraps, never covers them. */
 	header nav.tabs { flex: 1; min-width: min-content; flex-wrap: nowrap; gap: 2px; order: -1; }
 	header nav.tabs a { flex: 1; min-width: 24px; max-width: 48px; }
@@ -647,7 +648,7 @@ span.manual-pending { display: inline-block; margin-left: 6px; padding: 0 6px; b
 
 /*
  * <fox-mascot> (FOX-288): a layer over the page that takes no click and clips
- * her when she runs out of it. Empty in the Plain theme. .mascot is her place:
+ * her when she runs out of it. Empty while she is hidden. .mascot is her place:
  * mascot.ts sets --right and --bottom when she goes to another (FOX-313), and a
  * smaller page pushes her back in.
  */
