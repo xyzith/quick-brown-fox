@@ -4,7 +4,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { managerPrompt, workerTicketPrompt } from "../src/manager.ts";
+import {
+	ART_PLUGIN,
+	managerPrompt,
+	workerTicketPrompt,
+} from "../src/manager.ts";
 import {
 	fill,
 	PHASES,
@@ -28,6 +32,11 @@ test("art tickets get their own flow and none of the code rules; the others none
 	assert.match(art, /FOX_ART_DIR/);
 	assert.match(art, /ticket blocker .*--image FILE/);
 	assert.doesNotMatch(art, /ticket test e2e|review subagent/);
+	// An agent without plugins (Grok) reads the art skills by path (FOX-327).
+	for (const skill of ["technique", "animation"]) {
+		const file = join(ART_PLUGIN, "skills", skill, "SKILL.md");
+		assert.ok(art.includes(file) && existsSync(file), file);
+	}
 	const feature = all("feature");
 	assert.doesNotMatch(feature, /FOX_ART_DIR|ticket blocker .*--image FILE/);
 	for (const t of [art, feature]) assert.doesNotMatch(t, /^\[(art|code)\]/m);

@@ -95,7 +95,7 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 - 最大幅度（以 560×800 的圖計）：胸口和肩膀抬高 7 px，兩側各變寬 2.4 px；手臂抬高 5.5 px；頭抬高 7 px，往後仰 1.8 度；尾巴尖端擺 2.8 度。吐氣後胸口沉到原位以下 1.5 px，頭 1 px。
 - 先後：肩膀第 2 格開始動，頭第 3 格，尾巴第 4 格。靴子、腿和裙襬完全不動。
 - 頁面用的是同一組時間：`hub/web/src/mascot-pose.ts` 的 `BREATH_MS`，要和 `breath/keys.js` 的 `ms` 一致。
-- 程式和動作數字在同資料夾的 `breath/`；`node art/characters/brom-fox/breath/render.mjs` 從 `done.webp` 重新產出這些圖，用法寫在檔頭。做法見 `art/mesh-warp.md`。
+- 程式和動作數字在同資料夾的 `breath/`；`node art/characters/brom-fox/breath/render.mjs` 從 `done.webp` 重新產出這些圖，用法寫在檔頭。哪一塊怎麼動見 `art/mesh-warp.md`，它也指到通用做法。
 
 ## 奔跑圖
 
@@ -106,7 +106,7 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 - 每格前進 28 px（照 256 px 的格子算）。頁面換格時才往前移一步，移的距離要和它一樣，腳才不會滑。
 - 頁面上格子的寬是站姿圖的 1.40 倍，並往下移姿勢圖高的 0.95%，走跑和站著才一樣高、腳底在同一條線上（`app.css` 的 `.mascot-run`，FOX-326；所有移動用的圖都一樣）。
 - 工法是拆件骨架：六張零件圖（頭、身體、手臂、腿、裙子、尾巴）由程式沿骨架彎曲後輸出，不是逐格畫。左右手腳共用同一張零件，遠側調暗一階。
-- 零件和程式在同資料夾的 `run/`；`node art/characters/brom-fox/run/render.mjs` 重新產出這張圖，用法寫在檔頭。做法和怎麼改成別的動作見 `art/sprite-animation.md`。
+- 零件和程式在同資料夾的 `run/`；`node art/characters/brom-fox/run/render.mjs` 重新產出這張圖，用法寫在檔頭。零件、數字和怎麼改成別的動作見 `art/sprite-animation.md`，它也指到通用做法。
 - 看前方，頭用 `walk/head.png`，和走路、剎車同一張。
 - 手臂、尾巴和騰空的腿有動態模糊，越靠近手腳越明顯；頭、身體、裙子和著地的腳（連同那條腿）是清楚的。模糊的長度是相鄰兩格之間的 0.6（`run/gait.js` 的 `blur`）。
 - 上色比姿勢圖簡單：沒有陰影、皺褶和羅紋，外套也看不到遠側的前襟。owner 選定時就是這樣。
@@ -139,7 +139,7 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 
 - 大片瀏海永遠蓋住她自己的右眼，露出琥珀色的左眼。所以朝左時瀏海在畫面左邊、離觀看者較遠的一側，不能把朝右的圖左右翻轉。
 - 朝左的頭是另外畫的 `walk/head-left.png`（owner 在第 2 輪選 6 號並定案），所有朝左的側面格子都用它。其他零件由程式翻轉，近側的手腳仍是亮的、遠側仍暗一階。
-- 每支輸出程式加 `--left` 就產出朝左的圖，例如 `node art/characters/brom-fox/walk/render.mjs --left`。
+- 這五張由 `walk/`、`run/`、`brake/`、`steps/` 的輸出程式加 `--left` 產出，例如 `node art/characters/brom-fox/walk/render.mjs --left`。
 
 ## 起步和停下
 

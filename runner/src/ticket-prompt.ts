@@ -29,6 +29,7 @@ import {
 } from "@fox/shared";
 import {
 	ANSWER_FIRST,
+	ART_PLUGIN,
 	BIN_REF,
 	comeBackSteps,
 	MAX_COLD_READS,
@@ -153,6 +154,7 @@ function values(
 	return {
 		ticket: ticketRef(ticket),
 		dir,
+		artSkills: join(ART_PLUGIN, "skills"),
 		repo: repo ?? "the one your worktree was made from",
 		base: b,
 		baseNote: base ? "" : " (the branch this worktree was created from)",

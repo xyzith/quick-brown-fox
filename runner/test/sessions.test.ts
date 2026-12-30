@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { ART_PLUGIN } from "../src/manager.ts";
 import {
 	addCost,
 	autoAnswer,
@@ -1226,6 +1227,51 @@ describe("manager sessions", () => {
 			);
 		} finally {
 			await m.closeAll();
+		}
+	});
+
+	test("every session gets the art skills, a ticket's after its own phase documents (FOX-327)", async () => {
+		const first = manager(100_000);
+		const dirs = (argv: string[]) =>
+			argv.filter((_, i) => argv[i - 1] === "--plugin-dir");
+		const plain = await first.sm.create(tmp, "hi");
+		const planner = await first.sm.create(tmp, "plan", { planner: true });
+		const ticket = await first.sm.create(tmp, "hi", { ticket: 7 });
+		const ids = [plain, planner, ticket];
+		try {
+			await until(() => ids.every((id) => resultsOf(first.live, id) === 1));
+			for (const id of [plain, planner])
+				assert.deepEqual(dirs(inits(first.live, id)[0].argv), [ART_PLUGIN]);
+			assert.deepEqual(dirs(inits(first.live, ticket)[0].argv), [
+				join(tmp, "sessions", ticket, "plugin"),
+				ART_PLUGIN,
+			]);
+		} finally {
+			await first.sm.closeAll();
+		}
+		const second = manager(100_000);
+		try {
+			await second.sm.send(plain, "again");
+			await until(() => inits(second.live, plain).length === 1);
+			assert.deepEqual(dirs(inits(second.live, plain)[0].argv), [ART_PLUGIN]);
+		} finally {
+			await second.sm.closeAll();
+		}
+	});
+
+	test("the art plugin is one claude can load: its name, and each skill named after its folder (FOX-327)", async () => {
+		const { name } = JSON.parse(
+			await readFile(join(ART_PLUGIN, ".claude-plugin/plugin.json"), "utf8"),
+		);
+		assert.equal(name, "fox-art");
+		const skills = await readdir(join(ART_PLUGIN, "skills"));
+		assert.deepEqual(skills.sort(), ["animation", "technique"]);
+		for (const skill of skills) {
+			const file = join(ART_PLUGIN, "skills", skill, "SKILL.md");
+			assert.match(
+				await readFile(file, "utf8"),
+				new RegExp(`^---\\nname: ${skill}\\ndescription: .+\\n---\\n`),
+			);
 		}
 	});
 

@@ -48,6 +48,7 @@ import {
 import { expiredGroups } from "./cleanup.ts";
 import { fitImages } from "./event-images.ts";
 import {
+	ART_PLUGIN,
 	conceptRules,
 	deployScriptRules,
 	drafterPrompt,
@@ -1145,8 +1146,10 @@ export class SessionManager {
 			extra.push("--settings", askToEdit(allowed));
 			plain = plainRules(existsSync(allowed));
 		}
-		// Every session, new or resumed (FOX-50).
+		// Every session, new or resumed (FOX-50, FOX-327).
 		extra.push(
+			"--plugin-dir",
+			ART_PLUGIN,
 			"--append-system-prompt",
 			[LANGUAGE_RULE, plain, rules].filter(Boolean).join("\n\n"),
 		);
