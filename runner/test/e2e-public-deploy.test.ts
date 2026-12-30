@@ -1,12 +1,11 @@
 /**
  * FOX-281: deploy/deploy.sh on hosts laid out in other ways. The repo's real
  * script, with a temp home as the hub host's and stubs for what it would run
- * for real: sudo (keeps the unit it is told to install), systemctl, loginctl,
- * npm, sleep and, for a remote host, ssh and scp.
+ * for real: sudo (always fails), systemctl, loginctl, npm, sleep and, for a
+ * remote host, ssh and scp.
  */
 import assert from "node:assert/strict";
 import {
-	chmod,
 	mkdir,
 	mkdtemp,
 	readFile,
@@ -19,7 +18,7 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { finishSeedDeploy } from "./fixtures/finish-world.ts";
 import { treeOf } from "./fixtures/rename.ts";
-import { git, gitRepo, type RunResult, run } from "./fixtures/util.ts";
+import { git, gitRepo, putFile, type RunResult, run } from "./fixtures/util.ts";
 
 const NVM_BIN = ".nvm/versions/node/v22.23.4/bin";
 const DEFAULT_DIR = "workspace/fox";
@@ -32,12 +31,6 @@ before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "public-deploy-"));
 });
 after(() => rm(tmp, { recursive: true, force: true }));
-
-async function put(file: string, text: string, mode = 0o644) {
-	await mkdir(dirname(file), { recursive: true });
-	await writeFile(file, text);
-	await chmod(file, mode);
-}
 
 interface Host {
 	/** The hub host's home. */
@@ -88,24 +81,19 @@ async function host(o: {
 	git(work, "add", ".");
 	git(work, "commit", "-qm", "the version to deploy");
 	git(work, "push", "-q", up, "main");
-	await put(join(home, ".config/fox.env"), ENV_FILE, 0o600);
+	await putFile(join(home, ".config/fox.env"), ENV_FILE, 0o600);
 
 	const calls = join(top, "calls.log");
 	await writeFile(calls, "");
-	const etc = join(top, "etc");
-	await mkdir(etc);
 	const stub = (dir: string, name: string, body = "exit 0") =>
-		put(
+		putFile(
 			join(dir, name),
 			`#!/bin/bash\necho "${name} $*" >>${JSON.stringify(calls)}\n${body}\n`,
 			0o755,
 		);
 	const bin = join(top, "bin");
-	await stub(
-		bin,
-		"sudo",
-		`if [[ $1 == install ]]; then cp "\${@: -2:1}" ${JSON.stringify(etc)}/"$(basename "\${@: -1}")"; fi`,
-	);
+	// Never the real one.
+	await stub(bin, "sudo", "exit 1");
 	await stub(
 		bin,
 		"systemctl",
@@ -116,12 +104,12 @@ async function host(o: {
 	await stub(bin, "scp", "exit 1");
 	// The machine's own npm (if any) must not do the work.
 	await stub(bin, "npm", 'echo "not this npm" >&2; exit 1');
-	await put(
+	await putFile(
 		join(nodeBin, "node"),
 		`#!/bin/sh\nexec "${process.execPath}" "$@"\n`,
 		0o755,
 	);
-	await put(
+	await putFile(
 		join(nodeBin, "npm"),
 		`#!/bin/bash\necho "real-npm $*" >>${JSON.stringify(calls)}\n`,
 		0o755,
@@ -163,7 +151,7 @@ cd ${JSON.stringify(home)} && HOME=${JSON.stringify(home)} exec bash -c "$*"`
 					.join("\n")
 					.replaceAll("%h", home);
 			return {
-				hub: await read(join(etc, "fox.service")),
+				hub: await read(join(home, USER_UNITS, "fox.service")),
 				backup: await read(join(home, USER_UNITS, "fox-backup.service")),
 			};
 		},
@@ -177,7 +165,7 @@ async function assertDeployed(h: Host, r: RunResult) {
 	assert.equal(git(h.checkout, "status", "--porcelain"), "");
 	const calls = await h.calls();
 	assert.match(calls, /^real-npm run .*build:web/m);
-	assert.match(calls, /^sudo systemctl restart fox$/m);
+	assert.match(calls, /^systemctl --user restart fox$/m);
 	assert.match(calls, /^systemctl --user enable .*fox-backup\.timer$/m);
 	assert.doesNotMatch(r.stderr, /fox-backup\.timer not installed/);
 	await readFile(join(h.home, USER_UNITS, "fox-backup.timer"));
@@ -223,7 +211,7 @@ test("DEPLOY_DIR and DEPLOY_NODE_BIN in deploy.env: the deploy works and both un
 		dir: "apps/hub-app",
 		nodeBin: join(await mkdtemp(join(tmp, "opt-")), "node-22/bin"),
 	});
-	await put(
+	await putFile(
 		join(h.home, ".config/fox/deploy.env"),
 		`DEPLOY_HOST=local\nDEPLOY_DIR=apps/hub-app\nDEPLOY_NODE_BIN=${h.nodeBin}\n`,
 	);
@@ -252,7 +240,7 @@ test("without DEPLOY_NODE_BIN and without the nvm dir, the node on the host's PA
 		nodeBin: "tools/node/bin",
 		nodeOnPath: true,
 	});
-	await put(
+	await putFile(
 		join(h.home, ".config/fox/deploy.env"),
 		"DEPLOY_HOST=local\nDEPLOY_DIR=apps/hub-app\n",
 	);
@@ -274,8 +262,8 @@ test("a host with the default layout and no new setting, its backup units still 
 	for (const f of ["fox-backup.service", "fox-backup.timer"])
 		await symlink(join(h.checkout, "deploy", f), join(units, f));
 	const state = join(h.home, ".local/state/fox");
-	await put(join(state, "hub.db"), "the tickets\0of this hub", 0o600);
-	await put(join(state, "backup/hub-2026-01-02.db"), "a snapshot", 0o600);
+	await putFile(join(state, "hub.db"), "the tickets\0of this hub", 0o600);
+	await putFile(join(state, "backup/hub-2026-01-02.db"), "a snapshot", 0o600);
 	const before = await treeOf(state);
 	for (const round of ["first", "second"]) {
 		const r = await h.deploy({ DEPLOY_HOST: "local" });

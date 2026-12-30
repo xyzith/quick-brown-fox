@@ -1,19 +1,15 @@
-# System unit on the hub host. deploy/deploy.sh fills in the placeholders (user,
-# group and home of its ssh user, the checkout and the node dir) and installs
-# it when that changes.
+# systemd user unit on the hub host. deploy/deploy.sh fills in the placeholders
+# (the checkout and the node dir) and installs it in ~/.config/systemd/user/.
+# Linger (sudo loginctl enable-linger $USER, once) starts it at boot without a
+# login. Logs: journalctl --user -u fox
 [Unit]
 Description=Quick Brown Fox web hub
-After=network-online.target
-Wants=network-online.target
 
 [Service]
-User=@USER@
-Group=@GROUP@
 WorkingDirectory=@REPO@/hub
-Environment=HOME=@HOME@
 Environment=NODE_ENV=production
 Environment=PATH=@NODE_BIN@:/usr/bin:/bin
-EnvironmentFile=@HOME@/.config/fox.env
+EnvironmentFile=%h/.config/fox.env
 ExecStart=@NODE_BIN@/npm start
 Restart=on-failure
 RestartSec=5
@@ -24,4 +20,4 @@ NoNewPrivileges=true
 PrivateTmp=true
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target

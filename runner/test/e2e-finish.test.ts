@@ -236,7 +236,7 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 			assert.notEqual(sha, old);
 			assert.equal(git(hubDir, "rev-parse", "HEAD"), sha, "hub checkout");
 			const calls = await readFile(host.calls, "utf8");
-			assert.match(calls, /^sudo systemctl restart fox$/m, "hub restarted");
+			assert.match(calls, /^systemctl --user restart fox$/m, "hub restarted");
 			assert.doesNotMatch(calls, /^(ssh|scp) /m, "no ssh back to itself");
 			// The old unit link is left as it was, and nothing asks that
 			// runner to restart (FOX-106).

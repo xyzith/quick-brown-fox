@@ -82,10 +82,10 @@ Fill in `~/.config/fox.env`:
 
 ### 3. Deploy
 
-`deploy/deploy.sh` installs the system unit `fox.service` and a daily database snapshot, builds the page and starts the hub. It uses `sudo` without a terminal, so that user needs passwordless sudo for `install` and `systemctl`.
+`deploy/deploy.sh` installs the systemd user unit `fox.service` and a daily database snapshot, builds the page and starts the hub. It needs no `sudo`; only `enable-linger` does, once.
 
 ```bash
-sudo loginctl enable-linger $USER   # once: keeps the snapshot timer running
+sudo loginctl enable-linger $USER   # once: runs the hub from boot, without a login
 DEPLOY_HOST=local deploy/deploy.sh
 ```
 
@@ -97,7 +97,9 @@ Later versions go out the same way: push `main` to `fox-sync`, then run the scri
 | `DEPLOY_DIR` | the hub's checkout there, absolute or relative to the home directory | `workspace/fox` |
 | `DEPLOY_NODE_BIN` | the directory with Node 22's `node` and `npm` there | nvm's 22.23.4 if installed, else the `node` on `PATH` |
 
-`journalctl -u fox` has the hub's log. The database is `~/.local/state/fox/hub.db`; its snapshots are in `backup/` next to it.
+An install from before the hub was a user unit still has the system unit `/etc/systemd/system/fox.service`. The next deploy stops and removes it before it starts the user unit, and needs passwordless `sudo` for that one time. Without it the deploy stops before it changes anything and prints the commands to run by hand.
+
+`journalctl --user -u fox` has the hub's log. The database is `~/.local/state/fox/hub.db`; its snapshots are in `backup/` next to it.
 
 ## Install a runner
 

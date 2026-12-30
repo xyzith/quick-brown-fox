@@ -1,6 +1,6 @@
 # Quick Brown Fox
 
-Web hub for its owner. The hub runs on a small always-on host as `fox.service` on `127.0.0.1:3010`, reached only through a Cloudflare tunnel with Access in front. Development and the runners are on other machines or on that host too. 機器相關細節見 `~/AGENTS.md`（hosts, users, paths, the domain, Cloudflare setup, deploy targets）: they are not in this repo.
+Web hub for its owner. The hub runs on a small always-on host as the systemd user unit `fox.service` on `127.0.0.1:3010`, reached only through a Cloudflare tunnel with Access in front. Development and the runners are on other machines or on that host too. 機器相關細節見 `~/AGENTS.md`（hosts, users, paths, the domain, Cloudflare setup, deploy targets）: they are not in this repo.
 
 Keep personal data out of the repo: no user names, home paths, host names, domains, Access team names, emails or private repo names in code, tests, docs or commit messages. Tests use made-up values (`/srv/…`, `example-team`, `other-repo`). The real values live outside git:
 

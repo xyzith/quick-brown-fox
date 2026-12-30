@@ -82,14 +82,14 @@ chmod 600 ~/.config/fox.env
 
 ### 3. 部署
 
-`deploy/deploy.sh` 會安裝系統 unit `fox.service` 和每日資料庫快照、建置網頁，並啟動 hub。它會在沒有終端機的情況下使用 `sudo`，所以該使用者必須能免密碼用 sudo 執行 `install` 和 `systemctl`。
+`deploy/deploy.sh` 會安裝 systemd user unit `fox.service` 和每日資料庫快照、建置網頁，並啟動 hub。它不需要 `sudo`；只有 `enable-linger` 需要，而且只要一次。
 
 ```bash
-sudo loginctl enable-linger $USER   # once: keeps the snapshot timer running
+sudo loginctl enable-linger $USER   # once: runs the hub from boot, without a login
 DEPLOY_HOST=local deploy/deploy.sh
 ```
 
-`enable-linger` 只需要執行一次，用來讓快照的 timer 持續運作。
+`enable-linger` 只需要執行一次，讓 hub 開機後不用登入就會執行。
 
 之後的版本也用同樣的方式部署：把 `main` push 到 `fox-sync`，再從該 commit 的乾淨 checkout 執行這支腳本。它也可以在另一台機器上執行，透過 ssh 連到 hub 的機器。設定來自環境變數；沒有設定 `DEPLOY_HOST` 時，則來自 `~/.config/fox/deploy.env`：
 
@@ -99,7 +99,9 @@ DEPLOY_HOST=local deploy/deploy.sh
 | `DEPLOY_DIR` | hub 在那台機器上的 checkout，可以是絕對路徑，或相對於家目錄的路徑 | `workspace/fox` |
 | `DEPLOY_NODE_BIN` | 那台機器上放 Node 22 的 `node` 和 `npm` 的目錄 | 有裝 nvm 的 22.23.4 就用它，否則用 `PATH` 上的 `node` |
 
-hub 的 log 用 `journalctl -u fox` 看。資料庫是 `~/.local/state/fox/hub.db`，快照放在它旁邊的 `backup/`。
+hub 還不是 user unit 時安裝的機器上，會留有系統 unit `/etc/systemd/system/fox.service`。下一次部署會先停止並移除它，再啟動 user unit，只有這一次需要免密碼 `sudo`。不能免密碼時，部署會在改動任何東西之前停下，並印出要手動執行的指令。
+
+hub 的 log 用 `journalctl --user -u fox` 看。資料庫是 `~/.local/state/fox/hub.db`，快照放在它旁邊的 `backup/`。
 
 ## 安裝 runner
 

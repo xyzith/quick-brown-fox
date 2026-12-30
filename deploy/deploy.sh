@@ -17,10 +17,16 @@
 # what is running and that commit is on fox-sync. Push HEAD to fox-sync first
 # (驗收 does); a commit fox-sync does not have, or fox-sync out of reach, fails
 # the deploy with the old version still running. Nothing is pushed to the host.
-# The systemd unit (deploy/fox.service, its placeholders filled in with the
-# host's ssh user, checkout and node dir) is (re)installed when it changes. The
-# daily hub.db snapshot (user units fox-backup.{service,timer}) is installed every
-# time; the host's newest snapshot is copied back to this machine's
+# The hub (deploy/fox.service) and its daily hub.db snapshot
+# (fox-backup.{service,timer}) are systemd user units of the host's ssh user,
+# installed every time with their placeholders (checkout, node dir) filled in.
+# No sudo, but linger must be on (once: sudo loginctl enable-linger $USER), or
+# the hub would stop with the last login; off, the deploy is refused.
+# Up to FOX-315 the hub was a system unit. A host that still has it loses it in
+# its next deploy, right before the user unit starts, so the two never share
+# hub.db. That one time needs passwordless sudo; without it the deploy is
+# refused before it changes anything, with the commands to run by hand.
+# The host's newest snapshot is copied back to this machine's
 # ~/backup/fox-hub at the end, even when the deploy fails (a failure
 # there is only a warning; on the host itself there is nothing to copy).
 set -euo pipefail
@@ -82,7 +88,11 @@ echo "deploying $(git log -1 --format='%h %s') to $HOST$( (( local_host )) && ec
 if (( dry )); then
   on_host "$REPO" "$SERVICE" <<'DRY'
 cd "$1" 2>/dev/null && git log -1 --format='running: %h %s' || echo 'not deployed yet'
-systemctl is-active "$2" || true
+if systemctl is-active -q "$2"; then
+  echo 'active (the old system unit; the next deploy replaces it)'
+else
+  systemctl --user is-active "$2" || true
+fi
 DRY
   echo "dry run: nothing changed"
   exit 0
@@ -121,6 +131,31 @@ if [[ ! -f "$env_file" ]]; then
   echo "missing $env_file (copy hub/.env.example and fill it in, chmod 600)" >&2
   exit 1
 fi
+user=$(id -un)
+if ! systemctl --user show -P Version >/dev/null; then
+  echo "refused: no systemd user manager for $user on the hub host" >&2
+  exit 1
+fi
+if [[ "$(loginctl show-user "$user" -P Linger 2>/dev/null)" != yes ]]; then
+  echo "refused: linger is off for $user, so the hub would run only while logged in; run once on the hub host: sudo loginctl enable-linger $user" >&2
+  exit 1
+fi
+# The system unit from before FOX-315. Its removal comes later, but whether
+# sudo lets us is settled here, while nothing has changed.
+old_unit=/etc/systemd/system/$service.service
+old_loaded=$(systemctl show -P FragmentPath "$service.service")
+if [[ "$old_loaded" == "$old_unit" ]] &&
+  ! { sudo -n systemctl --version && sudo -n rm --version; } >/dev/null 2>&1; then
+  cat >&2 <<MANUAL
+refused: the hub still runs as the system unit $old_unit, and removing it needs sudo, which asks for a password here. Nothing was changed; still running $(git log -1 --format='%h %s').
+Run on the hub host (this stops the hub until the next deploy):
+  sudo systemctl disable --now $service.service
+  sudo rm -f $old_unit
+  sudo systemctl daemon-reload
+then run deploy/deploy.sh again by hand (the page is down, so Accept is not available).
+MANUAL
+  exit 1
+fi
 if ! GIT_TERMINAL_PROMPT=0 git fetch -q --prune fox-sync; then
   echo "refused: git fetch fox-sync failed on the hub host; still running $(git log -1 --format='%h %s')" >&2
   exit 1
@@ -142,47 +177,41 @@ fi
 # Front end: tsc → hub/dist/web (ignored by git, rebuilt every deploy).
 npm run --silent -w hub build:web
 user_units=$HOME/.config/systemd/user
-unit=/etc/systemd/system/$service.service
 # deploy/$1 with its placeholders filled in.
 render() {
-  sed -e "s|@USER@|$(id -un)|g" -e "s|@GROUP@|$(id -gn)|g" -e "s|@HOME@|$HOME|g" \
-    -e "s|@REPO@|$repo|g" -e "s|@NODE_BIN@|$node_bin|g" "deploy/$1"
+  sed -e "s|@REPO@|$repo|g" -e "s|@NODE_BIN@|$node_bin|g" "deploy/$1"
 }
-rendered=$(mktemp)
-trap 'rm -f "$rendered"' EXIT
-render "$service.service" >"$rendered"
-if ! cmp -s "$rendered" "$unit"; then
-  echo "installing $unit"
-  sudo install -m 644 "$rendered" "$unit"
-  sudo systemctl daemon-reload
-  sudo systemctl enable -q "$service"
-fi
 # Renamed into place: hosts set up before FOX-281 have a link into the checkout
 # there, and writing through it would change the checkout.
 install_user_unit() {
   render "$1" >"$user_units/.$1.new" && mv -f "$user_units/.$1.new" "$user_units/$1"
 }
-# Daily hub.db snapshot (user units; linger keeps them running without a
-# login). Only warnings: the backup never holds the deploy back.
-if mkdir -p "$user_units" &&
-  install_user_unit fox-backup.service && install_user_unit fox-backup.timer &&
+mkdir -p "$user_units"
+install_user_unit "$service.service"
+systemctl --user daemon-reload
+# Daily hub.db snapshot. Only warnings: the backup never holds the deploy back.
+if ! { install_user_unit fox-backup.service && install_user_unit fox-backup.timer &&
   systemctl --user daemon-reload &&
-  systemctl --user enable -q --now fox-backup.timer; then
-  [[ "$(loginctl show-user "$USER" -P Linger 2>/dev/null)" == yes ]] ||
-    echo "warning: linger is off for $USER; the backup timer runs only while logged in (sudo loginctl enable-linger $USER)" >&2
-else
+  systemctl --user enable -q --now fox-backup.timer; }; then
   echo "warning: fox-backup.timer not installed" >&2
 fi
-sudo systemctl restart "$service"
+if [[ "$old_loaded" == "$old_unit" ]]; then
+  echo "removing the old system unit $old_unit"
+  sudo -n systemctl disable --now "$service.service"
+  sudo -n rm -f "$old_unit"
+  sudo -n systemctl daemon-reload
+fi
+systemctl --user enable -q "$service"
+systemctl --user restart "$service"
 # The hub runs pending one-time migrations before it listens (FOX-76); one
 # that fails exits, and the unit stops being active. Wait for either (up to
 # ~30s), so a slow start is not taken for a good one.
 port=$(sed -n 's/^PORT=["'"'"']\{0,1\}\([0-9]*\).*/\1/p' "$env_file" | tail -n 1)
 for _ in $(seq 30); do
   sleep 1
-  systemctl is-active -q "$service" || break
+  systemctl --user is-active -q "$service" || break
   (exec 3<>"/dev/tcp/127.0.0.1/${port:-3010}") 2>/dev/null && break
 done
-systemctl is-active "$service"
+systemctl --user is-active "$service"
 echo "was $before, now $(git log -1 --format='%h %s')"
 REMOTE

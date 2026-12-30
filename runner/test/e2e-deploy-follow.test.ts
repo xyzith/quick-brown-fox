@@ -71,7 +71,7 @@ describe("the 驗收 runner follows the hub's version like every runner (FOX-74)
 			assert.equal(git(host.hubDir, "rev-parse", "HEAD"), sha, "hub moved");
 			assert.match(
 				await readFile(host.calls, "utf8"),
-				/^sudo systemctl restart fox$/m,
+				/^systemctl --user restart fox$/m,
 				"hub restarted",
 			);
 			// The hub comes back on the new commit; the runner reconnects.

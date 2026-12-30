@@ -11,7 +11,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Ticket } from "@fox/shared";
@@ -50,6 +50,13 @@ export async function waitFor<T>(
 		if (Date.now() > end) throw new Error(`timed out: ${what}`);
 		await sleep(20);
 	}
+}
+
+/** Writes a file with `mode`, making its directories. */
+export async function putFile(file: string, text: string, mode = 0o644) {
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, text);
+	await chmod(file, mode);
 }
 
 /** `git -C cwd …` as the test identity, its output trimmed. */
