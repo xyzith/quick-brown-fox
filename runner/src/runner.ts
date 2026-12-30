@@ -396,7 +396,10 @@ export class Runner {
 					this.#workingChanged();
 				},
 			},
-			{ log: this.log },
+			{
+				log: this.log,
+				squashes: (dir) => this.accepts.squashes(this.repos.repoName(dir)),
+			},
 		);
 		if (this.o.app) this.#appCommit = await headOf(this.o.app.dir);
 		await this.agents.selfCheck();

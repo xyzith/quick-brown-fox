@@ -48,7 +48,7 @@ export const PREREQUISITE_CHECK =
 /** FOX-109: the read-only ticket commands, for planners and ticket sessions alike. */
 function readTicketsLines(bin: string): string[] {
 	return [
-		`  ${bin} ticket list [--status S]… [--repo R|all] [--query Q]   ticket summaries (id, title, status, repo, weight, dependsOn); default your repo, --status repeats, --query matches title and story in any case`,
+		`  ${bin} ticket list [--status S]… [--repo R|all] [--query Q]   ticket summaries (id, title, status, repo, weight, dependsOn); default your repo, --status repeats, --query matches title and story in any case, or the commit Accept made, by its hash or the first characters of it`,
 		`  ${bin} ticket show N                                     ticket FOX-N in full: story, criteria, status, decisions, followups, manual steps, delivery, prerequisites and its newest ${SHOW_EVENTS} events`,
 	];
 }
@@ -73,7 +73,7 @@ function ticketRules(ticket: number, role: "manager" | "worker"): string {
 	if (role === "manager")
 		lines.push(
 			`  ${bin} ticket test … --worker ID                          the same, in that worker's worktree (without --worker: the main checkout)`,
-			`  ${bin} ticket status review --branch B --note N         every criterion's e2e passes and diffs are reviewed: hand in branch B (all of the ticket's work) to the user`,
+			`  ${bin} ticket status review --branch B --subject "one line" --note N   every criterion's e2e passes and diffs are reviewed: hand in branch B (all of the ticket's work) to the user; --subject says what it does, as the title of the commit Accept makes, without a prefix or a ticket number`,
 		);
 	lines.push(
 		"Ticket rules:",

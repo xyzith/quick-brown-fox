@@ -492,7 +492,12 @@ export async function repoHandInReady(
 	const head = git(wt, "rev-parse", "HEAD");
 	git(wt, "push", "-q", "fox-sync", `+${branch}:${branch}`);
 	git(dir, "worktree", "remove", "--force", wt);
-	w.tickets.sessionOp(id, sid, "status", { status: "review", branch, head });
+	w.tickets.sessionOp(id, sid, "status", {
+		status: "review",
+		subject: "add the work",
+		branch,
+		head,
+	});
 }
 
 /**
@@ -535,7 +540,7 @@ export async function repoSessionHandIn(
 		controlSocket(w.paths),
 		init.foxEnv.FOX_SESSION_TOKEN,
 		"status",
-		{ status: "review" },
+		{ status: "review", subject: "add the work" },
 	);
 	assert.equal(repoTicket(w, id).status, "review");
 	return wt;

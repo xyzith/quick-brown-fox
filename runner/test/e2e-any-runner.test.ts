@@ -501,7 +501,12 @@ async function handInOn(
 	const head = git(wt, "rev-parse", "HEAD");
 	git(wt, "push", "-q", "fox-sync", `+${branch}:${branch}`);
 	git(dir, "worktree", "remove", "--force", wt);
-	w.tickets.sessionOp(id, sid, "status", { status: "review", branch, head });
+	w.tickets.sessionOp(id, sid, "status", {
+		status: "review",
+		subject: "add the work",
+		branch,
+		head,
+	});
 	return { id, branch, head };
 }
 
@@ -936,10 +941,7 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 		);
 		const main = git(w.up, "rev-parse", "main");
 		assert.equal(git(w.clones.lab, "rev-parse", "HEAD"), main, "Lab pushed");
-		assert.match(
-			git(w.up, "log", "-1", "--format=%B", "main"),
-			new RegExp(`Fox-Head: ${h.head}`),
-		);
+		assert.equal(ticketOf(w, h.id).commit, main, "recorded on the ticket");
 		assert.ok(
 			!git(w.up, "branch", "--list", h.branch),
 			"the hand-in branch deleted",

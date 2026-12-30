@@ -874,7 +874,12 @@ describe("TicketStore", () => {
 		const baseHead = "b".repeat(40);
 		const check = { head, base: "main", baseHead, files: ["x.ts", "x.ts"] };
 		assert.throws(() => s.setMergeCheck(id, check), /no longer in review/);
-		s.sessionOp(id, S, "status", { status: "review", branch: "fox/x", head });
+		s.sessionOp(id, S, "status", {
+			status: "review",
+			subject: "add the work",
+			branch: "fox/x",
+			head,
+		});
 		assert.deepEqual(s.reviewsIn(spec.repo), [
 			{
 				id,
@@ -918,12 +923,56 @@ describe("TicketStore", () => {
 		s.start(id, S);
 		s.sessionOp(id, S, "status", {
 			status: "review",
+			subject: "add the work",
 			branch: "fox/x",
 			head: "d".repeat(40),
 		});
 		assert.equal(s.get(id)?.mergeCheck, undefined);
 		s.setMergeCheck(id, { ...check, head: "d".repeat(40), files: [] });
 		assert.equal(mergeConflicts(s.get(id) as Ticket), undefined);
+	});
+
+	test("a hand-in needs a commit description without a ticket number; its squashes and its commit are recorded and found by hash", async () => {
+		const s = store();
+		const { id } = s.create(spec, "user");
+		await ready(s, id);
+		s.start(id, S);
+		const handIn = (head: string, subject?: string) =>
+			s.sessionOp(id, S, "status", {
+				status: "review",
+				branch: "fox/x",
+				head,
+				subject,
+			});
+		const [head, head2] = ["a".repeat(40), "b".repeat(40)];
+		assert.throws(() => handIn(head), /needs --subject/);
+		assert.throws(() => handIn(head, "do FOX-42"), /ticket number/);
+		assert.equal(s.get(id)?.status, "running");
+		handIn(head, " add the work ");
+		assert.equal(s.get(id)?.delivery?.subject, "add the work");
+
+		const commit = "12345678".repeat(5);
+		assert.throws(() => s.addSquash(id, { commit, head: head2 }), /not in/);
+		assert.throws(() => s.addSquash(id, { commit: "12", head }), /needs/);
+		s.addSquash(id, { commit, head });
+		s.addSquash(id, { commit, head });
+		assert.deepEqual(s.get(id)?.squashes, [{ commit, head }]);
+		assert.equal(s.get(id)?.commit, undefined);
+		s.accept(id, { result: "failed", text: "deploy", commit });
+		assert.equal(s.get(id)?.commit, commit);
+		const repo = s.get(id)?.repo;
+		assert.deepEqual(s.squashesIn(repo), [{ commit, head }]);
+		assert.deepEqual(s.squashesIn("no-such-repo"), []);
+		for (const query of [commit, "12345678"])
+			assert.equal(s.sessionList({ repo: "all", query }).length, 1);
+		assert.equal(s.sessionList({ repo: "all", query: "23456781" }).length, 0);
+
+		// Sent back and handed in anew: the old commit is not the new head's.
+		await ready(s, id);
+		s.start(id, S);
+		handIn(head2, "add the rest");
+		assert.equal(s.get(id)?.commit, undefined);
+		assert.deepEqual(s.squashesIn(repo), [{ commit, head }]);
 	});
 
 	test("review stores the handed-in branch; the runner's 驗收 marks it done or notes why not", async () => {
@@ -936,15 +985,21 @@ describe("TicketStore", () => {
 			() =>
 				s.sessionOp(id, S, "status", {
 					status: "review",
+					subject: "add the work",
 					branch: "fox/x",
 					head: "zz",
 				}),
 			/head commit/,
 		);
-		s.sessionOp(id, S, "status", { status: "review", branch: "fox/x", head });
+		s.sessionOp(id, S, "status", {
+			status: "review",
+			subject: "add the work",
+			branch: "fox/x",
+			head,
+		});
 		assert.deepEqual(
 			{ ...s.get(id)?.delivery, at: undefined },
-			{ branch: "fox/x", head, at: undefined },
+			{ branch: "fox/x", head, subject: "add the work", at: undefined },
 		);
 		// A stale page's plain 「驗收完成」 cannot skip the merge.
 		assert.throws(
@@ -975,6 +1030,7 @@ describe("TicketStore", () => {
 		s.start(other, S);
 		s.sessionOp(other, S, "status", {
 			status: "review",
+			subject: "add the work",
 			branch: "fox/y",
 			head,
 		});
@@ -991,7 +1047,12 @@ describe("TicketStore", () => {
 		await ready(s, id);
 		s.start(id, S);
 		const head = "b".repeat(40);
-		s.sessionOp(id, S, "status", { status: "review", branch: "fox/x", head });
+		s.sessionOp(id, S, "status", {
+			status: "review",
+			subject: "add the work",
+			branch: "fox/x",
+			head,
+		});
 		const g = await signConflictAuthorization(key, s.get(id) as Ticket);
 		const back = (args: Record<string, unknown>) =>
 			s.accept(id, {

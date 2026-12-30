@@ -31,6 +31,7 @@ import {
 	type SessionHistory,
 	type SessionInfo,
 	type SessionUsage,
+	type Squash,
 	type TicketKind,
 	TOKEN_KEYS,
 	type Tokens,
@@ -102,6 +103,8 @@ export interface SessionLimits {
 	/** Approximate bytes of events per session.history page. */
 	historyBytes?: number;
 	log?: (msg: string) => void;
+	/** The squash commits the hub knows for the repo at a path. */
+	squashes?: (repoDir: string) => Promise<Squash[]>;
 	/** How long interrupt / withdraw wait for claude's control_response. */
 	controlTimeoutMs?: number;
 }
@@ -414,6 +417,7 @@ export class SessionManager {
 	readonly #stateDir: string;
 	readonly #claudeFor: (agent: string | undefined) => ClaudeCommand;
 	readonly #on: SessionEvents;
+	readonly #squashesOf: SessionLimits["squashes"];
 	/** FOX-177: the agent of each session a claude was spawned for (see agentOf). */
 	readonly #agents = new Map<string, string | undefined>();
 	/** FOX-173: sessions closeIdle is closing, until their claude exited. */
@@ -444,7 +448,20 @@ export class SessionManager {
 		this.#maxLine = limits.maxLineBytes ?? 200_000;
 		this.#historyBytes = limits.historyBytes ?? 400_000;
 		this.#log = limits.log;
+		this.#squashesOf = limits.squashes;
 		this.#controlTimeoutMs = limits.controlTimeoutMs ?? CONTROL_TIMEOUT_MS;
+	}
+
+	/**
+	 * The squash commits recorded for the repo of `wt`. The hub not answering
+	 * leaves none, so a worktree squashed in is kept, never one lost.
+	 */
+	async #squashes(wt: Worktree): Promise<Squash[]> {
+		if (wt.removed || !this.#squashesOf) return [];
+		return this.#squashesOf(wt.repo).catch((e: Error) => {
+			this.#log?.(`squash commits of ${wt.repo}: ${e.message}`);
+			return [];
+		});
 	}
 
 	/**
@@ -707,7 +724,10 @@ export class SessionManager {
 				`session ${id}: claude (pid ${meta.pid}) is still running a turn`,
 			);
 		if (!meta.worktree) return { sessionId: id };
-		const r = await removeWorktree(meta.worktree);
+		const r = await removeWorktree(
+			meta.worktree,
+			await this.#squashes(meta.worktree),
+		);
 		if (r.removed && !meta.worktree.removed)
 			await this.#patchMeta(id, {
 				worktree: { ...meta.worktree, removed: true },
@@ -1545,6 +1565,8 @@ export class SessionManager {
 					...all.filter((s) => !s.parent),
 				].filter((s) => s.running || (s.worktree && !s.worktree.removed));
 		const out: InspectItem[] = [];
+		// By repo: the hub is asked once for each.
+		const squashes = new Map<string, Squash[]>();
 		for (const s of picked) {
 			const meta = await this.#meta(s.sessionId);
 			const item: InspectItem = {
@@ -1556,7 +1578,13 @@ export class SessionManager {
 				...(s.parent && { parent: s.parent }),
 			};
 			if (meta?.worktree) {
-				const st = await worktreeStatus(meta.worktree).catch(() => ({
+				const { repo, removed } = meta.worktree;
+				if (!removed && !squashes.has(repo))
+					squashes.set(repo, await this.#squashes(meta.worktree));
+				const st = await worktreeStatus(
+					meta.worktree,
+					squashes.get(repo),
+				).catch(() => ({
 					dirty: [] as string[],
 					ahead: 0,
 					missing: true,

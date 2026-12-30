@@ -590,6 +590,7 @@ describe("a blocked ticket keeps its place on its runner for an hour (FOX-73)", 
 		const sid = block(a);
 		tickets.sessionOp(a, sid, "status", {
 			status: "review",
+			subject: "add the work",
 			branch: "fox/test",
 			head: "0".repeat(40),
 		});

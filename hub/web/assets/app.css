@@ -447,9 +447,12 @@ button.session .depends { display: block; }
 .autostart { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .ticket-filter { display: flex; gap: 4px 10px; align-items: center; flex-wrap: wrap; margin: 4px 0; font-size: 13px; }
 .ticket-filter label { display: inline-flex; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
+.ticket-filter input[type="search"] { flex: 1 1 100%; min-width: 0; }
 .ticket-filter fox-multi-select { flex: 1 1 16em; }
 .ticket-filter select { width: auto; }
 p.filtered { margin: 4px 0; }
+/* The whole hash wraps on a phone. */
+p.commit { margin: 4px 0; overflow-wrap: anywhere; }
 
 /* FOX-280: a long path in a record wraps; `anywhere`, not `break-word`, so it does not widen the grid either. */
 .daily { overflow-wrap: anywhere; }

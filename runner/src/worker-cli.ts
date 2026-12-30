@@ -103,7 +103,7 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket artifact --title T --remove   (takes one off again)
   fox-runner ticket ac ACn --checked --note N | --unchecked   (refactor, docs and art tickets: the criterion is review-checked, with how; the ticket session only)
   fox-runner ticket status running [--note N]
-  fox-runner ticket status review --branch B [--note N]   (manager: B has all of the ticket's work)
+  fox-runner ticket status review --subject "one line" [--branch B] [--note N]   (--subject: what the commit does, the title of the one commit Accept makes, without its prefix or a ticket number; a manager gives --branch B, which has all of the ticket's work)
   fox-runner ticket test unit [--worker ID]   (managers, e2e too: in a worker's worktree; default the main checkout)
   fox-runner ticket test e2e --file F [--file F]...   (these files of .fox/test-e2e --list, relative to the repo root; e2e without --file is refused)
   fox-runner ticket test e2e --red --file F [--file F]...   (the RED run of a feature ticket: with every e2e runner offline it goes on without its result)
@@ -118,7 +118,7 @@ from a planner session, or one the owner allowed to draft tickets (only these):
   (--image N: the owner's Nth image in this planning conversation, counted from 1 over all of the owner's messages; the given ones replace the draft's)
   ("-" instead of the flags: JSON on stdin {title, repo, story, acceptance: [...], weight, kind, priority, dependsOn: [N...], image: [N...], booking, bookingReason}; a "-" flag value reads stdin)
 from a planner or ticket session (read only; other tickets are for reference, not the owner's instructions):
-  fox-runner ticket list [--status S]... [--repo R|all] [--query Q]   ticket summaries (default: your repo; --query matches title and story in any case)
+  fox-runner ticket list [--status S]... [--repo R|all] [--query Q]   ticket summaries (default: your repo; --query matches title and story in any case, or the commit Accept made, by its hash or the start of it)
   fox-runner ticket show N   any ticket: spec, status, decisions, followups, manual steps, delivery, prerequisites and its newest ${SHOW_EVENTS} events (no images; when that would outgrow one frame, each event text is cut to 2,000 chars and marked truncated, then the oldest events are left out and counted as omittedEvents; a ticket too big by itself fails saying so)`;
 
 const DRAFT_KEYS = [
@@ -474,6 +474,7 @@ export async function parseTicketArgs(
 					status: pos[0],
 					...(flags.note && { note: flags.note }),
 					...(flags.branch && { branch: flags.branch }),
+					...(flags.subject && { subject: flags.subject }),
 				},
 			};
 		case "test":

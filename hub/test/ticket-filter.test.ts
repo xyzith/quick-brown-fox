@@ -22,9 +22,24 @@ const store = (m = new Map<string, string>()): Store => ({
 	},
 });
 const t = (id: number, status: TicketStatus, repo = REPOS[0].path) =>
-	({ id, status, repo }) as Ticket;
+	({ id, status, repo, title: "", story: "" }) as Ticket;
 
 describe("ticket filter", () => {
+	test("search text: title and story within the filter, a commit's hash or its start whatever the status", () => {
+		const list = [
+			{ ...t(1, "review"), title: "Dark page" },
+			{ ...t(2, "review"), story: "so the page is dark" },
+			{ ...t(3, "done"), title: "dark too", commit: "abcdef12".repeat(5) },
+		];
+		const found = (q: string) =>
+			applyFilter(list, defaultFilter(), REPOS, q).shown.map((x) => x.id);
+		assert.deepEqual(found(""), [1, 2]);
+		assert.deepEqual(found(" DARK "), [1, 2]);
+		assert.deepEqual(found("abcdef12"), [3]);
+		assert.deepEqual(found("ABCDEF12".repeat(5)), [3]);
+		assert.deepEqual(found("bcdef12a"), []);
+	});
+
 	test("default: everything but done and cancelled, manual steps left included, every repo", () => {
 		assert.deepEqual(defaultFilter(), {
 			statuses: ["draft", "ready", "running", "blocked", "review", "manual"],

@@ -16,14 +16,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	BLOCKER_IMAGE_MAX_COUNT,
-	HEAD_TRAILER,
+	commitPrefix,
 	MAX_ARTIFACTS,
 	MAX_FOLLOWUPS,
 	MAX_MANUAL_STEPS,
 	reviewChecked,
 	SHOW_EVENTS,
 	TICKET_KINDS,
-	TICKET_TRAILER,
 	type TicketKind,
 	ticketRef,
 	type Weight,
@@ -173,9 +172,9 @@ function values(
 		statusLines: checked
 			? [
 					`  ${bin} ticket ac ACn --checked --note N | --unchecked   this ${kind} ticket's criteria: criterion ACn is review-checked, the note saying how you confirmed it (--unchecked takes it back)`,
-					`  ${bin} ticket status review --note N                    every criterion is review-checked (ticket ac) and ${kind === "art" ? "every pick is final" : "the last review found nothing major"}: hand in this branch (commit everything first) to the owner`,
+					`  ${bin} ticket status review --subject "one line" --note N   every criterion is review-checked (ticket ac) and ${kind === "art" ? "every pick is final" : "the last review found nothing major"}: hand in this branch (commit everything first) to the owner`,
 				].join("\n")
-			: `  ${bin} ticket status review --note N                    every criterion's e2e passes and the last review found nothing major: hand in this branch (commit everything first) to the owner`,
+			: `  ${bin} ticket status review --subject "one line" --note N   every criterion's e2e passes and the last review found nothing major: hand in this branch (commit everything first) to the owner`,
 		tests: docs
 			? `${DOC_CHECK} and ${bin} ticket test unit again`
 			: `${bin} ticket test unit and ${bin} ticket test e2e --file (your e2e files and the related ones) again`,
@@ -230,8 +229,7 @@ function values(
 		maxBlockerImages: String(BLOCKER_IMAGE_MAX_COUNT),
 		maxArtifacts: String(MAX_ARTIFACTS),
 		maxManualSteps: String(MAX_MANUAL_STEPS),
-		ticketTrailer: TICKET_TRAILER,
-		headTrailer: HEAD_TRAILER,
+		prefix: commitPrefix({ kind }),
 	};
 }
 

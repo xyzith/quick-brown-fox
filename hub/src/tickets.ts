@@ -30,6 +30,7 @@ import {
 	imageCountProblem,
 	imageProblem,
 	isAuthorization,
+	isCommit,
 	isConflictAuthorization,
 	isFollowupKind,
 	isManualWhen,
@@ -48,6 +49,7 @@ import {
 	type ManualStep,
 	manualPending,
 	manualStepsOf,
+	matchesCommit,
 	NOT_CONCEPT_PLANNER,
 	notCheckedText,
 	offListRepo,
@@ -71,8 +73,10 @@ import {
 	reviewChecked,
 	SESSION_STATUSES,
 	type ShownArtifact,
+	type Squash,
 	type StartGrant,
 	specOf,
+	subjectProblem,
 	type TestRun,
 	TICKET_STATUSES,
 	type Ticket,
@@ -1124,6 +1128,7 @@ export class TicketStore {
 	 * The runner's word on a 驗收 (signed ticket.accept from the owner):
 	 * `note` = a step along the way; `done` = merged (and deployed): review →
 	 * done; `failed` = nothing more happened, it stays in review with why.
+	 * `commit` = the ticket's commit on the base, once it is there.
 	 */
 	accept(id: number, args: Record<string, unknown>): Ticket {
 		const t = this.#must(id);
@@ -1132,6 +1137,7 @@ export class TicketStore {
 			throw new TicketError(
 				`ticket ${ticketRef(id)} is ${t.status}, not in review`,
 			);
+		if (isCommit(args.commit)) t.commit = args.commit;
 		if (args.result === "done") return this.#status(t, "done", "runner", text);
 		if (args.result === "conflict") return this.#conflictBack(t, text, args);
 		this.#event(
@@ -1161,6 +1167,34 @@ export class TicketStore {
 			);
 		this.#authorizeGrant(t, g);
 		return this.#status(t, "ready", "runner", text);
+	}
+
+	/**
+	 * The squash commit a 驗收 made of the ticket's delivery, told before it
+	 * goes anywhere (Ticket.squashes).
+	 */
+	addSquash(id: number, args: Record<string, unknown>): Ticket {
+		const t = this.#must(id);
+		const { commit, head } = args;
+		if (!isCommit(commit) || !isCommit(head))
+			throw new TicketError("squash needs commit and head");
+		if (t.status !== "review" || t.delivery?.head !== head)
+			throw new TicketError(
+				`ticket ${ticketRef(id)} is not in review with ${head.slice(0, 8)}`,
+			);
+		// The runner asks again when the answer was lost.
+		if (t.squashes?.some((s) => s.commit === commit)) return t;
+		t.squashes = [...(t.squashes ?? []), { commit, head }];
+		return this.#save(t);
+	}
+
+	/** Every squash commit recorded for the tickets of `repo` (its name on the list). */
+	squashesIn(repo: unknown): Squash[] {
+		if (typeof repo !== "string" || !repo)
+			throw new TicketError("squashes needs repo");
+		return this.list()
+			.filter((t) => t.repo === repo)
+			.flatMap((t) => t.squashes ?? []);
 	}
 
 	/**
@@ -1416,7 +1450,8 @@ export class TicketStore {
 					(!status.length || status.includes(t.status)) &&
 					(!query ||
 						t.title.toLowerCase().includes(query) ||
-						t.story.toLowerCase().includes(query)),
+						t.story.toLowerCase().includes(query) ||
+						matchesCommit(t, query)),
 			)
 			.map(ticketSummary);
 	}
@@ -1647,9 +1682,22 @@ export class TicketStore {
 					// requires one from managers; absent → nothing to merge).
 					const branch = text("branch", 200, false);
 					const head = text("head", 64, false);
-					if (branch && !/^[0-9a-f]{40}$/.test(head))
+					if (branch && !isCommit(head))
 						throw new TicketError("review needs the branch's head commit");
-					t.delivery = branch ? { branch, head, at: this.#now() } : undefined;
+					// Without a branch nothing is squashed, so nothing needs a title.
+					const noSubject = branch && subjectProblem(args.subject);
+					if (noSubject) throw new TicketError(noSubject);
+					// Another hand-in is another commit: the old one stays in
+					// `squashes`, with the head it holds.
+					if (t.delivery?.head !== head) t.commit = undefined;
+					t.delivery = branch
+						? {
+								branch,
+								head,
+								at: this.#now(),
+								subject: String(args.subject).trim(),
+							}
+						: undefined;
 					t.mergeCheck = undefined;
 				}
 				return this.#status(t, to, by, text("note", 2000, false) || undefined);

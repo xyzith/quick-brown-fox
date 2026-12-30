@@ -292,6 +292,7 @@ describe("an Accept sent to the wrong runner is refused (FOX-129)", () => {
 		startOn(w, id, first, w.ids.nova);
 		w.tickets.sessionOp(id, first, "status", {
 			status: "review",
+			subject: "add the work",
 			branch: "fox/hand",
 			head,
 		});

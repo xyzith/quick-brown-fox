@@ -389,7 +389,7 @@ function conflictFixLines(
 					`4b. The send-back cleared this ${kindOf(t)} ticket's review checks: check each criterion again with ${BIN_REF} ticket ac ACn --checked --note N, the note saying the merge kept what the earlier check confirmed.`,
 				]
 			: []),
-		`5. Hand in again with ${BIN_REF} ticket status review.`,
+		`5. Hand in again with ${BIN_REF} ticket status review --subject "one line" (the title of the commit Accept makes: what the whole ticket does, not this merge).`,
 		art
 			? "No new candidates this time."
 			: "No simplify and no review loop this time.",
@@ -722,8 +722,10 @@ function refusedLines(
 
 /** One prerequisite in the brief: id, title, and where its work is. */
 function dependencyLine(d: DependencyInfo): string {
-	const where = d.delivery
-		? `branch ${d.delivery.branch} @ ${d.delivery.head.slice(0, 12)} (may already be in the base and deleted: squashed into one commit whose trailers are ${TICKET_TRAILER}: ${d.id} and ${HEAD_TRAILER}: that head, found by that trailer: ${squashLookup(d.id)}; or merged)`
-		: "no handed-in branch";
+	const where = d.commit
+		? `commit ${d.commit} on the base`
+		: d.delivery
+			? `branch ${d.delivery.branch} @ ${d.delivery.head.slice(0, 12)} (may already be in the base and deleted: squashed into one commit whose trailers are ${TICKET_TRAILER}: ${d.id} and ${HEAD_TRAILER}: that head, found by that trailer: ${squashLookup(d.id)}; or merged)`
+			: "no handed-in branch";
 	return `${ticketRef(d.id)}${d.title ? ` ${d.title}` : ""}: ${where}`;
 }

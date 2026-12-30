@@ -76,7 +76,7 @@ export async function artifactCommit(t: AnswerTicket) {
 }
 
 export const artifactHandIn = (t: AnswerTicket) =>
-	runnerCli(t.env, ["ticket", "status", "review"]);
+	runnerCli(t.env, ["ticket", "status", "review", "--subject", "add the work"]);
 
 /** The owner accepts ticket `id`: merged, pushed and done. */
 export async function artifactAccept(t: AnswerTicket, id: number) {

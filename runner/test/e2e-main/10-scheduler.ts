@@ -623,6 +623,7 @@ export function register(ctx: MainCtx) {
 				const head = "c".repeat(40);
 				tickets.sessionOp(pre.id, "s-pre", "status", {
 					status: "review",
+					subject: "add the work",
 					branch: "fox/0a1b2c3d",
 					head,
 				});

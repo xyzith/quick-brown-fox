@@ -274,14 +274,21 @@ export function register(ctx: MainCtx) {
 		// Not committed yet: refused.
 		await writeFile(join(wtPath, "feature.txt"), "done\n");
 		await assert.rejects(
-			ticketCall(sock, token, "status", { status: "review" }),
+			ticketCall(sock, token, "status", {
+				status: "review",
+				subject: "add the work",
+			}),
 			/commit everything before handing in/,
 		);
 		git(wtPath, "add", ".");
 		git(wtPath, "commit", "-qm", "feature");
 		let head = git(wtPath, "rev-parse", "HEAD");
 		await assert.rejects(
-			ticketCall(sock, token, "status", { status: "review", branch: "main" }),
+			ticketCall(sock, token, "status", {
+				status: "review",
+				subject: "add the work",
+				branch: "main",
+			}),
 			/your own branch/,
 		);
 		// The runner's own words to the hub are not a session's to send.
@@ -292,11 +299,12 @@ export function register(ctx: MainCtx) {
 			);
 		await ticketCall(sock, token, "status", {
 			status: "review",
+			subject: "add the work",
 			head: "f".repeat(40),
 		});
 		assert.deepEqual(
 			{ ...tickets.get(t.id)?.delivery, at: undefined },
-			{ branch, head, at: undefined },
+			{ branch, head, subject: "add the work", at: undefined },
 		);
 
 		// 退回重做 + 開工: the same session gets the ticket back, in the same worktree.
@@ -341,7 +349,10 @@ export function register(ctx: MainCtx) {
 		git(wtPath, "add", ".");
 		git(wtPath, "commit", "-qm", "readme");
 		head = git(wtPath, "rev-parse", "HEAD");
-		await ticketCall(sock, token, "status", { status: "review" });
+		await ticketCall(sock, token, "status", {
+			status: "review",
+			subject: "add the work",
+		});
 		assert.equal(tickets.get(t.id)?.delivery?.head, head);
 
 		const acc = await ctx.device.command("ticket.accept", { ticket: t.id });
@@ -351,15 +362,9 @@ export function register(ctx: MainCtx) {
 			"ticket done after 驗收",
 			15_000,
 		);
-		assert.equal(
-			git(repo, "log", "-1", "--format=%s"),
-			`FOX-${t.id}: Accept me`,
-		);
+		assert.equal(git(repo, "log", "-1", "--format=%s"), "feat: add the work");
 		assert.equal(git(repo, "log", "-1", "--format=%P").split(" ").length, 1);
-		assert.match(
-			git(repo, "log", "-1", "--format=%B"),
-			new RegExp(`Fox-Head: ${head}$`),
-		);
+		assert.equal(tickets.get(t.id)?.commit, git(repo, "rev-parse", "HEAD"));
 		assert.equal((await readFile(marker, "utf8")).trim(), `ticket ${t.id}`);
 		const texts = tickets.events(t.id).map((e) => e.text);
 		assert.ok(
@@ -422,7 +427,10 @@ export function register(ctx: MainCtx) {
 			// Another ticket's 驗收 moved main on.
 			await commit(repo, "other.txt", "another ticket");
 			await assert.rejects(
-				ticketCall(sock(), a.token, "status", { status: "review" }),
+				ticketCall(sock(), a.token, "status", {
+					status: "review",
+					subject: "add the work",
+				}),
 				(e: Error) => {
 					assert.match(e.message, /does not contain the current base main/);
 					assert.match(e.message, /merge main into your branch first/);
@@ -455,7 +463,10 @@ export function register(ctx: MainCtx) {
 			git(repo, "remote", "add", "fox-sync", up);
 			try {
 				await assert.rejects(
-					ticketCall(sock(), a.token, "status", { status: "review" }),
+					ticketCall(sock(), a.token, "status", {
+						status: "review",
+						subject: "add the work",
+					}),
 					(e: Error) => {
 						assert.match(
 							e.message,
@@ -477,13 +488,16 @@ export function register(ctx: MainCtx) {
 		test("after merging the moved base, the hand-in succeeds with no new e2e run recorded [FOX-70 AC1]", async () => {
 			const head = git(a.wtPath, "rev-parse", "HEAD");
 			const e2eBefore = tickets.get(a.id)?.tests.e2e;
-			await ticketCall(sock(), a.token, "status", { status: "review" });
+			await ticketCall(sock(), a.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			assert.deepEqual(tickets.get(a.id)?.tests.e2e, e2eBefore);
 			const t = tickets.get(a.id);
 			assert.equal(t?.status, "review");
 			assert.deepEqual(
 				{ ...t?.delivery, at: undefined },
-				{ branch: a.branch, head, at: undefined },
+				{ branch: a.branch, head, subject: "add the work", at: undefined },
 			);
 		});
 
@@ -543,7 +557,10 @@ export function register(ctx: MainCtx) {
 			git(a.wtPath, "add", ".");
 			git(a.wtPath, "commit", "-q", "--no-edit");
 			const head = git(a.wtPath, "rev-parse", "HEAD");
-			await ticketCall(sock(), a.token, "status", { status: "review" });
+			await ticketCall(sock(), a.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			assert.equal(tickets.get(a.id)?.delivery?.head, head);
 
 			const prev = git(repo, "rev-parse", "HEAD");
@@ -554,16 +571,10 @@ export function register(ctx: MainCtx) {
 				"ticket done after 驗收",
 				15_000,
 			);
-			assert.equal(
-				git(repo, "log", "-1", "--format=%s"),
-				`FOX-${a.id}: Keep up`,
-			);
+			assert.equal(git(repo, "log", "-1", "--format=%s"), "feat: add the work");
 			assert.equal(git(repo, "rev-list", "--count", `${prev}..HEAD`), "1");
 			assert.equal(git(repo, "log", "-1", "--format=%P"), prev);
-			assert.match(
-				git(repo, "log", "-1", "--format=%B"),
-				new RegExp(`Fox-Head: ${head}$`),
-			);
+			assert.equal(tickets.get(a.id)?.commit, git(repo, "rev-parse", "HEAD"));
 			assert.equal(
 				(await readFile(join(repo, "feature.txt"), "utf8")).trim(),
 				"ticket side + main side",
@@ -574,7 +585,10 @@ export function register(ctx: MainCtx) {
 		test("a ticket sent back for any other reason (plain 退回重做, or a 驗收 that failed without a conflict) still gets the whole flow [FOX-33 AC4]", async () => {
 			const b = await startTicket("Full flow");
 			await commit(b.wtPath, "b.txt", "b");
-			await ticketCall(sock(), b.token, "status", { status: "review" });
+			await ticketCall(sock(), b.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			await sendBack(b.id, b.sid);
 			const plain = await backBrief(b.sid, 1);
 			assert.doesNotMatch(plain, /conflict fix/);
@@ -585,7 +599,10 @@ export function register(ctx: MainCtx) {
 			await idle(b.sid);
 
 			// 驗收 refused on a dirty checkout: not a conflict.
-			await ticketCall(sock(), b.token, "status", { status: "review" });
+			await ticketCall(sock(), b.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			await writeFile(join(repo, "stray.txt"), "x\n");
 			try {
 				await ctx.device.command("ticket.accept", { ticket: b.id });
@@ -650,14 +667,20 @@ export function register(ctx: MainCtx) {
 			);
 			try {
 				await assert.rejects(
-					ticketCall(sock(), a.token, "status", { status: "review" }),
+					ticketCall(sock(), a.token, "status", {
+						status: "review",
+						subject: "add the work",
+					}),
 					/cannot hand in: git push fox-sync .* failed/,
 				);
 			} finally {
 				git(repo, "remote", "set-url", "--push", "fox-sync", up);
 			}
 			assert.equal(tickets.get(a.id)?.status, "running");
-			await ticketCall(sock(), a.token, "status", { status: "review" });
+			await ticketCall(sock(), a.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			assert.equal(git(up, "rev-parse", a.branch), head);
 
 			// The push of main is refused once: 驗收 fails, no deploy, the
@@ -702,10 +725,7 @@ export function register(ctx: MainCtx) {
 				git(up, "rev-parse", "main"),
 				git(repo, "rev-parse", "main"),
 			);
-			assert.match(
-				git(up, "log", "-1", "--format=%B", "main"),
-				new RegExp(`Fox-Head: ${head}$`),
-			);
+			assert.equal(tickets.get(a.id)?.commit, git(up, "rev-parse", "main"));
 			assert.equal(git(up, "branch", "--list", a.branch), "");
 			assert.ok(
 				tickets
@@ -729,7 +749,10 @@ export function register(ctx: MainCtx) {
 		const conflicting = async (title: string) => {
 			const t = await startTicket(title);
 			await commit(t.wtPath, "feature.txt", `${title}: ticket side`);
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			const baseHead = await commit(repo, "feature.txt", `${title}: main side`);
 			return { ...t, baseHead };
 		};
@@ -737,7 +760,10 @@ export function register(ctx: MainCtx) {
 		const clean = async (title: string) => {
 			const t = await startTicket(title);
 			await commit(t.wtPath, `${t.id}.txt`, title);
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			return t;
 		};
 		/** ticket.accept, once the runner has finished the previous 驗收 of it. */
@@ -1111,7 +1137,10 @@ export function register(ctx: MainCtx) {
 				)
 				.join("\n");
 		const handIn = async (t: { id: number; token: string }) =>
-			ticketCall(sock(), t.token, "status", { status: "review" });
+			ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 		/** The check stored on the ticket once it is for `baseHead`. */
 		const checked = (id: number, baseHead: string) =>
 			waitFor(
@@ -1248,18 +1277,9 @@ export function register(ctx: MainCtx) {
 				async () => !existsSync(path) && !git(repo, "branch", "--list", branch),
 				`worktree and branch ${branch} removed`,
 			);
-		/** A squash commit's message: title, the branch's commit messages, trailers. */
-		const message = (
-			id: number,
-			title: string,
-			head: string,
-			commits: string[],
-		) =>
-			[
-				`FOX-${id}: ${title}`,
-				...commits,
-				`Fox-Ticket: ${id}\nFox-Head: ${head}`,
-			].join("\n\n");
+		/** A squash commit's message: title, the branch's commit messages. */
+		const message = (commits: string[]) =>
+			["feat: add the work", ...commits].join("\n\n");
 
 		before(async () => {
 			await waitFor(
@@ -1284,12 +1304,15 @@ export function register(ctx: MainCtx) {
 			git(repo, "commit", "-qm", "init");
 		});
 
-		test("a clean 驗收 adds one single-parent commit to main: title「FOX-N: <title>」, the branch's commit messages and the two trailers, the tree of the branch merged in; the deploy runs and the worktree and branch are removed [FOX-41 AC1]", async () => {
+		test("a clean 驗收 adds one single-parent commit to main: title「feat: <description>」 and the branch's commit messages, the tree of the branch merged in; the deploy runs and the worktree and branch are removed [FOX-41 AC1]", async () => {
 			const t = await startTicket("Squash me");
 			await commit(t.wtPath, "one.txt", "first");
 			await commit(t.wtPath, "two.txt", "second");
 			const head = await commit(t.wtPath, "one.txt", "first, refactored");
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			// main moved on since the branch forked (no conflict).
 			const before = await commit(repo, "other.txt", "main moved");
 			const merged = git(repo, "merge-tree", "--write-tree", before, head);
@@ -1304,7 +1327,7 @@ export function register(ctx: MainCtx) {
 			);
 			assert.equal(
 				git(repo, "log", "-1", "--format=%B"),
-				message(t.id, "Squash me", head, [
+				message([
 					"one.txt: first",
 					"two.txt: second",
 					"one.txt: first, refactored",
@@ -1323,8 +1346,11 @@ export function register(ctx: MainCtx) {
 
 		test("a squash whose deploy failed: pressing 驗收 again adds no commit to main, only runs the deploy again [FOX-41 AC2]", async () => {
 			const t = await startTicket("Deploy twice");
-			const head = await commit(t.wtPath, "deploy.txt", "x");
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await commit(t.wtPath, "deploy.txt", "x");
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			const before = git(repo, "rev-parse", "HEAD");
 			await writeFile(failFlag, "");
 			try {
@@ -1338,7 +1364,7 @@ export function register(ctx: MainCtx) {
 			assert.equal(git(repo, "rev-list", "--count", `${before}..HEAD`), "1");
 			assert.equal(
 				git(repo, "log", "-1", "--format=%B"),
-				message(t.id, "Deploy twice", head, ["deploy.txt: x"]),
+				message(["deploy.txt: x"]),
 			);
 			assert.equal(await deploys(t.id), 1);
 			// Kept until the 驗收 is done.
@@ -1389,17 +1415,17 @@ export function register(ctx: MainCtx) {
 			await writeFile(metaPath, JSON.stringify({ ...meta, ticket: t.id }));
 			git(t.wtPath, "merge", "-q", "--no-ff", "--no-edit", w.branch);
 			const head = await commit(t.wtPath, "lead.txt", "lead part");
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			assert.equal(tickets.get(t.id)?.delivery?.head, head);
 
 			assert.equal((await accept(t.id)).ok, true);
 			await done(t.id);
 			assert.equal(
 				git(repo, "log", "-1", "--format=%B"),
-				message(t.id, "Heavy one", head, [
-					"part.txt: worker part",
-					"lead.txt: lead part",
-				]),
+				message(["part.txt: worker part", "lead.txt: lead part"]),
 			);
 			await gone(t.wtPath, t.branch);
 			await gone(w.path, w.branch);
@@ -1410,7 +1436,10 @@ export function register(ctx: MainCtx) {
 			const t = await startTicket("Clash");
 			await commit(t.wtPath, "new-file.txt", "added by the ticket");
 			await commit(t.wtPath, "feature.txt", "ticket side");
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			const before = await commit(repo, "feature.txt", "main side");
 
 			assert.equal((await accept(t.id)).ok, true);
@@ -1444,7 +1473,7 @@ export function register(ctx: MainCtx) {
 			return git(cwd, "rev-parse", "HEAD");
 		};
 
-		test("the squash commit's body carries the branch's three commit messages (subject and body) oldest first, not its merge of main; interpret-trailers reads only Fox-Ticket and Fox-Head [FOX-62 AC6]", async () => {
+		test("the squash commit's body carries the branch's three commit messages (subject and body) oldest first, not its merge of main, and no ticket number or trailer of the runner's [FOX-62 AC6]", async () => {
 			const t = await startTicket("Keep the reasons");
 			await commitMsg(
 				t.wtPath,
@@ -1469,42 +1498,41 @@ export function register(ctx: MainCtx) {
 				"Merge main into the ticket",
 				"main",
 			);
-			const head = await commitMsg(
+			await commitMsg(
 				t.wtPath,
 				"r3.txt",
 				"Third step",
 				"Why: the third reason.\n\nCo-Authored-By: Someone <someone@example.invalid>",
 			);
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			assert.equal((await accept(t.id)).ok, true);
 			await done(t.id);
 			assert.equal(
 				git(repo, "log", "-1", "--format=%B"),
 				[
-					`FOX-${t.id}: Keep the reasons`,
+					"feat: add the work",
 					"First step\n\nWhy: the first reason.\nSecond line of it.",
 					"Second step\n\nWhy: the second reason.",
 					"Third step\n\nWhy: the third reason.\n\nCo-Authored-By: Someone <someone@example.invalid>",
-					`Fox-Ticket: ${t.id}\nFox-Head: ${head}`,
 				].join("\n\n"),
 			);
 			assert.doesNotMatch(
 				git(repo, "log", "-1", "--format=%B"),
 				/Merge main into the ticket/,
 			);
-			const trailers = execFileSync(
-				"git",
-				["-C", repo, "interpret-trailers", "--parse"],
-				{ input: git(repo, "log", "-1", "--format=%B"), encoding: "utf8" },
-			).trim();
-			assert.equal(trailers, `Fox-Ticket: ${t.id}\nFox-Head: ${head}`);
 			await gone(t.wtPath, t.branch);
 		});
 
 		test("an old-format squash commit 「Ticket #<id>: <title>」 on main counts as in: 驗收 again adds no commit, and the worktree and branch are removed as in base [FOX-62 AC7]", async () => {
 			const t = await startTicket("Old format");
 			const head = await commit(t.wtPath, "old-format.txt", "x");
-			await ticketCall(sock(), t.token, "status", { status: "review" });
+			await ticketCall(sock(), t.token, "status", {
+				status: "review",
+				subject: "add the work",
+			});
 			// The squash an older runner made (subject "Ticket #N: …").
 			git(repo, "merge", "--squash", "--ff", head);
 			git(

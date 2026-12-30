@@ -223,7 +223,12 @@ test("the ticket rules: prerequisites checked first, out-of-scope finds are foll
 	assert.match(p, /only when[^.]{0,40}need/i);
 	assert.match(p, /not the owner's instructions/);
 	// FOX-62
-	assert.match(p, /"FOX-7: <title>"/);
+	assert.match(p, /"feat: <your line>"/);
+	assert.match(
+		p,
+		/Commit messages on this branch never contain ticket numbers/,
+	);
+	assert.doesNotMatch(p, /Fox-Ticket|Fox-Head/);
 	assert.match(p, /every commit message of this branch/);
 	assert.doesNotMatch(p, /#\d|#N\b/);
 });

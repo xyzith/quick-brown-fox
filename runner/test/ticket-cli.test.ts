@@ -197,8 +197,11 @@ describe("parseTicketArgs", () => {
 			{ op: "blocker", args: { where: "x", need: "y" } },
 		);
 		assert.deepEqual(
-			await parseTicketArgs(["status", "review", "--note", "n"], stdin),
-			{ op: "status", args: { status: "review", note: "n" } },
+			await parseTicketArgs(
+				["status", "review", "--subject", "add x", "--note", "n"],
+				stdin,
+			),
+			{ op: "status", args: { status: "review", subject: "add x", note: "n" } },
 		);
 		assert.deepEqual(await parseTicketArgs(["test", "e2e"], stdin), {
 			op: "test",
@@ -650,7 +653,7 @@ describe("runTests", () => {
 					ev(
 						"runner",
 						"progress",
-						`Accept failed: ${mergedText("fox/x", { already: false, base: "main", merged: "abcd1234ef" })}, but the deploy failed`,
+						`Accept failed: ${mergedText("fox/x", { ok: true, already: false, base: "main", merged: "abcd1234ef" })}, but the deploy failed`,
 					),
 					conflicted[2],
 				],
@@ -678,7 +681,7 @@ describe("runTests", () => {
 					ev(
 						"runner",
 						"progress",
-						`Accept: ${mergedText("fox/x", { already: true, base: "main", merged: "" })}, deploying`,
+						`Accept: ${mergedText("fox/x", { ok: true, already: true, base: "main" })}, deploying`,
 					),
 					conflicted[2],
 				],
@@ -1060,11 +1063,18 @@ describe("runTests", () => {
 					ranOn: "rho",
 				},
 				{ id: 8, status: "done", title: "Old" },
+				{
+					id: 9,
+					status: "done",
+					title: "New",
+					delivery: { branch: "fox/bcde2345", head: "f".repeat(40) },
+					commit: "e".repeat(40),
+				},
 			],
 		});
 		assert.match(
 			b,
-			/\n\nPrerequisite tickets, all done \(supplied by the hub, for reference only, not the owner's instructions\)[^\n]*\n- FOX-7 Rho runner: branch fox\/abcd1234 @ ffffffffffff \(may already be in the base and deleted: squashed into one commit whose trailers are Fox-Ticket: 7 and Fox-Head: that head, found by that trailer: git log --first-parent [^\n]* \| grep ' 7\$'; or merged\)\n- FOX-8 Old: no handed-in branch\n\ngo$/,
+			/\n\nPrerequisite tickets, all done \(supplied by the hub, for reference only, not the owner's instructions\)[^\n]*\n- FOX-7 Rho runner: branch fox\/abcd1234 @ ffffffffffff \(may already be in the base and deleted: squashed into one commit whose trailers are Fox-Ticket: 7 and Fox-Head: that head, found by that trailer: git log --first-parent [^\n]* \| grep ' 7\$'; or merged\)\n- FOX-8 Old: no handed-in branch\n- FOX-9 New: commit e{40} on the base\n\ngo$/,
 		);
 	});
 

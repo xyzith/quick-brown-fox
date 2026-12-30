@@ -156,6 +156,7 @@ export function register(ctx: MainCtx) {
 			g("commit", "-qm", "work");
 			await ticketCall(sock(), init.foxEnv.FOX_SESSION_TOKEN, "status", {
 				status: "review",
+				subject: "add the work",
 			});
 			assert.equal(tickets.get(id)?.status, "review");
 			// End its claude once the first turn is over (the worktree has work,

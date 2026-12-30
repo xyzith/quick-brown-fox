@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
 	HEAD_TRAILER,
+	type Squash,
 	TICKET_TRAILER,
-	ticketRef,
 	trailerValue,
 } from "@fox/shared";
 
@@ -96,47 +96,38 @@ export async function addWorktree(
 }
 
 /**
- * A 驗收's squash commit message: "FOX-<id>: <title>", then each of the
- * branch's own commit messages (`commits`, oldest first, merges left out),
- * then the trailers as the last paragraph, so git (interpret-trailers,
- * %(trailers)) reads only those two. A copied line starting with "---"
- * gets a leading space: interpret-trailers takes such a line for the start
- * of a patch and would read no trailers at all. squashedHeads reads it back.
+ * A 驗收's squash commit message: its title (squashTitle), then each of the
+ * branch's own commit messages (`commits`, oldest first, merges left out).
  */
-export function squashMessage(
-	ticket: number,
+export const squashMessage = (
 	title: string,
-	head: string,
 	commits: readonly string[] = [],
-): string {
-	return [
-		`${ticketRef(ticket)}: ${title.replace(/\s+/g, " ").trim()}`,
-		...commits.map((m) => m.trim().replace(/^---/gm, " ---")).filter(Boolean),
-		`${TICKET_TRAILER}: ${ticket}\n${HEAD_TRAILER}: ${head}`,
-	].join("\n\n");
-}
+): string =>
+	[title, ...commits.map((m) => m.trim()).filter(Boolean)].join("\n\n");
 
 /**
- * A squash subject's ticket number: "FOX-N: …", or before FOX-62
+ * An old squash subject's ticket number: "FOX-N: …", or before FOX-62
  * "Ticket #N: …" (commits already on a base).
  */
 const SQUASH_SUBJECT = /^(?:FOX-|Ticket #)(\d+): /;
 
 /**
- * The handed-in commits that 驗收 squashed onto `base` since `rev` forked
- * from it: only those commits can hold `rev`'s work. The fork is where
+ * 驗收's squash commits on `base` since `rev` forked from it, each with the
+ * handed-in commit it holds: only those commits can hold `rev`'s work. The fork is where
  * `rev`'s own first-parent line leaves `base`, so a branch that merged the
  * base in (as a hand-in must) still reaches a squash that came in with it
  * (a prerequisite it had merged before that one's 驗收). Only `base`'s own
- * line (first parent) counts, and only commits shaped like a 驗收's squash
- * (squashMessage: `FOX-N: …`, or before FOX-62 `Ticket` + `#N: …`, with
- * both trailers, the same N).
+ * line (first parent) counts, and only commits a ticket has recorded
+ * (`squashes`, from the hub) or, from before tickets did, ones shaped like
+ * that 驗收's squash (`FOX-N: …`, or before FOX-62 `Ticket` + `#N: …`, with
+ * the trailers `Fox-Ticket` (the same N) and `Fox-Head`).
  */
-async function squashedHeads(
+async function squashesOn(
 	repo: string,
 	rev: string,
 	base: string,
-): Promise<string[]> {
+	squashes: readonly Squash[],
+): Promise<Squash[]> {
 	const own = await git(
 		repo,
 		"rev-list",
@@ -157,17 +148,39 @@ async function squashedHeads(
 		repo,
 		"log",
 		"--first-parent",
-		`--format=%s%x1f${ticketOf}%x1f${headOf}%x1e`,
+		`--format=%H%x1f%s%x1f${ticketOf}%x1f${headOf}%x1e`,
 		fork ? `${fork}..${base}` : `${rev}..${base}`,
 	).catch(() => "");
+	const recorded = new Map(squashes.map((s) => [s.commit, s]));
 	return out.split("\x1e").flatMap((rec) => {
-		const [subject, ticket, head] = rec.trim().split("\x1f");
+		const [commit, subject, ticket, head] = rec.trim().split("\x1f");
+		const known = recorded.get(commit);
+		if (known) return [known];
 		return ticket &&
 			SQUASH_SUBJECT.exec(subject ?? "")?.[1] === ticket &&
 			/^[0-9a-f]{40,64}$/.test(head ?? "")
-			? [head]
+			? [{ commit, head }]
 			: [];
 	});
+}
+
+/**
+ * The commit that brought `head` into `base`: `head` itself when it was
+ * merged (every later hand-in holds it then), else the oldest squash of it
+ * or of a later commit it is part of (another ticket's branch may hold it
+ * too). Undefined if none can be told.
+ */
+export async function commitOnBase(
+	repo: string,
+	head: string,
+	base: string,
+	squashes: readonly Squash[],
+): Promise<string | undefined> {
+	if (await isAncestor(repo, head, base)) return head;
+	const newestFirst = await squashesOn(repo, head, base, squashes);
+	for (const s of newestFirst.reverse())
+		if (s.head === head || (await isAncestor(repo, head, s.head)))
+			return s.commit;
 }
 
 export const isAncestor = (repo: string, a: string, b: string) =>
@@ -201,15 +214,18 @@ async function effectiveBase(repo: string, base: string) {
 /**
  * `rev`'s own commits as git revision arguments: those neither in `base`
  * nor in a handed-in head 驗收 squashed onto it since `rev` forked
- * (squashedHeads; only heads still in the repo, gc may have pruned one).
+ * (squashesOn; only heads still in the repo, gc may have pruned one).
  * The one definition for inBase, 全部關閉's `ahead` and a squash's body.
  */
 export async function ownCommits(
 	repo: string,
 	rev: string,
 	base: string,
+	squashes: readonly Squash[],
 ): Promise<string[]> {
-	const named = await squashedHeads(repo, rev, base);
+	const named = (await squashesOn(repo, rev, base, squashes)).map(
+		(s) => s.head,
+	);
 	const heads = named.length
 		? (await git(repo, "rev-list", "--no-walk", "--ignore-missing", ...named))
 				.split("\n")
@@ -219,9 +235,14 @@ export async function ownCommits(
 }
 
 /** How many commits on `branch` are neither in `base` nor in a head 驗收 squashed onto it; NaN if git fails. */
-async function outside(repo: string, branch: string, base: string) {
+async function outside(
+	repo: string,
+	branch: string,
+	base: string,
+	squashes: readonly Squash[],
+) {
 	// A missing branch is an error, not 0.
-	const range = await ownCommits(repo, branch, base);
+	const range = await ownCommits(repo, branch, base, squashes);
 	return Number(
 		await git(repo, "rev-list", "--count", ...range).catch(() => "NaN"),
 	);
@@ -230,15 +251,18 @@ async function outside(repo: string, branch: string, base: string) {
 /**
  * Whether everything on `branch` is in `base` (see effectiveBase): merged
  * into it, or part of a handed-in commit a 驗收 squashed onto it (a
- * worker's branch merged into the ticket's counts too).
+ * worker's branch merged into the ticket's counts too). `squashes`: what the
+ * hub has recorded for the repo; empty (the hub is away), only old
+ * squashes, which name their hand-in themselves, are recognised.
  */
 export async function inBase(
 	repo: string,
 	branch: string,
 	base: string,
+	squashes: readonly Squash[],
 ): Promise<boolean> {
 	const b = await effectiveBase(repo, base);
-	return b !== undefined && (await outside(repo, branch, b)) === 0;
+	return b !== undefined && (await outside(repo, branch, b, squashes)) === 0;
 }
 
 /**
@@ -246,7 +270,10 @@ export async function inBase(
  * uncommitted or untracked files, and the branch is in its base (inBase).
  * Otherwise keeps both and says why.
  */
-export async function removeWorktree(wt: Worktree): Promise<RemoveResult> {
+export async function removeWorktree(
+	wt: Worktree,
+	squashes: readonly Squash[] = [],
+): Promise<RemoveResult> {
 	if (wt.removed) return { removed: true };
 	if (!(await stat(wt.path).catch(() => undefined)))
 		return { removed: false, reason: `worktree is gone: ${wt.path}` };
@@ -256,7 +283,7 @@ export async function removeWorktree(wt: Worktree): Promise<RemoveResult> {
 			removed: false,
 			reason: `uncommitted changes in ${wt.path}:\n${dirty.split("\n").slice(0, 10).join("\n")}`,
 		};
-	if (!(await inBase(wt.repo, wt.branch, wt.base)))
+	if (!(await inBase(wt.repo, wt.branch, wt.base, squashes)))
 		return {
 			removed: false,
 			reason: `${wt.branch} is not in ${wt.base} (neither merged nor squashed in by Accept)`,
@@ -306,6 +333,7 @@ export async function dropWorktreeDir(wt: Worktree): Promise<boolean> {
 /** What closing would leave behind: uncommitted files and commits not in base. */
 export async function worktreeStatus(
 	wt: Worktree,
+	squashes: readonly Squash[] = [],
 ): Promise<{ dirty: string[]; ahead: number; missing?: boolean }> {
 	if (wt.removed) return { dirty: [], ahead: 0 };
 	if (!(await stat(wt.path).catch(() => undefined)))
@@ -313,7 +341,7 @@ export async function worktreeStatus(
 	const porcelain = await git(wt.path, "status", "--porcelain");
 	const base = (await effectiveBase(wt.repo, wt.base)) ?? wt.base;
 	// Commits squashed in by 驗收 would not be lost.
-	const ahead = await outside(wt.repo, wt.branch, base);
+	const ahead = await outside(wt.repo, wt.branch, base, squashes);
 	return {
 		dirty: porcelain ? porcelain.split("\n") : [],
 		ahead: Number.isFinite(ahead) ? ahead : 0,

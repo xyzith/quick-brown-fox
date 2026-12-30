@@ -6,15 +6,56 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { parseRunnerFrame } from "../src/frames.ts";
 import {
+	MAX_SUBJECT,
+	matchesCommit,
 	mergeConflicts,
 	parseDependsOn,
 	parseTestOutput,
 	parseTicketId,
 	squashLookup,
+	squashTitle,
+	subjectProblem,
 	TICKET_TRAILER,
 	testRunNote,
 	ticketRef,
 } from "../src/tickets.ts";
+
+describe("a ticket's commit", () => {
+	test("squashTitle: the prefix follows the kind, a ticket without one is a feature", () => {
+		assert.deepEqual(
+			[undefined, "feature", "bug", "refactor", "docs", "art"].map((kind) =>
+				squashTitle({ kind }, "x"),
+			),
+			["feat: x", "feat: x", "fix: x", "refactor: x", "docs: x", "art: x"],
+		);
+	});
+
+	test("subjectProblem: one line, not too long, no ticket number, no prefix of its own", () => {
+		assert.equal(subjectProblem("show the hash on the page"), undefined);
+		assert.equal(subjectProblem("x".repeat(MAX_SUBJECT)), undefined);
+		for (const [v, why] of [
+			[undefined, /needs --subject/],
+			["  ", /needs --subject/],
+			["a\nb", /several lines/],
+			["x".repeat(MAX_SUBJECT + 1), /over/],
+			["do fox-42 things", /leave out the ticket number/],
+			["feat: a", /leave out the prefix/],
+			["fix(web)!: a", /leave out the prefix/],
+		] as const)
+			assert.match(subjectProblem(v) ?? "", why);
+	});
+
+	test("matchesCommit: the full hash or its start, of the recorded commit or a squash not confirmed yet", () => {
+		const t = {
+			commit: "a1b2c3d4".repeat(5),
+			squashes: [{ commit: "99887766".repeat(5), head: "f".repeat(40) }],
+		};
+		for (const q of [t.commit, "a1b2c3d4", "A1B2C3D4", " 99887766 "])
+			assert.equal(matchesCommit(t, q), true, q);
+		for (const q of ["", "a1b", "b2c3d4a1", "ffffffff", "page"])
+			assert.equal(matchesCommit(t, q), false, q);
+	});
+});
 
 describe("parseTestOutput", () => {
 	test("sums TAP summaries and maps this ticket's [FOX-N ACn] tags only (FOX-67)", () => {

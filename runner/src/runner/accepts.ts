@@ -3,6 +3,8 @@ import {
 	checkConflictAuthorization,
 	type DependencyInfo,
 	manualPending,
+	type Squash,
+	squashTitle,
 	type Ticket,
 	ticketRef,
 } from "@fox/shared";
@@ -108,10 +110,22 @@ export class Accepts {
 		}
 	}
 
-	/** Writes a step or the outcome of a 驗收 on the ticket; never throws. */
-	#sayAccept(id: number, result: "note" | "done" | "failed", text: string) {
+	/**
+	 * Writes a step or the outcome of a 驗收 on the ticket, with its `commit`
+	 * once that is on the base; never throws.
+	 */
+	#sayAccept(
+		id: number,
+		result: "note" | "done" | "failed",
+		text: string,
+		commit?: string,
+	) {
 		return this.#r
-			.ticketCallPatient(id, "accept", { result, text })
+			.ticketCallPatient(id, "accept", {
+				result,
+				text,
+				...(commit && { commit }),
+			})
 			.catch((e) =>
 				this.#r.log(
 					`ticket ${ticketRef(id)} accept ${result}: ${(e as Error).message}`,
@@ -134,7 +148,8 @@ export class Accepts {
 		conflictAuth?: ConflictAuthorization,
 	) {
 		const say = (result: "note" | "done" | "failed", text: string) =>
-			this.#sayAccept(id, result, text);
+			this.#sayAccept(id, result, text, commit);
+		let commit: string | undefined;
 		// The repo, once its base holds the ticket: the other hand-ins are
 		// checked against it after the deploy (#34), in the background, so
 		// they never hold the 驗收 (or a restart it asked for) up.
@@ -178,7 +193,7 @@ export class Accepts {
 					`The ticket ran on another runner (${t.ranOn}), which runs its Accept: reload the page and press it again`,
 				));
 			const dir = this.#r.repos.dir(t.repo);
-			const { m, pub } = await this.#squashAndPublish(id, t.title, t.repo, d);
+			const { m, pub } = await this.#squashAndPublish(t, d);
 			if (!m.ok) {
 				if (m.conflict && conflictAuth) {
 					const why = unused
@@ -200,6 +215,7 @@ export class Accepts {
 					"failed",
 					`${merged}, but ${pub.reason}. Once fixed, pressing Accept again pushes and then deploys`,
 				));
+			commit = m.merged;
 			if (pub.note) this.#r.log(`ticket ${ticketRef(id)}: ${pub.note}`);
 			const pushed = `${merged}${pub.pushed ? `, pushed to ${SYNC_REMOTE}` : ""}${pub.note ? ` (${pub.note})` : ""}`;
 			// FOX-128: the deploy script is the hub's, signed by the owner. A
@@ -275,10 +291,8 @@ export class Accepts {
 	 * (thrown: nothing merged).
 	 */
 	async #squashAndPublish(
-		id: number,
-		title: string,
-		repo: string,
-		d: { branch: string; head: string },
+		{ id, repo, kind }: Pick<Ticket, "id" | "repo" | "kind">,
+		d: NonNullable<Ticket["delivery"]>,
 	): Promise<{ m: AcceptResult; pub: PublishResult }> {
 		const dir = this.#r.repos.dir(repo);
 		const sync = async () => {
@@ -288,17 +302,21 @@ export class Accepts {
 		};
 		await sync();
 		for (let again = false; ; again = true) {
+			// Read after the sync: whatever it brought in was recorded before.
+			const squashes = await this.#r.whenHub(() => this.squashes(repo));
 			const m = await mergeTicket({
-				ticket: id,
-				title,
+				...(d.subject && { title: squashTitle({ kind }, d.subject) }),
 				repo: dir,
 				branch: d.branch,
 				head: d.head,
+				squashes,
+				record: (commit) =>
+					this.#r.ticketCallPatient(id, "squash", { commit, head: d.head }),
 			});
 			if (!m.ok) return { m, pub: { ok: true, pushed: false } };
 			let moved = false;
 			if (!m.already && (await hasAcceptCheck(dir, m.merged))) {
-				if (!(await dropSquash(dir, id, d.head)))
+				if (!(await dropSquash(dir, m.merged)))
 					throw new Error(
 						`${m.base} moved on right after the squash ${m.merged.slice(0, 8)}: press Accept again`,
 					);
@@ -334,7 +352,12 @@ export class Accepts {
 				this.#r.log(
 					`ticket ${ticketRef(id)}: ${m.base} moved on (${pub.reason}); squashing again on top of it`,
 				);
-			const dropped = moved || (await dropSquash(dir, id, d.head));
+			// A hand-in merged as it is (no squash) is not this 驗收's to undo.
+			const dropped =
+				moved ||
+				(m.merged !== undefined &&
+					m.merged !== d.head &&
+					(await dropSquash(dir, m.merged)));
 			if (raced && !again && dropped && (await sync())) continue;
 			const reason = `${pub.reason}${raced && again ? ` (${m.base} moved on again after the second squash)` : ""}`;
 			return dropped
@@ -347,6 +370,13 @@ export class Accepts {
 					}
 				: { m, pub };
 		}
+	}
+
+	/** The squash commits the hub knows for `repo` (its name on the list). */
+	squashes(repo: unknown): Promise<Squash[]> {
+		return this.#r.ticketCall(undefined, "runner", "squashes", {
+			repo,
+		}) as Promise<Squash[]>;
 	}
 
 	/**

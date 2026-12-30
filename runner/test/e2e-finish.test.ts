@@ -117,6 +117,7 @@ async function sessionHandIn(
 	git(wt, "commit", "-qm", `${title}: ${file}`);
 	await ticketCall(controlSocket(w.paths[role]), token, "status", {
 		status: "review",
+		subject: "add the work",
 	});
 	assert.equal(must(w, id).status, "review");
 	return { id, sid, head: git(wt, "rev-parse", "HEAD") };
@@ -124,11 +125,16 @@ async function sessionHandIn(
 
 const upBranches = (w: World) =>
 	git(w.up, "for-each-ref", "--format=%(refname:short)", "refs/heads");
-const trailersOnUp = (w: World) =>
-	git(w.up, "log", "main", "--format=%(trailers:key=Fox-Ticket,valueonly)")
+/** The tickets whose recorded commit is on fox-sync's main, newest first. */
+const acceptedOnUp = (w: World) =>
+	git(w.up, "log", "main", "--format=%H")
 		.split("\n")
-		.filter(Boolean)
-		.map(Number);
+		.flatMap((c) =>
+			w.tickets
+				.list()
+				.filter((t) => t.commit === c)
+				.map((t) => t.id),
+		);
 
 /** A page on the world's hub, paired with its NOVA runner. */
 async function novaPage(w: World): Promise<Page> {
@@ -159,10 +165,7 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 		await done(w, h.id);
 		const main = upMain(w);
 		assert.equal(git(w.clones.rho, "rev-parse", "HEAD"), main, "Rho pushed");
-		assert.match(
-			git(w.up, "log", "-1", "--format=%B", "main"),
-			new RegExp(`Fox-Head: ${h.head}`),
-		);
+		assert.equal(must(w, h.id).commit, main, "recorded on the ticket");
 		assert.ok(!upBranches(w).includes(h.branch), "branch deleted");
 		assert.equal(
 			git(w.clones.nova, "rev-parse", "HEAD"),
@@ -459,7 +462,7 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 		await done(w, a.id);
 		await done(w, b.id);
 		assert.ok(!existsSync(hook), "the race happened");
-		const on = trailersOnUp(w);
+		const on = acceptedOnUp(w);
 		assert.ok(on.includes(a.id) && on.includes(b.id), "both on main");
 		assert.equal(git(w.clones.rho, "rev-parse", "HEAD"), upMain(w));
 		assert.equal(
@@ -490,7 +493,7 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 			async () => /conflict fix only/.test(await outOf(w, "rho", s.sid)),
 			"small-fix brief",
 		);
-		assert.ok(!trailersOnUp(w).includes(s.id), "not on main");
+		assert.ok(!acceptedOnUp(w).includes(s.id), "not on main");
 		assert.equal(git(w.clones.rho, "status", "--porcelain"), "");
 	});
 
@@ -558,6 +561,6 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 		const s = await sessionHandIn(w, "rho", "新機器", "new.txt", "n\n");
 		await d.accept(must(w, s.id));
 		await done(w, s.id);
-		assert.ok(trailersOnUp(w).includes(s.id));
+		assert.ok(acceptedOnUp(w).includes(s.id));
 	});
 });

@@ -128,7 +128,7 @@ If the repo has a check on where documents may be, let it accept `lore/`.
 
 ### Ticket numbers
 
-Ticket numbers do not depend on the repo: one series, `FOX-N`, for every repo. A repo has no prefix of its own; tags, commit titles and references always say `FOX-N`.
+Ticket numbers do not depend on the repo: one series, `FOX-N`, for every repo. A repo has no prefix of its own; test tags and references always say `FOX-N`. Commits carry no ticket number: Accept squashes a ticket into one commit titled `feat: …`, `fix: …`, `refactor: …`, `docs: …` or `art: …` after its kind, and the ticket records that commit's hash (find the ticket of a commit with `ticket list --query <hash>`).
 
 ### Check it
 

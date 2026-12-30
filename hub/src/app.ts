@@ -295,6 +295,8 @@ export function createApp({
 			if (
 				[
 					"reviews",
+					"squashes",
+					"squash",
 					"merge.check",
 					"artifact.paths",
 					"artifact.checked",
@@ -305,6 +307,7 @@ export function createApp({
 			)
 				throw new TicketError(`${f.op} is the runner's own`);
 			if (f.op === "reviews") return tickets.reviewsIn(f.args.repo);
+			if (f.op === "squashes") return tickets.squashesIn(f.args.repo);
 			if (f.op === "merge.check" && f.ticket !== undefined) {
 				const { ticket, changed } = tickets.setMergeCheck(f.ticket, f.args);
 				if (changed) relay.ticketChanged(f.ticket);
@@ -404,14 +407,16 @@ export function createApp({
 									f.session,
 									weeklyDraftArgs(weekly, f.session, f.args, f.ticket),
 								)
-							: f.op === "accept"
-								? tickets.accept(f.ticket, {
-										...f.args,
-										...(typeof f.args.text === "string" && {
-											text: relay.named(f.args.text),
-										}),
-									})
-								: tickets.sessionOp(f.ticket, f.session, f.op, f.args);
+							: f.op === "squash"
+								? tickets.addSquash(f.ticket, f.args)
+								: f.op === "accept"
+									? tickets.accept(f.ticket, {
+											...f.args,
+											...(typeof f.args.text === "string" && {
+												text: relay.named(f.args.text),
+											}),
+										})
+									: tickets.sessionOp(f.ticket, f.session, f.op, f.args);
 			if (f.op !== "show" && f.op !== "ref") relay.ticketChanged(f.ticket);
 			return r;
 		};

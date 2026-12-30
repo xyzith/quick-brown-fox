@@ -107,7 +107,13 @@ export function register(ctx: MainCtx) {
 			assert.equal(rec?.ok, true);
 			assert.equal(tickets.get(t.id)?.acceptance[0].e2e, "passing");
 
-			const r = await runnerCli(env, ["ticket", "status", "review"]);
+			const r = await runnerCli(env, [
+				"ticket",
+				"status",
+				"review",
+				"--subject",
+				"add the work",
+			]);
 			assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
 			assert.equal(tickets.get(t.id)?.status, "review");
 		});

@@ -20,6 +20,7 @@ import {
 	rejectedUntil,
 	reviewChecked,
 	SHOW_EVENTS,
+	subjectProblem,
 	type Ticket,
 	type TicketEvent,
 	type TicketKind,
@@ -431,7 +432,9 @@ export class TicketCli {
 					throw new Error(
 						"only the ticket's own session hands it in for review",
 					);
-				// FOX-104: refused before anything is pushed (the hub checks too).
+				// Refused before anything is pushed (the hub checks too).
+				const badSubject = subjectProblem(args.subject);
+				if (badSubject) throw new Error(badSubject);
 				const { ticket: own } = (await this.#r.ticketCall(
 					s.ticket,
 					s.id,

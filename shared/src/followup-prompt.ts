@@ -33,6 +33,6 @@ export function followupPrompt(
 		"",
 		`Origin ticket ${ticketRef(t.id)}: ${t.title}`,
 		`Delivered branch: ${t.delivery ? `${t.delivery.branch} @ ${t.delivery.head}` : "not delivered yet"}`,
-		`When you need to, read what the origin ticket did with git: its branch is deleted after Accept, so then look at that commit (git show / git log), or this ticket's squash commit on the base (by its trailer: ${squashLookup(t.id)}; older acceptances are the merge commit "Merge ticket #${t.id}"). Whether the new draft waits for the origin ticket to be done before it starts is decided with me after we discuss it; do not add it yourself.`,
+		`When you need to, read what the origin ticket did with git: its branch is deleted after Accept, so then look at that commit (git show / git log), or this ticket's squash commit on the base (${t.commit ? `git show ${t.commit}` : `by its trailer: ${squashLookup(t.id)}; older acceptances are the merge commit "Merge ticket #${t.id}"`}). Whether the new draft waits for the origin ticket to be done before it starts is decided with me after we discuss it; do not add it yourself.`,
 	].join("\n");
 }

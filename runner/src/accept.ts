@@ -2,15 +2,15 @@ import { execFile, spawn } from "node:child_process";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import {
-	type ArtifactPaths,
-	HEAD_TRAILER,
-	MAX_MERGE_FILES,
-	TICKET_TRAILER,
-	trailerValue,
-} from "@fox/shared";
+import { type ArtifactPaths, MAX_MERGE_FILES, type Squash } from "@fox/shared";
 import { fetchSync, hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
-import { inBase, isBranchName, ownCommits, squashMessage } from "./worktree.ts";
+import {
+	commitOnBase,
+	inBase,
+	isBranchName,
+	ownCommits,
+	squashMessage,
+} from "./worktree.ts";
 
 const run = promisify(execFile);
 
@@ -113,7 +113,7 @@ export const isConflictNote = (note: string) => CONFLICT_NOTE.test(note);
 /** How 驗收 notes say the branch is in the base (isMergedNote reads it back). */
 export const mergedText = (
 	branch: string,
-	m: { already: boolean; base: string; merged: string },
+	m: Extract<AcceptResult, { ok: true }>,
 ) =>
 	m.already
 		? `${branch} is already in ${m.base}`
@@ -125,20 +125,30 @@ const MERGED_NOTE =
 export const isMergedNote = (note: string) => MERGED_NOTE.test(note);
 
 export interface AcceptInput {
-	ticket: number;
-	title: string;
+	/** The squash commit's title (squashTitle); none = the hand-in gave no description. */
+	title?: string;
 	/** This runner's checkout of the repo; its checked-out branch is what gets the squash. */
 	repo: string;
 	branch: string;
 	/** The commit the manager handed in; the branch must still point at it. */
 	head: string;
+	/** The squash commits the hub knows for the repo. */
+	squashes: readonly Squash[];
+	/**
+	 * Tells the hub of the squash commit before the base moves to it, so an
+	 * Accept cut off at any point after is recognised by the next one. Throws
+	 * → nothing changed.
+	 */
+	record: (commit: string) => Promise<unknown>;
 }
 
 export type AcceptResult =
-	| { ok: true; merged: string; already: boolean; base: string }
+	| { ok: true; already: false; merged: string; base: string }
+	/** `merged`: the commit on the base that holds it; absent = it cannot be told. */
+	| { ok: true; already: true; merged?: string; base: string }
 	/**
-	 * `reason` is shown on the ticket (English). `conflict`: the merge into
-	 * `base` conflicted on `files` and was aborted.
+	 * `reason` is shown on the ticket (English). `conflict`: merging into
+	 * `base` would conflict on `files`; nothing changed.
 	 */
 	| {
 			ok: false;
@@ -314,17 +324,57 @@ export async function pathsIn(
 	};
 }
 
+/**
+ * What merging `head` into the commit `onto` gives: `git merge-tree
+ * --write-tree`, which touches neither the checkout, the index nor any ref
+ * (it only adds objects). `files` = the paths that conflict, [] = `tree` is
+ * the clean result.
+ */
+async function trialMerge(
+	top: string,
+	onto: string,
+	head: string,
+): Promise<{ tree: string; files: string[] } | { error: string }> {
+	// Exit 1 is both "conflicts" and some errors: only stdout that starts
+	// with the result tree's id is a result.
+	const r = await gitExit(
+		top,
+		[
+			"-c",
+			"core.quotePath=false",
+			"merge-tree",
+			"--write-tree",
+			"--name-only",
+			"--no-messages",
+			"-z",
+			onto,
+			head,
+		],
+		120_000,
+	);
+	const [tree, ...rest] = r.out.split("\0");
+	if ((r.code !== 0 && r.code !== 1) || !/^[0-9a-f]{40,64}$/.test(tree ?? ""))
+		return { error: `merge-tree failed: ${r.err || `exit ${r.code}`}` };
+	const files =
+		r.code === 0
+			? []
+			: [...new Set(rest.filter(Boolean))].slice(0, MAX_MERGE_FILES);
+	// A conflict that names no path is no answer, never "clean".
+	if (r.code === 1 && !files.length)
+		return { error: "merge-tree reported a conflict but named no file" };
+	return { tree, files };
+}
+
 export type MergeCheckResult =
 	| { ok: true; base: string; baseHead: string; files: string[] }
 	| { ok: false; reason: string };
 
 /**
  * What 驗收 would get if it merged the handed-in commit into the repo's base
- * now (#34): `git merge-tree --write-tree`, which touches neither the
- * checkout, the index nor any ref (it only adds objects). The base is
- * fox-sync's, fetched with the hand-in (FOX-68: whichever runner checks, its
- * own clone may be behind), else the branch checked out in `repo`. `files`
- * = the paths that would conflict, [] = a clean merge.
+ * now (#34), see trialMerge. The base is fox-sync's, fetched with the
+ * hand-in (FOX-68: whichever runner checks, its own clone may be behind),
+ * else the branch checked out in `repo`. `files` = the paths that would
+ * conflict, [] = a clean merge.
  */
 export async function checkMerge(a: HandIn): Promise<MergeCheckResult> {
 	const fail = (reason: string): MergeCheckResult => ({ ok: false, reason });
@@ -338,41 +388,16 @@ export async function checkMerge(a: HandIn): Promise<MergeCheckResult> {
 	} catch (e) {
 		return fail((e as Error).message);
 	}
-	// Exit 1 is both "conflicts" and some errors: only stdout that starts
-	// with the result tree's id is a result.
-	const r = await gitExit(
-		top,
-		[
-			"-c",
-			"core.quotePath=false",
-			"merge-tree",
-			"--write-tree",
-			"--name-only",
-			"--no-messages",
-			"-z",
-			baseHead,
-			a.head,
-		],
-		120_000,
-	);
-	const [tree, ...rest] = r.out.split("\0");
-	if ((r.code !== 0 && r.code !== 1) || !/^[0-9a-f]{40,64}$/.test(tree ?? ""))
-		return fail(`merge-tree failed: ${r.err || `exit ${r.code}`}`);
-	const files =
-		r.code === 0
-			? []
-			: [...new Set(rest.filter(Boolean))].slice(0, MAX_MERGE_FILES);
-	// A conflict that names no path is no answer, never "clean".
-	if (r.code === 1 && !files.length)
-		return fail("merge-tree reported a conflict but named no file");
-	return { ok: true, base, baseHead, files };
+	const t = await trialMerge(top, baseHead, a.head);
+	if ("error" in t) return fail(t.error);
+	return { ok: true, base, baseHead, files: t.files };
 }
 
 /**
  * Squash an accepted ticket's handed-in commit onto the branch checked out
- * in `repo`: one commit with one parent (squashMessage). Already in → nothing
- * to do (an accept retried after a failed deploy; see inBase, which also
- * knows an older 驗收's merge commit). Refused when the checkout is dirty, the
+ * in `repo`: one commit with one parent (squashMessage), told to `record`
+ * first. Already in → nothing to do (an accept retried after a failed deploy;
+ * see inBase, which also knows an older 驗收's merge commit). Refused when the checkout is dirty, the
  * branch moved since it was handed in, or the squash conflicts (cancelled,
  * nothing changes).
  */
@@ -385,52 +410,40 @@ export async function mergeTicket(a: AcceptInput): Promise<AcceptResult> {
 	const known = await git(pre.top, ["cat-file", "-e", `${a.head}^{commit}`])
 		.then(() => true)
 		.catch(() => false);
-	if (known && (await inBase(pre.top, a.head, "HEAD")))
+	if (known && (await inBase(pre.top, a.head, "HEAD", a.squashes)))
 		return {
 			ok: true,
-			merged: await git(pre.top, ["rev-parse", "HEAD"]),
+			merged: await commitOnBase(pre.top, a.head, "HEAD", a.squashes),
 			already: true,
 			base: pre.base,
 		};
 	const c = await handedInCheckout(a);
 	if (typeof c === "string") return fail(c);
 	const { top, base } = c;
+	if (!a.title)
+		return fail(
+			"The hand-in has no description for its commit: press Send back and the ticket's session hands it in again with one",
+		);
 	const dirty = await git(top, ["status", "--porcelain"]);
 	if (dirty)
 		return fail(
 			`${top} has uncommitted changes; commit or clean them before Accept:\n${dirty.split("\n").slice(0, 10).join("\n")}`,
 		);
-	// A squash leaves no MERGE_HEAD for `merge --abort`; the checkout was clean.
-	const cancel = () => git(top, ["reset", "-q", "--merge"]).catch(() => {});
+	// The commit is made beside the checkout and the base moves to it last,
+	// so whatever fails before that leaves nothing to undo.
 	try {
-		// --ff: a merge.ff=false config would refuse --squash.
-		await git(top, ["merge", "--squash", "--ff", a.head]);
-	} catch (e) {
-		// Unmerged paths say it was a conflict (and where), not another
-		// failure; if git cannot even say, it counts as a conflict (as before).
-		const unmerged = await git(top, [
-			"-c",
-			"core.quotePath=false",
-			"diff",
-			"--name-only",
-			"--diff-filter=U",
-		]).catch(() => undefined);
-		const files = unmerged?.split("\n").filter(Boolean);
-		await cancel();
-		const why = firstLines(e);
-		if (files?.length === 0)
-			return fail(`squash into ${base} failed, cancelled: ${why}`);
-		return {
-			ok: false,
-			reason: `${conflictHead(base)} (nothing changed): ${why}. Press Send back and the ticket's session merges ${base} into its branch, resolves the conflicts and hands it in again`,
-			conflict: { base, files: files ?? [] },
-		};
-	}
-	try {
+		const onto = await git(top, ["rev-parse", "HEAD"]);
+		const t = await trialMerge(top, onto, a.head);
+		if ("error" in t) throw new Error(t.error);
+		if (t.files.length)
+			return {
+				ok: false,
+				reason: `${conflictHead(base)} (nothing changed); conflicting files: ${t.files.join(", ")}. Press Send back and the ticket's session merges ${base} into its branch, resolves the conflicts and hands it in again`,
+				conflict: { base, files: t.files },
+			};
 		// The branch's own commit messages, oldest first: not those that came
 		// in by merging the base or another hand-in squashed onto it (a
-		// prerequisite's branch merged in), nor merges. The squash left HEAD
-		// where it was.
+		// prerequisite's branch merged in), nor merges.
 		const commits = (
 			await git(top, [
 				"log",
@@ -438,40 +451,31 @@ export async function mergeTicket(a: AcceptInput): Promise<AcceptResult> {
 				"--topo-order",
 				"--no-merges",
 				"--format=%B%x1e",
-				...(await ownCommits(top, a.head, "HEAD")),
+				...(await ownCommits(top, a.head, onto, a.squashes)),
 			])
 		).split("\x1e");
 		// Empty when the base already has the same changes: still the record.
-		// No hooks at all: the branch was tested, and a hook that rewrote the
-		// message (prepare-commit-msg) would hide it from squashedHeads. The
-		// message on stdin: the branch's messages can outgrow one argument.
-		await git(
+		// The message on stdin: the branch's messages can outgrow one argument.
+		const merged = await git(
 			top,
-			[
-				"-c",
-				"core.hooksPath=/dev/null",
-				"commit",
-				"-q",
-				"--allow-empty",
-				"--cleanup=verbatim",
-				"-F",
-				"-",
-			],
+			["commit-tree", t.tree, "-p", onto, "-F", "-"],
 			60_000,
-			squashMessage(a.ticket, a.title, a.head, commits),
+			squashMessage(a.title, commits),
 		);
+		await a.record(merged);
+		// No hooks: the branch was tested.
+		await git(top, [
+			"-c",
+			"core.hooksPath=/dev/null",
+			"merge",
+			"-q",
+			"--ff-only",
+			merged,
+		]);
+		return { ok: true, merged, already: false, base };
 	} catch (e) {
-		await cancel();
-		return fail(
-			`commit after the squash into ${base} failed, cancelled: ${firstLines(e)}`,
-		);
+		return fail(`squash into ${base} failed, cancelled: ${firstLines(e)}`);
 	}
-	return {
-		ok: true,
-		merged: await git(top, ["rev-parse", "HEAD"]),
-		already: false,
-		base,
-	};
 }
 
 export type PublishResult =
@@ -539,29 +543,21 @@ export async function deleteSyncBranch(
 }
 
 /**
- * fox-sync refused the base (FOX-68: another runner's 驗收 pushed first):
- * take this ticket's squash off the local base again, if it is the base's
- * top commit (one parent, `Fox-Ticket: <ticket>`, `Fox-Head:
- * <head>`), so the base can be brought up to fox-sync's and the squash made
- * again. Anything else on top is left alone: false.
+ * Takes the squash `commit` off the local base again, if it is its top
+ * commit: for its check, or because fox-sync refused the push (FOX-68:
+ * another runner's 驗收 pushed first), so the base can be brought up to
+ * fox-sync's and the squash made again. Anything else on top is left alone:
+ * false.
  */
 export async function dropSquash(
 	repo: string,
-	ticket: number,
-	head: string,
+	commit: string,
 ): Promise<boolean> {
 	const top = await git(repo, ["rev-parse", "--show-toplevel"]);
-	const parents = (
+	const [head, ...parents] = (
 		await git(top, ["rev-list", "--parents", "-n", "1", "HEAD"])
 	).split(" ");
-	if (parents.length !== 2) return false;
-	const trailers = await git(top, [
-		"log",
-		"-1",
-		`--format=${trailerValue(TICKET_TRAILER, "%x2C")}|${trailerValue(HEAD_TRAILER, "%x2C")}`,
-		"HEAD",
-	]);
-	if (trailers !== `${ticket}|${head}`) return false;
+	if (head !== commit || parents.length !== 1) return false;
 	await git(top, ["reset", "-q", "--keep", "HEAD~1"]);
 	return true;
 }

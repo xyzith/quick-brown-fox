@@ -375,6 +375,7 @@ describe("multi-runner nits left by FOX-106 (FOX-126)", () => {
 		const head = git(w.up, "rev-parse", "main");
 		w.tickets.sessionOp(id, sid, "status", {
 			status: "review",
+			subject: "add the work",
 			branch: "fox/hand",
 			head,
 		});

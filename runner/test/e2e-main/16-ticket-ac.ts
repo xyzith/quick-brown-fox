@@ -234,7 +234,13 @@ export function register(ctx: MainCtx) {
 				git(t.wtPath, "commit", "-qm", `${kind} change`);
 				const one = await ticketAc(t.env, ["AC1", "--checked", "--note", "ok"]);
 				assert.equal(one.code, 0, one.stderr);
-				const early = await runnerCli(t.env, ["ticket", "status", "review"]);
+				const early = await runnerCli(t.env, [
+					"ticket",
+					"status",
+					"review",
+					"--subject",
+					"add the work",
+				]);
 				assert.notEqual(early.code, 0, `${kind}: refused`);
 				assert.match(early.stderr, /\bAC2\b/, early.stderr);
 				assert.doesNotMatch(early.stderr, /\bAC1\b/, "only the missing one");
@@ -242,7 +248,13 @@ export function register(ctx: MainCtx) {
 				assert.equal(tickets.get(t.id)?.delivery, undefined, "no hand-in");
 				const two = await ticketAc(t.env, ["AC2", "--checked", "--note", "ok"]);
 				assert.equal(two.code, 0, two.stderr);
-				const done = await runnerCli(t.env, ["ticket", "status", "review"]);
+				const done = await runnerCli(t.env, [
+					"ticket",
+					"status",
+					"review",
+					"--subject",
+					"add the work",
+				]);
 				assert.equal(done.code, 0, done.stderr);
 				assert.equal(tickets.get(t.id)?.status, "review");
 				tickets.setStatusByUser(t.id, "cancelled");

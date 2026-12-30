@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import type { Squash } from "@fox/shared";
 import {
 	checkMerge,
 	conflictBackText,
@@ -62,12 +63,18 @@ function repo() {
 	return { dir, head: git(dir, "rev-parse", "work") };
 }
 
+/** What the hub knows: every squash told to it, over all the test repos. */
+const squashes: Squash[] = [];
+
 const input = (dir: string, head: string) => ({
-	ticket: 9,
-	title: "Thing",
+	title: "feat: thing",
 	repo: dir,
 	branch: "work",
 	head,
+	squashes,
+	record: async (commit: string) => {
+		squashes.push({ commit, head });
+	},
 });
 
 describe("accept: delivery and merge", () => {
@@ -85,17 +92,14 @@ describe("accept: delivery and merge", () => {
 		await assert.rejects(deliveryHead(dir, "nope"), /no branch nope/);
 	});
 
-	test("squashes the handed-in commit into one single-parent commit: FOX-<id> title, the branch's commit messages, the trailers last; again → already in, no second commit", async () => {
+	test("squashes the handed-in commit into one single-parent commit: its title, the branch's commit messages, no trailers; again → already in, no second commit", async () => {
 		const { dir, head } = repo();
 		const main = git(dir, "rev-parse", "main");
 		const r = await mergeTicket(input(dir, head));
 		assert.ok(r.ok);
 		assert.equal(r.already, false);
 		assert.equal(r.base, "main");
-		assert.equal(
-			git(dir, "log", "-1", "--format=%B"),
-			`FOX-9: Thing\n\nwork\n\nFox-Ticket: 9\nFox-Head: ${head}`,
-		);
+		assert.equal(git(dir, "log", "-1", "--format=%B"), "feat: thing\n\nwork");
 		assert.equal(git(dir, "log", "-1", "--format=%P"), main);
 		assert.equal(
 			git(dir, "rev-parse", "HEAD^{tree}"),
@@ -149,7 +153,7 @@ describe("accept: delivery and merge", () => {
 		git(dir, "commit", "-qm", "same change");
 		const r = await mergeTicket(input(dir, head));
 		assert.ok(r.ok && !r.already);
-		assert.match(git(dir, "log", "-1", "--format=%B"), /Fox-Head: /);
+		assert.equal(git(dir, "log", "-1", "--format=%s"), "feat: thing");
 		assert.ok((await mergeTicket(input(dir, head))).ok);
 		assert.equal(git(dir, "rev-list", "--count", "HEAD"), "3");
 	});
@@ -170,7 +174,7 @@ describe("accept: delivery and merge", () => {
 		const r = await mergeTicket(input(dir, head));
 		assert.ok(r.ok && !r.already, !r.ok ? r.reason : "");
 		assert.equal(git(dir, "status", "--porcelain"), "");
-		assert.equal(git(dir, "log", "-1", "--format=%s"), "FOX-9: Thing");
+		assert.equal(git(dir, "log", "-1", "--format=%s"), "feat: thing");
 	});
 
 	test("the squash body leaves out the commits of another hand-in already squashed onto the base (a prerequisite's branch merged in)", async () => {
@@ -189,34 +193,44 @@ describe("accept: delivery and merge", () => {
 		git(dir, "checkout", "-q", "main");
 		const r = await mergeTicket({
 			...input(dir, head),
-			ticket: 10,
-			title: "Next",
+			title: "fix: next",
 			branch: "next",
 		});
 		assert.ok(r.ok && !r.already, !r.ok ? r.reason : "");
 		assert.equal(
 			git(dir, "log", "-1", "--format=%B"),
-			`FOX-10: Next\n\nnext step\n\nFox-Ticket: 10\nFox-Head: ${head}`,
+			"fix: next\n\nnext step",
 		);
 	});
 
-	test("a branch message line starting with --- keeps the trailers readable by interpret-trailers", async () => {
-		const { dir } = repo();
-		git(dir, "checkout", "-q", "work");
-		writeFileSync(join(dir, "d.txt"), "d\n");
-		git(dir, "add", ".");
-		git(dir, "commit", "-q", "-m", "with a rule", "-m", "above\n---\nbelow");
-		const head = git(dir, "rev-parse", "HEAD");
-		git(dir, "checkout", "-q", "main");
-		const r = await mergeTicket(input(dir, head));
-		assert.ok(r.ok, !r.ok ? r.reason : "");
-		const msg = git(dir, "log", "-1", "--format=%B");
-		assert.match(msg, /\nabove\n ---\nbelow\n/);
-		const trailers = execFileSync("git", ["interpret-trailers", "--parse"], {
-			input: msg,
-			encoding: "utf8",
-		}).trim();
-		assert.equal(trailers, `Fox-Ticket: 9\nFox-Head: ${head}`);
+	test("the squash is told before the base moves; the telling fails: nothing changed", async () => {
+		const { dir, head } = repo();
+		const before = git(dir, "rev-parse", "HEAD");
+		let told = "";
+		const r = await mergeTicket({
+			...input(dir, head),
+			record: async (commit) => {
+				told = commit;
+				assert.equal(git(dir, "rev-parse", "HEAD"), before);
+				throw new Error("the hub is away");
+			},
+		});
+		assert.ok(!r.ok && /the hub is away/.test(r.reason));
+		assert.match(told, /^[0-9a-f]{40}$/);
+		assert.equal(git(dir, "rev-parse", "HEAD"), before);
+		assert.equal(git(dir, "status", "--porcelain"), "");
+	});
+
+	test("a hand-in without a description is refused, unless it is already in", async () => {
+		const { dir, head } = repo();
+		const untitled = { ...input(dir, head), title: undefined };
+		const r = await mergeTicket(untitled);
+		assert.ok(!r.ok && /no description/.test(r.reason));
+		const done = await mergeTicket(input(dir, head));
+		assert.ok(done.ok);
+		const again = await mergeTicket(untitled);
+		assert.ok(again.ok && again.already);
+		assert.equal(again.merged, done.merged);
 	});
 
 	test("refused: branch moved since hand-in, dirty checkout, conflict (aborted)", async () => {
@@ -370,11 +384,10 @@ describe("accept with a fox-sync remote (the canonical copy)", () => {
 		const p = await publishBase(s.nova, "main", "work");
 		assert.ok(!p.ok && /push of main to fox-sync failed/.test(p.reason));
 		assert.equal(p.ok || p.rejected, true, "refused as the base moved on");
-		// FOX-68: the squash comes off again (it is this ticket's, on top).
-		assert.equal(await dropSquash(s.nova, 9, `${s.head}0`), false);
-		assert.equal(await dropSquash(s.nova, 8, s.head), false);
+		// FOX-68: the squash comes off again (only that commit, on top).
+		assert.equal(await dropSquash(s.nova, s.head), false);
 		const squash = git(s.nova, "rev-parse", "HEAD");
-		assert.equal(await dropSquash(s.nova, 9, s.head), true);
+		assert.equal(await dropSquash(s.nova, squash), true);
 		assert.equal(
 			git(s.nova, "rev-parse", "HEAD"),
 			git(s.nova, "rev-parse", `${squash}~1`),

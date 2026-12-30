@@ -460,6 +460,7 @@ export class FoxTicketDetail extends HTMLElement {
 					` ${t.weight === "heavy" ? "Heavy" : "Light"} · ${t.repo}${t.ranOn ? ` · ran on ${runnerName(this.#runner, t.ranOn)}` : ""}${t.costUsd === undefined ? "" : ` · cost $${t.costUsd.toFixed(2)}`}${usageText(t)}`,
 				),
 			),
+			t.commit && el("p.sub.commit", {}, "Commit ", el("code", {}, t.commit)),
 			this.#waitTestNote(t),
 			t.blocker &&
 				el(

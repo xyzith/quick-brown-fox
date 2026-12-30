@@ -805,7 +805,12 @@ describe("every runner works alike (FOX-59)", () => {
 		git(wt, "commit", "-qm", "old ticket");
 		const head = git(wt, "rev-parse", "HEAD");
 		git(wt, "push", "-q", "fox-sync", `+${branch}:${branch}`);
-		w.tickets.sessionOp(oid, sid, "status", { status: "review", branch, head });
+		w.tickets.sessionOp(oid, sid, "status", {
+			status: "review",
+			subject: "add the work",
+			branch,
+			head,
+		});
 		const d = await deviceOf(w);
 		await waitFor(() => d.isOnline("nova"), "NOVA online");
 		const acc = await d.accept(w.tickets.get(oid) as Ticket);
@@ -814,9 +819,9 @@ describe("every runner works alike (FOX-59)", () => {
 			() => (w.tickets.get(oid) as Ticket).status === "done",
 			"accepted",
 		);
-		assert.match(
-			git(join(w.homes.nova, REL), "log", "-1", "--format=%B"),
-			new RegExp(`Fox-Head: ${head}`),
+		assert.equal(
+			git(join(w.homes.nova, REL), "log", "-1", "--format=%s"),
+			"feat: add the work",
 		);
 	});
 });

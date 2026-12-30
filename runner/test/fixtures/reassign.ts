@@ -219,6 +219,7 @@ export async function handInFrom(w: FinishWorld, role: RunnerId, sid: string) {
 	const token = (await sessionInitLine(w, role, sid)).foxEnv.FOX_SESSION_TOKEN;
 	return ticketCall(controlSocket(w.paths[role]), token, "status", {
 		status: "review",
+		subject: "add the work",
 	});
 }
 

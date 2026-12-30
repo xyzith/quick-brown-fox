@@ -442,6 +442,7 @@ export async function finishReady(
  * A ticket that ran on `role` and was handed in, as that runner's hand-in
  * leaves it: a branch off fox-sync's main with one commit writing `file`,
  * pushed to fox-sync, the hub holding its delivery. No claude session.
+ * Its description is `title`, so the squash is `feat: <title>`.
  * `text` null: the commit deletes `file` (a file or a folder) instead.
  */
 export async function finishHandIn(
@@ -467,7 +468,12 @@ export async function finishHandIn(
 	const head = git(wt, "rev-parse", "HEAD");
 	git(wt, "push", "-q", "fox-sync", `+${branch}:${branch}`);
 	git(dir, "worktree", "remove", "--force", wt);
-	w.tickets.sessionOp(id, sid, "status", { status: "review", branch, head });
+	w.tickets.sessionOp(id, sid, "status", {
+		status: "review",
+		subject: title,
+		branch,
+		head,
+	});
 	return { id, branch, head };
 }
 
@@ -651,6 +657,11 @@ export async function finishHandInAgain(
 	git(wt, "push", "-q", "fox-sync", `+${t.branch}:${t.branch}`);
 	git(dir, "worktree", "remove", "--force", wt);
 	const { branch } = t;
-	w.tickets.sessionOp(t.id, sid, "status", { status: "review", branch, head });
+	w.tickets.sessionOp(t.id, sid, "status", {
+		status: "review",
+		subject: finishTicket(w, t.id).title,
+		branch,
+		head,
+	});
 	return head;
 }

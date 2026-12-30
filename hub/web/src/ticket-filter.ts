@@ -1,5 +1,6 @@
 import {
 	manualLeft,
+	matchesCommit,
 	type Repo,
 	type Ticket,
 	type TicketStatus,
@@ -96,21 +97,29 @@ export function repoOptions(
 }
 
 /**
- * The tickets `f` lets through, and how many it hides. A saved repo that
- * is no longer a choice counts as all repos.
+ * The tickets `f` and the search text `query` let through, and how many are
+ * hidden. The text matches like `ticket list --query`: title and story in any
+ * case, or the ticket's commit by its hash or the start of it; that one ticket
+ * is shown whatever its status and repo. A saved repo that is no longer a
+ * choice counts as all repos.
  */
 export function applyFilter(
 	list: Ticket[],
 	f: TicketFilter,
 	repos: readonly Repo[],
+	query = "",
 ): { shown: Ticket[]; hidden: number; repo: string } {
 	const repo = repoOptions(list, repos).some((o) => o.value === f.repo)
 		? f.repo
 		: "";
+	const q = query.trim().toLowerCase();
 	const shown = list.filter(
 		(t) =>
-			(!f.statuses.length || f.statuses.includes(filterStatus(t))) &&
-			(!repo || t.repo === repo),
+			matchesCommit(t, q) ||
+			((!f.statuses.length || f.statuses.includes(filterStatus(t))) &&
+				(!repo || t.repo === repo) &&
+				(t.title.toLowerCase().includes(q) ||
+					t.story.toLowerCase().includes(q))),
 	);
 	return { shown, hidden: list.length - shown.length, repo };
 }

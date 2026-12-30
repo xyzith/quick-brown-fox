@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import {
 	addWorktree,
+	commitOnBase,
 	discardWorktree,
 	inBase,
 	isSafeRef,
@@ -150,6 +151,63 @@ describe("worktree", () => {
 		assert.equal(git(repo, "branch", "--list", lead.wt.branch), "");
 	});
 
+	test("a squash with no trailer counts only when the ticket's record names it; commits beyond the hand-in still keep the branch", async () => {
+		const path = join(tmp, "wt", "rec");
+		const { wt } = await addWorktree(repo, nextId(), path);
+		const commit = async (file: string) => {
+			await writeFile(join(path, file), "r\n");
+			git(path, "add", ".");
+			git(path, "commit", "-qm", file);
+			return git(path, "rev-parse", "HEAD");
+		};
+		const first = await commit("rec1.txt");
+		const head = await commit("rec2.txt");
+		git(repo, "merge", "-q", "--squash", head);
+		git(repo, "commit", "-qm", "feat: record");
+		const squash = { commit: git(repo, "rev-parse", "HEAD"), head };
+		const given = { commit: "0".repeat(40), head };
+		assert.equal(await commitOnBase(repo, head, "main", [given]), undefined);
+		assert.equal(
+			await commitOnBase(repo, head, "main", [given, squash]),
+			squash.commit,
+		);
+		assert.equal(
+			await commitOnBase(repo, first, "main", [squash]),
+			squash.commit,
+		);
+		// The hub did not say, or knows only one that never got there.
+		assert.equal((await removeWorktree(wt)).removed, false);
+		assert.equal((await removeWorktree(wt, [given])).removed, false);
+		const late = await commit("rec3.txt");
+		assert.equal(await commitOnBase(repo, late, "main", [squash]), undefined);
+		assert.equal((await removeWorktree(wt, [squash])).removed, false);
+		assert.equal((await worktreeStatus(wt, [squash])).ahead, 1);
+		git(path, "reset", "-q", "--hard", head);
+		// Another ticket's branch that had merged this one is squashed later.
+		git(path, "commit", "-q", "--allow-empty", "-m", "another ticket's");
+		const theirs = git(path, "rev-parse", "HEAD");
+		git(path, "reset", "-q", "--hard", head);
+		git(repo, "commit", "-q", "--allow-empty", "-m", "feat: another");
+		const later = { commit: git(repo, "rev-parse", "HEAD"), head: theirs };
+		assert.equal(
+			await commitOnBase(repo, head, "main", [later, squash]),
+			squash.commit,
+		);
+		assert.equal(
+			await commitOnBase(repo, theirs, "main", [later, squash]),
+			later.commit,
+		);
+		// Merged as it is, then part of a later hand-in: its own commit.
+		const plain = git(repo, "rev-parse", "HEAD~1");
+		assert.equal(
+			await commitOnBase(repo, plain, "main", [
+				{ commit: later.commit, head: later.commit },
+			]),
+			plain,
+		);
+		assert.deepEqual(await removeWorktree(wt, [squash]), { removed: true });
+	});
+
 	test("a squash commit naming a head that no longer exists hides nothing: an unmerged branch stays", async () => {
 		const path = join(tmp, "wt", "sq-gone");
 		const { wt } = await addWorktree(repo, nextId(), path);
@@ -167,7 +225,7 @@ describe("worktree", () => {
 		assert.equal((await removeWorktree(wt)).removed, false);
 		assert.equal((await worktreeStatus(wt)).ahead, 1);
 		// A branch that is gone is not "in base" either.
-		assert.equal(await inBase(repo, "fox/no-such-branch", "main"), false);
+		assert.equal(await inBase(repo, "fox/no-such-branch", "main", []), false);
 	});
 
 	test("a Fox-Head trailer only in a branch's own commit (not on base's line) does not count", async () => {

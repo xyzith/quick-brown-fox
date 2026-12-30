@@ -877,6 +877,7 @@ const TICKETLESS_OPS = [
 	"planner.drafts",
 	"planner.usage",
 	"reviews",
+	"squashes",
 	"daily.result",
 	"weekly.opened",
 	"weekly.ended",

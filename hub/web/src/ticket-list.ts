@@ -58,7 +58,7 @@ import {
  * <fox-ticket-list>: the 工單 tab's left column. The stale-page button,
  * ＋ 新工單, one line per runner (its auto-start is switched on its Runner
  * tab card since FOX-105), the status /
- * repo filter (saved in `store`) and one row per ticket it lets through.
+ * repo filter (saved in `store`), the search box (not saved) and one row per ticket it lets through.
  * `<fox-tickets>` sets `tickets`, `active`, `stale` and `runner`; it fires
  * `fox-ticket-open` (a ticket id) and `fox-ticket-new`.
  *
@@ -102,6 +102,11 @@ export class FoxTicketList extends HTMLElement {
 	readonly #filterRow = el("div.ticket-filter");
 	readonly #statuses = el("fox-multi-select");
 	readonly #repo = el("select");
+	readonly #search = el("input", {
+		type: "search",
+		"aria-label": "Search tickets",
+		placeholder: "Search title, story or commit hash",
+	});
 	readonly #filtered = el("p.sub.filtered");
 
 	connectedCallback() {
@@ -123,7 +128,9 @@ export class FoxTicketList extends HTMLElement {
 		);
 		this.#repo.onchange = () =>
 			this.#setFilter({ ...this.#f, repo: this.#repo.value });
+		this.#search.oninput = () => this.#render();
 		this.#filterRow.append(
+			this.#search,
 			this.#statuses,
 			el("label", {}, "Repo ", this.#repo),
 		);
@@ -172,6 +179,7 @@ export class FoxTicketList extends HTMLElement {
 			this.#tickets,
 			this.#f,
 			this.repos,
+			this.#search.value,
 		);
 		this.#statuses.value = this.#f.statuses;
 		const opts = [

@@ -325,6 +325,12 @@ export const isTestFiles = (v: unknown): v is string[] =>
 	v.length <= MAX_TEST_FILES &&
 	v.every((f) => typeof f === "string" && f.length > 0 && f.length <= 500);
 
+/** An Accept's squash commit and the handed-in commit it holds. */
+export interface Squash {
+	commit: string;
+	head: string;
+}
+
 export interface Ticket {
 	id: number;
 	title: string;
@@ -409,9 +415,19 @@ export interface Ticket {
 	 * What the manager handed in with its move to review: the branch with
 	 * all the ticket's work and the commit it pointed at (in the repo it ran
 	 * in: the checkout of the runner that ran it). 驗收 merges
-	 * exactly this commit.
+	 * exactly this commit. `subject` = the session's one line for the title
+	 * of the squash commit (squashTitle); hand-ins from before it have none.
 	 */
-	delivery?: { branch: string; head: string; at: string };
+	delivery?: { branch: string; head: string; at: string; subject?: string };
+	/** The full hash of the ticket's commit on the base, once Accept put it there. */
+	commit?: string;
+	/**
+	 * Every squash commit an Accept made for the ticket, recorded before it
+	 * was pushed: how a later look at the base knows which hand-in a commit
+	 * holds (an Accept cut off after its push too). One that was given up is
+	 * on no base, so it matches nothing.
+	 */
+	squashes?: Squash[];
 	/**
 	 * The owner's last reassign (FOX-65): the ticket moved from runner
 	 * `from` (offline then) to `to`. `head` / `branch` = where the new
@@ -567,10 +583,66 @@ export function withoutImages<
 /** How a ticket's id is written everywhere people or sessions read it: FOX-42. */
 export const ticketRef = (id: number): string => `FOX-${id}`;
 
-/** The trailer a 驗收's squash commit names the ticket with. */
+const COMMIT_PREFIX: Record<TicketKind, string> = {
+	feature: "feat",
+	bug: "fix",
+	refactor: "refactor",
+	docs: "docs",
+	art: "art",
+};
+
+/** What the title of a ticket's squash commit starts with, by its kind: "feat". */
+export const commitPrefix = (t: { kind?: unknown }): string =>
+	COMMIT_PREFIX[kindOf(t)];
+
+/** The title of a ticket's squash commit: its kind's prefix and the hand-in's description. */
+export const squashTitle = (t: { kind?: unknown }, subject: string): string =>
+	`${commitPrefix(t)}: ${subject}`;
+
+/** The longest commit description a hand-in may give. */
+export const MAX_SUBJECT = 120;
+
+const OWN_PREFIX = new RegExp(
+	`^(?:${Object.values(COMMIT_PREFIX).join("|")})(?:\\([^)]*\\))?!?:`,
+	"i",
+);
+
+/** Why `v` cannot be a hand-in's commit description (`--subject`); undefined = fine. */
+export function subjectProblem(v: unknown): string | undefined {
+	const want =
+		"ticket status review needs --subject with a one-line description of the change, the title of its commit on the base";
+	const subject = typeof v === "string" ? v.trim() : "";
+	if (!subject) return want;
+	if (/[\r\n]/.test(subject)) return `${want}: this one has several lines`;
+	if (subject.length > MAX_SUBJECT)
+		return `${want}: this one is over ${MAX_SUBJECT} characters`;
+	if (/FOX-\d/i.test(subject))
+		return `${want}: leave out the ticket number (${subject}), the ticket keeps the commit's hash instead`;
+	if (OWN_PREFIX.test(subject))
+		return `${want}: leave out the prefix (${subject}), it comes from the ticket's kind`;
+}
+
+/** Whether `query` is (the start of) the hash of one of `t`'s commits. */
+export function matchesCommit(
+	t: Pick<Ticket, "commit" | "squashes">,
+	query: string,
+): boolean {
+	const q = query.trim().toLowerCase();
+	return (
+		/^[0-9a-f]{4,64}$/.test(q) &&
+		[t.commit, ...(t.squashes ?? []).map((s) => s.commit)].some((c) =>
+			c?.startsWith(q),
+		)
+	);
+}
+
+/**
+ * The trailer a squash commit named its ticket with before the ticket kept
+ * the commit's hash (still on the bases, still recognised).
+ */
 export const TICKET_TRAILER = "Fox-Ticket";
 
-/** The trailer it names the handed-in commit with (#41). */
+/** The trailer it named the handed-in commit with (#41). */
 export const HEAD_TRAILER = "Fox-Head";
 
 /** A `git log` format placeholder for the value of trailer `key`. */
@@ -580,9 +652,10 @@ export const trailerValue = (
 ) => `%(trailers:key=${key},valueonly,separator=${separator})`;
 
 /**
- * The shell command that lists ticket `id`'s squash commits on the
- * checked-out branch, by its trailer (any subject form; --grep would also
- * match the branch messages a squash body copies).
+ * The shell command that lists ticket `id`'s squash commits from before the
+ * ticket kept their hash on the checked-out branch, by the trailer (any
+ * subject form; --grep would also match the branch messages a squash body
+ * copies).
  */
 export const squashLookup = (id: number): string =>
 	`git log --first-parent --format='%H ${trailerValue(TICKET_TRAILER, "%x20")}' | grep ' ${id}$'`;
@@ -638,6 +711,8 @@ export interface DependencyInfo {
 	title?: string;
 	/** Its handed-in branch, if it got that far (may be merged and gone). */
 	delivery?: { branch: string; head: string };
+	/** Its commit on the base (Ticket.commit). */
+	commit?: string;
 	ranOn?: RunnerId;
 }
 
@@ -650,7 +725,7 @@ export function dependencies(
 	t: { dependsOn?: unknown },
 	all: readonly Pick<
 		Ticket,
-		"id" | "status" | "title" | "delivery" | "ranOn"
+		"id" | "status" | "title" | "delivery" | "commit" | "ranOn"
 	>[],
 ): DependencyInfo[] {
 	return dependsOf(t).map((id) => {
@@ -663,6 +738,7 @@ export function dependencies(
 			...(d.delivery && {
 				delivery: { branch: d.delivery.branch, head: d.delivery.head },
 			}),
+			...(d.commit && { commit: d.commit }),
 			...(d.ranOn && { ranOn: d.ranOn }),
 		};
 	});
@@ -673,7 +749,7 @@ export const unmetDependencies = (
 	t: { dependsOn?: unknown },
 	all: readonly Pick<
 		Ticket,
-		"id" | "status" | "title" | "delivery" | "ranOn"
+		"id" | "status" | "title" | "delivery" | "commit" | "ranOn"
 	>[],
 ) => dependencies(t, all).filter((d) => !dependencyMet(d));
 
