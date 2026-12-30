@@ -14,7 +14,7 @@
 // looks ahead and is the walk's, ../walk/head.png; head.png here looks at the viewer, only the turn uses it (../turn/).
 // rig.js: the joints and how the pieces bend. gait.js: the movement, all numbers. cut.mjs: turns a drawing into
 // a piece. To change the movement edit gait.js, look at --cells, then write run.webp. When step, FRAMES or
-// CYCLE_MS change, change them in hub/web/src/mascot.ts and .mascot-run in app.css too.
+// CYCLE_MS change, change them in hub/web/src/mascot-moves.ts too.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";

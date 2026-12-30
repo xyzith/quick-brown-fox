@@ -6,7 +6,7 @@ export const FRAMES = 12, CYCLE_MS = 600;
 /** Each foot rolls up on its toe over the last part of its time on the ground (t: 0 = lands, 1 = leaves). */
 const roll = (from, up) => (t) => (t < from ? 0 : -up * ((t - from) / (1 - from)) ** 1.6);
 export const RUN = {
-	// How far she moves per frame. mascot.ts moves the picture by the same (RUN.stride there = step / 1024).
+	// How far she moves per frame. mascot-moves.ts moves the picture by the same (STRIDE there = step / 4).
 	step: 112,
 	// Feet: the share of the cycle a foot is down, where it lands before the middle of the frame, its roll.
 	down: 0.28, front: 270, roll: roll(0.4, 56),

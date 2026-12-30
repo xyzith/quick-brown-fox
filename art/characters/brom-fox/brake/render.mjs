@@ -14,7 +14,7 @@
 //
 // keys.js: the movement, all numbers. The pieces and rig.js, which bends them, are the run's (../run/), and so is how much
 // is smeared (blur in its gait.js); the last cell, in which she stands, is sharp. When the
-// number of cells, their times or `at` change, change them in hub/web/src/mascot.ts (BRAKE) and .mascot-run in app.css too.
+// number of cells, their times or `at` change, change them in hub/web/src/mascot-moves.ts (BRAKE) too.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";

@@ -87,13 +87,13 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 - 6 格橫排，每格 512×512，整張 3072×512；依序顯示 60、70、80、100、120、500 ms，最後一格是站姿，停 500 ms 後換成當下狀態的姿勢圖。只播一次，不循環。
 - 固定接在奔跑圖的第 12 格後面。地面線和奔跑圖一樣在 y=252，頁面上的大小也一樣（以下都照 256 px 的格子算）。
 - 滑行距離：每換一格，整格往前移 47.5、41、27.5、13、3.5、0 px（第一個數字是從奔跑圖第 12 格到剎車第 1 格），合計 132.5 px，越來越短。近側腳著地後在地上往前滑 35.5、11.5、4、3.5、0 px，合計 54.5 px。
-- 頁面用的是同一組數字：`hub/web/src/mascot.ts` 的 `BRAKE`，要和 `brake/keys.js` 的 `at`、`ms`、`from` 一致。
+- 頁面用的是同一組數字：`hub/web/src/mascot-moves.ts` 的 `BRAKE`，要和 `brake/keys.js` 的 `at`、`ms`、`from` 一致。
 - 零件和骨架沿用 `run/`，沒有新畫的零件；`node art/characters/brom-fox/brake/render.mjs` 重新產出這張圖，用法寫在檔頭。
 - 站姿比姿勢圖高約 5%，換成姿勢圖時看得出一點。
 
 ## 走路圖
 
-`hub/web/assets/fox/walk.webp`：側面朝右，從容的走路循環（FOX-309，owner 在第 1 輪選 1 號的走法、第 2 輪選 2 號的頭並定案）。頁面上還沒有用到。
+`hub/web/assets/fox/walk.webp`：側面朝右，從容的走路循環（FOX-309，owner 在第 1 輪選 1 號的走法、第 2 輪選 2 號的頭並定案）。
 
 - 12 格橫排，每格 512×512，整張 6144×512；每格 83 ms，一輪（左右各一步）約 1 秒。
 - 地面線和奔跑圖一樣在 y=252（以下都照 256 px 的格子算）。沒有騰空：近側腳在第 1～8 格著地，遠側腳在第 7～12 格和第 1、2 格著地，所以第 1、2、7、8 格兩腳都著地。
@@ -112,7 +112,7 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 
 ## 起步和停下
 
-`hub/web/assets/fox/` 的 `start.webp`、`stop.webp`，朝左是 `start-left.webp`、`stop-left.webp`（FOX-311，owner 在第 3 輪選 1 號並定案：安靜，直接邁步、慢慢站定）。頁面上還沒有用到。以下照 256 px 的格子算，往她走的方向為正。
+`hub/web/assets/fox/` 的 `start.webp`、`stop.webp`，朝左是 `start-left.webp`、`stop-left.webp`（FOX-311，owner 在第 3 輪選 1 號並定案：安靜，直接邁步、慢慢站定）。以下照 256 px 的格子算，往她走的方向為正。
 
 | 圖 | 格數 | 每格時間 | 換到每一格時整格前進 |
 |---|---|---|---|
@@ -128,7 +128,7 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 
 ## 轉身
 
-`hub/web/assets/fox/turn-left.webp`（朝右站定 → 朝左站定）和 `turn-right.webp`（反過來），正面經過觀看者（FOX-311，owner 在第 3 輪選 7 號並定案：頭髮和尾巴甩過去，帶動態模糊）。頁面上還沒有用到。
+`hub/web/assets/fox/turn-left.webp`（朝右站定 → 朝左站定）和 `turn-right.webp`（反過來），正面經過觀看者（FOX-311，owner 在第 3 輪選 7 號並定案：頭髮和尾巴甩過去，帶動態模糊）。
 
 - 各 5 格橫排，每格 512×512，整張 2560×512；每格 60、70、70、80、80 ms，合計 360 ms。依序是半側面、正面、另一邊的半側面、站定（頭髮和尾巴還在甩）、站定。
 - 原地轉，前進距離 0：前後的站定格和轉身的格子放在同一個位置。地面線 y=252，正面和半側面的靴底高 1 px。
@@ -143,3 +143,4 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 
 - 往右：起步 → 走路第 4～12 格（可多播整輪）→ 停下 → 姿勢圖。
 - 往左：`turn-left` → `start-left` → `walk-left` 第 4～12 格（可多播整輪）→ `stop-left` → `turn-right` → 姿勢圖。
+- 頁面用的格數、時間和距離在 `hub/web/src/mascot-moves.ts`，要和各資料夾的 `keys.js`、`gait.js` 一致。

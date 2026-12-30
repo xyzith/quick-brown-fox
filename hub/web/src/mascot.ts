@@ -1,51 +1,37 @@
 import type { DeviceConn, Ticket } from "../../../shared/src/index.ts";
 import { api } from "./api.ts";
 import { el, pageVersion } from "./dom.ts";
+import {
+	type Cell,
+	distance,
+	flee,
+	type Leg,
+	lapCells,
+	legCells,
+	Mouse,
+	NEAR,
+	type Room,
+	SHEETS,
+	type Sheet,
+	stroll,
+	wayOf,
+} from "./mascot-moves.ts";
 import { type Frame, type Pose, ROUNDS, TicketWatch } from "./mascot-pose.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { foxTheme } from "./theme.ts";
 
-/**
- * The run (FOX-294): run.webp's frames, how long each shows, and how far she
- * gets in one, as a share of her width. The numbers belong to the picture:
- * `RUN.step` in art/characters/brom-fox/run/gait.js, out of 1024.
- */
-const RUN = { frames: 12, frameMs: 50, stride: 112 / 1024 };
+/** A cell's width as a share of her pose's, a 256th of it: app.css makes .mascot-run 146% wide. */
+const UNIT = 1.46 / 256;
 
-/**
- * The brake (FOX-308): brake.webp's cells, each with how long it shows and how
- * far left of her place she is, as a share of her width; the last one is the
- * stand. The run's last frame comes `from` before the first cell. The numbers
- * are `at`, `ms` and `from` in art/characters/brom-fox/brake/keys.js.
- */
-const BRAKE = {
-	from: 190 / 1024,
-	cells: [
-		{ at: -340 / 1024, ms: 60 },
-		{ at: -176 / 1024, ms: 70 },
-		{ at: -66 / 1024, ms: 80 },
-		{ at: -14 / 1024, ms: 100 },
-		{ at: 0, ms: 120 },
-		{ at: 0, ms: 500 },
-	],
-};
+/** How long she stands before a stroll: 1 to 3 minutes. */
+const restMs = () => (1 + Math.random() * 2) * 60_000;
 
-/**
- * Which cell of which picture .mascot-run shows. It has both as backgrounds,
- * so neither flashes when they change; the other one is moved out of it.
- */
-const cell = (name: "run" | "brake", i: number) => {
-	const count = name === "run" ? RUN.frames : BRAKE.cells.length;
-	const x = `${(i / (count - 1)) * 100}%`;
-	return name === "run" ? `${x}, 200%` : `200%, ${x}`;
-};
+const pictureUrl = (name: string) =>
+	`/admin/assets/${pageVersion()}/fox/${name}.webp`;
 
 /** One of the pictures in hub/web/assets/fox/, loaded and ready to draw. */
 async function picture(name: string): Promise<HTMLImageElement> {
-	const img = el("img", {
-		src: `/admin/assets/${pageVersion()}/fox/${name}.webp`,
-		alt: "",
-	});
+	const img = el("img", { src: pictureUrl(name), alt: "" });
 	await img.decode();
 	return img;
 }
@@ -55,11 +41,12 @@ const pictureNames = (round: Frame[]) => [
 ];
 
 /**
- * <fox-mascot> (FOX-288): Brom Fox in the Fox theme. Beside the page she
- * stands in the pose of what goes on, and when a ticket starts she runs one
- * lap from there (FOX-302; not under reduced motion) and brakes at her place
- * (FOX-308): there is only ever one of her. On a phone it is empty; in the
- * Plain theme too, and then it loads nothing, neither pictures nor tickets.
+ * <fox-mascot> (FOX-288): Brom Fox in the Fox theme, in front of the page. She
+ * stands in the pose of what goes on, walks to another place now and then, and
+ * leaves when the mouse comes near (FOX-313); when a ticket starts she runs one
+ * lap from where she stands (FOX-302). There is only ever one of her. Under
+ * reduced motion she stays in the corner. On a phone it is empty; in the Plain
+ * theme too, and then it loads nothing, neither pictures nor tickets.
  */
 class FoxMascot extends HTMLElement {
 	#phone = matchMedia("(width <= 760px)");
@@ -70,9 +57,17 @@ class FoxMascot extends HTMLElement {
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
-	/** From a ticket's start until she is back; the poses wait meanwhile. */
-	#running = false;
-	#lap?: Animation;
+	/** At her place, as big as a pose: holds the pose, or .mascot-run while she moves. */
+	#box = el("div.mascot");
+	#mouse = new Mouse();
+	/** Until she stands again; the poses wait meanwhile. */
+	#moving?: "legs" | "lap";
+	/** A ticket started while she walked: the lap comes after it. */
+	#lapNext = false;
+	#animation?: Animation;
+	#restTimer?: ReturnType<typeof setTimeout>;
+	/** Every sheet, kept so that she can leave at once. */
+	#sheets?: HTMLImageElement[];
 	#frameTimer?: ReturnType<typeof setTimeout>;
 	#doneTimer?: ReturnType<typeof setTimeout>;
 
@@ -81,10 +76,17 @@ class FoxMascot extends HTMLElement {
 		window.addEventListener("fox-theme", () => this.#themeChanged());
 		this.#phone.onchange = () => this.#render();
 		this.#still.onchange = () => {
-			this.#lap?.cancel();
+			this.#animation?.cancel();
 			this.#pose = undefined; // drawn anew, moving or not
 			this.#render();
 		};
+		window.addEventListener("mousemove", (e) => {
+			this.#mouse.moved({ x: e.clientX, y: e.clientY }, e.timeStamp);
+			this.#flee();
+		});
+		document.documentElement.addEventListener("mouseleave", () =>
+			this.#mouse.left(),
+		);
 		this.#themeChanged();
 	}
 
@@ -116,12 +118,12 @@ class FoxMascot extends HTMLElement {
 		if (!watch) return;
 		const { tickets } = await this.#api<{ tickets: Ticket[] }>("GET");
 		if (watch !== this.#watch) return;
-		if (watch.update(tickets, performance.now())) void this.#run();
+		if (watch.update(tickets, performance.now())) this.#lap();
 		this.#render();
 	}
 
-	/** Whether she may run now. A hidden page would hold the lap until it is seen again (FOX-296). */
-	#mayRun() {
+	/** Whether she may move now. A hidden page would hold it until it is seen again (FOX-296). */
+	#mayMove() {
 		return (
 			this.#watch &&
 			!this.#phone.matches &&
@@ -130,62 +132,124 @@ class FoxMascot extends HTMLElement {
 		);
 	}
 
-	/** One lap: out over the right edge, in over the left, brake at her place, stand. */
-	async #run() {
-		if (this.#running || !this.#mayRun()) return;
-		this.#running = true;
+	#room(): Room {
+		// She has no box yet when a ticket starts before her first picture is there.
+		if (!this.#box.isConnected) this.append(this.#box);
+		const { x, y, width, height } = this.#box.getBoundingClientRect();
+		return {
+			page: { width: this.clientWidth, height: this.clientHeight },
+			box: { x, y, width, height },
+			unit: width * UNIT,
+		};
+	}
+
+	/** One lap from her place and back to it; one that starts during a lap is no reason for another. */
+	#lap() {
+		if (!this.#mayMove()) return;
+		if (this.#moving) {
+			this.#lapNext = this.#moving === "legs";
+			return;
+		}
+		void this.#move(lapCells(this.#room()));
+	}
+
+	/** Away from a mouse that is near: running when it came suddenly and there is room to, else walking. */
+	#flee() {
+		const { at } = this.#mouse;
+		if (!at || this.#moving || !this.#box.isConnected || !this.#mayMove())
+			return;
+		const room = this.#room();
+		if (distance(room.box, at) > NEAR) return;
+		const legs = flee(
+			room,
+			at,
+			this.#mouse.sudden(performance.now()) ? ["run", "walk"] : ["walk"],
+			Math.random,
+		);
+		if (legs) this.#go(room, legs);
+	}
+
+	/** Stands from now on, until she strolls somewhere else. */
+	#rest() {
+		clearTimeout(this.#restTimer);
+		if (this.#mayMove())
+			this.#sheets ??= Object.keys(SHEETS).map((name) =>
+				el("img", { src: pictureUrl(name), fetchpriority: "low" }),
+			);
+		this.#restTimer = setTimeout(() => {
+			if (!this.#mayMove()) return this.#rest();
+			if (this.#moving) return; // rests again after it
+			const room = this.#room();
+			const legs = stroll(room, Math.random);
+			if (legs) this.#go(room, legs);
+			else this.#rest();
+		}, restMs());
+	}
+
+	#go({ page, box, unit }: Room, legs: Leg[]) {
+		const way = wayOf(legs, unit);
+		void this.#move(legCells(legs, unit), {
+			"--right": `${page.width - box.width - box.x - way.x}px`,
+			"--bottom": `${page.height - box.height - box.y - way.y}px`,
+		});
+	}
+
+	/** Plays `cells`, which are placed from where she ends up: `place`, or for a lap where she stands. */
+	async #move(cells: Cell[], place?: Record<string, string>) {
+		this.#moving = place ? "legs" : "lap";
 		try {
-			await Promise.all([picture("run"), picture("brake")]); // shown at once
-			if (!this.#mayRun()) return;
+			const sheets = [...new Set(cells.map(({ sheet }) => sheet))];
+			await Promise.all(sheets.map(picture)); // shown at once
+			if (!this.#mayMove()) return;
 			const run = el("div.mascot-run");
-			this.#pose = undefined; // one still loading must not replace the run
+			run.style.backgroundImage = sheets
+				.map((s) => `url("${pictureUrl(s)}")`)
+				.join();
+			run.style.backgroundSize = sheets
+				.map((s) => `${SHEETS[s] * 100}% 100%`)
+				.join();
+			this.#pose = undefined; // one still loading must not replace her
+			for (const [name, px] of Object.entries(place ?? {}))
+				this.#box.style.setProperty(name, px);
 			this.#put(run);
-			this.#lap = this.#animate(run);
-			// Fetched while she runs, or she would wait for them at her place.
+			this.#animation = this.#animate(run, cells, sheets);
+			// Fetched while she moves, or she would wait for them at her place.
 			const next = this.#poseNow();
 			if (next) void Promise.all(pictureNames(ROUNDS[next]).map(picture));
-			await this.#lap.finished.catch(() => {}); // cancelled: the lap ends early
+			await this.#animation.finished.catch(() => {}); // cancelled: it ends early
 		} finally {
-			this.#running = false;
-			this.#lap = undefined;
+			const moved = this.#animation !== undefined;
+			const lap = this.#lapNext;
+			this.#moving = undefined;
+			this.#animation = undefined;
+			this.#lapNext = false;
+			this.#rest();
+			if (lap) this.#lap();
+			// The mouse may be where she stopped. Not when her pictures failed to
+			// load: that would ask for them again without end.
+			else if (moved) this.#flee();
 			this.#render();
 		}
 	}
 
-	#animate(run: HTMLElement): Animation {
-		// She moves on only when the frame changes, both in one animation: a foot
+	#animate(run: HTMLElement, cells: Cell[], sheets: Sheet[]): Animation {
+		// She moves on only when the cell changes, both in one animation: a foot
 		// on the ground then stays on its spot of the page. So the speed is
-		// fixed, and a wider page takes longer.
-		const width = run.offsetWidth;
-		const stride = width * RUN.stride;
-		const last = BRAKE.cells[0].at - BRAKE.from; // where the run ends
-		const out = Math.ceil((this.clientWidth - run.offsetLeft) / stride);
-		const back = Math.ceil(
-			(run.offsetLeft + width + last * width) / stride + 1,
-		);
-		// Whole rounds, so that the brake always follows the run's last frame; the
-		// strides too many are made off the page.
-		const strides = Math.ceil((out + back) / RUN.frames) * RUN.frames;
-		const shown = [
-			...Array.from({ length: strides }, (_, i) => ({
-				at:
-					i < strides - back
-						? i * RUN.stride
-						: last - (strides - 1 - i) * RUN.stride,
-				ms: RUN.frameMs,
-				x: cell("run", i % RUN.frames),
-			})),
-			...BRAKE.cells.map((c, i) => ({ ...c, x: cell("brake", i) })),
-		];
-		const total = shown.reduce((sum, { ms }) => sum + ms, 0);
+		// fixed, and a longer way takes longer.
+		const total = cells.reduce((sum, { ms }) => sum + ms, 0);
 		let start = 0;
-		const keyframes = shown.map(({ at, ms, x }) => {
+		const keyframes = cells.map(({ sheet, cell, x, y, ms }) => {
 			const offset = start / total;
 			start += ms;
 			return {
 				offset,
-				translate: `${at * 100}%`,
-				backgroundPositionX: x,
+				translate: `${(x / 256) * 100}% ${(y / 256) * 100}%`,
+				// The sheets not shown are moved out of the box.
+				backgroundPositionX: sheets
+					.map((s) =>
+						s === sheet ? `${(cell / (SHEETS[s] - 1)) * 100}%` : "200%",
+					)
+					.join(),
 				easing: "step-end",
 			};
 		});
@@ -200,7 +264,11 @@ class FoxMascot extends HTMLElement {
 	/** The only one on screen from now on; the pose before it plays no further. */
 	#put(...now: HTMLElement[]) {
 		clearTimeout(this.#frameTimer);
-		this.replaceChildren(...now);
+		const came = now.length > 0 && !this.#box.childElementCount;
+		this.#box.replaceChildren(...now);
+		if (!now.length) this.#box.remove();
+		else if (!this.#box.isConnected) this.append(this.#box);
+		if (came) this.#rest();
 	}
 
 	/** Undefined: there is to be none of her. */
@@ -213,12 +281,12 @@ class FoxMascot extends HTMLElement {
 		clearTimeout(this.#doneTimer);
 		const pose = this.#poseNow();
 		if (!pose) {
-			this.#lap?.cancel();
+			this.#animation?.cancel();
 			this.#pose = undefined;
 			this.#put();
 			return;
 		}
-		if (this.#running) return; // drawn when she is back
+		if (this.#moving) return; // drawn when she stands
 		if (pose === "done")
 			this.#doneTimer = setTimeout(() => this.#render(), 1000);
 		if (pose === this.#pose) return;
@@ -237,7 +305,7 @@ class FoxMascot extends HTMLElement {
 				img.classList.toggle("on", names[i] === name);
 		};
 		show(names[0]);
-		this.#put(el("div.mascot", {}, ...imgs));
+		this.#put(...imgs);
 		if (round.length < 2) return;
 		const play = (i: number) => {
 			const [name, ms] = round[i];

@@ -93,8 +93,6 @@
 }
 [data-theme="fox"] body { background: var(--bg) url("fox/bg-wide.webp") center bottom / cover no-repeat; }
 [data-theme="fox"] main { background: oklch(from var(--bg) l c h / 0.55); }
-/* A column of its own for the mascot, so she stands over no button or text. */
-@media (width > 760px) { [data-theme="fox"] main { margin-right: var(--mascot-width); } }
 @media (width <= 760px) { [data-theme="fox"] body { background-image: url("fox/bg-tall.webp"); } }
 /* Scrollbars hidden everywhere and taking no room (FOX-48); wheel, touch and keys still scroll. */
 * { box-sizing: border-box; scrollbar-width: none; }
@@ -649,21 +647,25 @@ span.manual-pending { display: inline-block; margin-left: 6px; padding: 0 6px; b
 
 /*
  * <fox-mascot> (FOX-288): a layer over the page that takes no click and clips
- * her when she runs out of it. Empty in the Plain theme.
+ * her when she runs out of it. Empty in the Plain theme. .mascot is her place:
+ * mascot.ts sets --right and --bottom when she goes to another (FOX-313), and a
+ * smaller page pushes her back in.
  */
-body { --mascot-width: clamp(110px, 14vw, 200px); }
 fox-mascot { position: fixed; inset: 0; overflow: clip; pointer-events: none; z-index: 10; }
-fox-mascot .mascot { position: absolute; right: 0; bottom: 0; width: var(--mascot-width); aspect-ratio: 560 / 800; }
+fox-mascot .mascot {
+	--width: clamp(110px, 14vw, 200px);
+	position: absolute; width: var(--width); aspect-ratio: 560 / 800;
+	right: clamp(0px, var(--right, 0px), 100% - var(--width));
+	bottom: clamp(0px, var(--bottom, 0px), 100% - var(--width) * 800 / 560);
+}
+/* She does not move then: half of her stays out of the way (FOX-313). */
+@media (prefers-reduced-motion: reduce) { fox-mascot .mascot { right: calc(var(--width) / -2); bottom: 0; } }
 fox-mascot .mascot img { position: absolute; inset: 0; width: 100%; height: 100%; }
 fox-mascot .mascot img:not(.on) { visibility: hidden; }
 /*
- * run.webp: twelve frames side by side, brake.webp: six; mascot.ts plays them
- * and moves her. The one not shown is moved out of the box.
- * She is 226/256 of a frame tall, standing 721/800 of her picture: at 1.46
- * times its width she is as tall as there. Both share one middle.
+ * One cell of the sheets she moves with; mascot.ts puts them in as backgrounds,
+ * plays them and moves her. She is 226/256 of a cell tall, standing 721/800 of
+ * her picture: at 1.46 times its width she is as tall as there. Both share one
+ * middle.
  */
-fox-mascot .mascot-run {
-	--run-width: calc(var(--mascot-width) * 1.46);
-	position: absolute; right: calc((var(--mascot-width) - var(--run-width)) / 2); bottom: 0; width: var(--run-width); aspect-ratio: 1;
-	background: url("fox/run.webp") 0 0 / 1200% 100% no-repeat, url("fox/brake.webp") 200% 0 / 600% 100% no-repeat;
-}
+fox-mascot .mascot-run { position: absolute; left: -23%; bottom: 0; width: 146%; aspect-ratio: 1; background-repeat: no-repeat; }
