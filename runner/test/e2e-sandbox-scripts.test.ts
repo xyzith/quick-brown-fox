@@ -18,11 +18,11 @@ import {
 	sandboxRunner,
 	sandboxTeardown,
 	sandboxWorld,
-	scriptFile,
 	shIn,
 	shOutside,
 	shTicket,
 } from "./fixtures/sandbox.ts";
+import { putFile } from "./fixtures/util.ts";
 
 before(() => finishSetup("s-"));
 afterEach(sandboxTeardown);
@@ -59,10 +59,10 @@ printf '1..2\n# pass 2\n# fail 0\n'
 `;
 
 const seed = async (work: string) => {
-	await scriptFile(join(work, ".fox/test-unit"), suite("unit"));
-	await scriptFile(join(work, ".fox/test-e2e"), suite("e2e"));
-	await scriptFile(join(work, E2E_FILE), "");
-	await scriptFile(join(work, "probe.on"), "");
+	await putFile(join(work, ".fox/test-unit"), suite("unit"), 0o755);
+	await putFile(join(work, ".fox/test-e2e"), suite("e2e"), 0o755);
+	await putFile(join(work, E2E_FILE), "");
+	await putFile(join(work, "probe.on"), "");
 };
 
 for (const { kind, args } of [

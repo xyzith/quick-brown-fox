@@ -20,12 +20,7 @@ import {
 	stepsOf,
 	stepsScript,
 } from "./fixtures/sandbox.ts";
-import {
-	hubClock,
-	pairedKey,
-	weeklyDue,
-	weeklyRun,
-} from "./fixtures/sandbox-weekly.ts";
+import { hubClock, weeklyDue, weeklyRun } from "./fixtures/sandbox-weekly.ts";
 import { git, waitFor } from "./fixtures/util.ts";
 
 before(() => finishSetup("s-"));
@@ -38,11 +33,10 @@ async function checkRuns(
 ) {
 	const { clock, hub } = hubClock();
 	const w = await sandboxWorld({ hub });
-	const key = await pairedKey(w);
 	const sh = Buffer.from(script(w)).toString("base64");
 	await sandboxRunner(w, { fakeArgs: ["--fake-sh", sh] });
 	await before?.(w);
-	await weeklyDue(w, key, clock);
+	await weeklyDue(w, clock);
 	const sid = await waitFor(async () => {
 		const run = await weeklyRun(w);
 		assert.equal(run?.error, undefined, "the check runs");

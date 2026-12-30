@@ -96,11 +96,13 @@ export async function linkSharedConfig(
 		const from = join(shared, name);
 		const at = join(dir, name);
 		const here = lstatSync(at, { throwIfNoEntry: false });
-		if (here?.isSymbolicLink() && readlinkSync(at) === from) return;
-		if (here && !here.isSymbolicLink())
+		if (here?.isSymbolicLink()) {
+			if (readlinkSync(at) === from) return;
+			unlinkSync(at);
+		} else if (here) {
 			log(`claude config: ${at} was a link to ${from}; moved aside`);
-		if (here?.isSymbolicLink()) unlinkSync(at);
-		else if (here) renameSync(at, `${at}.replaced-${Date.now()}`);
+			renameSync(at, `${at}.replaced-${Date.now()}`);
+		}
 		symlinkSync(from, at);
 	};
 	for (const name of SHARED_CLAUDE_ENTRIES) {

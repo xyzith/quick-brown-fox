@@ -180,6 +180,9 @@ export async function finishTeardown() {
 	world = undefined;
 }
 
+/** The device key every world's runners trust (devices.json). */
+export const finishDeviceKey = () => deviceKey;
+
 /** A runner's devices.json, paired with these keys. */
 export const devicesJson = (keys: SigningKey[]) =>
 	JSON.stringify(
@@ -328,6 +331,7 @@ const PROC = fileURLToPath(new URL("./runner-proc.mjs", import.meta.url));
  * (`proc.kill("SIGKILL")`): what it started (a deploy) lives on, nothing
  * of it is left in this process. Resolves once the hub has it online; the
  * caller kills it when its world closes (`started` gets it at once).
+ * `env`: its whole env, instead of this process's.
  */
 export async function runnerProcess(
 	w: Pick<FinishWorld, "http" | "relay">,
@@ -336,13 +340,16 @@ export async function runnerProcess(
 		paths: RunnerPaths;
 		home: string;
 		repos?: typeof repos;
+		/** Fake claude's own options. */
+		fakeArgs?: string[];
 	},
 	started: (proc: ChildProcess) => void,
+	env: NodeJS.ProcessEnv = process.env,
 ) {
 	const proc = spawn(process.execPath, ["--import", "tsx", PROC], {
 		cwd: join(ROOT, "runner"),
 		env: {
-			...process.env,
+			...env,
 			FOX_RUNNER_PROC: JSON.stringify({
 				...o,
 				hubUrl: `${w.http.replace(/^http:/, "ws:")}/runner/ws`,

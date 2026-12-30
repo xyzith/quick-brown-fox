@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -494,9 +493,7 @@ describe("parseTicketArgs: draft", () => {
 });
 
 describe("runTests", () => {
-	const home = mkdtempSync(join(tmpdir(), "fox-box-"));
 	const box = emptyHomeSandbox();
-	after(() => rmSync(home, { recursive: true, force: true }));
 
 	test("runs .fox/test-<kind> from the repo top and counts its output", async () => {
 		tmp = await mkdtemp(join(tmpdir(), "fox-tests-"));

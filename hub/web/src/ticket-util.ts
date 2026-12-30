@@ -35,8 +35,8 @@ import {
 	RERUN_MS,
 	reservedFor,
 	resetText,
+	runnerProblem,
 	sameAccountAs,
-	setupProblem,
 	startBlock,
 	startBlockText,
 	takesWork,
@@ -390,7 +390,7 @@ export function startAgent(
 		able[0] ??
 		// The owner may name a runner that takes no new tickets (FOX-121).
 		(on
-			? (all.find((a) => !setupProblem(agentState(r, a).env)) ?? all[0])
+			? (all.find((a) => !runnerProblem(agentState(r, a).env)) ?? all[0])
 			: undefined)
 	);
 }

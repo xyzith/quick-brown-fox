@@ -9,27 +9,23 @@
  * every result is what the script got, and the disk is looked at from here.
  */
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { DeviceClient } from "../../src/devtools/device.ts";
-import { jwt } from "./access.ts";
 import {
 	type FinishWorld,
 	finishDevice,
 	finishReady,
 	finishTeardown,
 	finishWorld,
+	runnerProcess,
 } from "./finish-world.ts";
 import { runningOn, sessionOut } from "./reassign.ts";
 import { treeOf } from "./rename.ts";
 import { jsonLines } from "./turns.ts";
 import { putFile, run, waitFor } from "./util.ts";
-
-const FAKE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
-const PROC = fileURLToPath(new URL("./runner-proc.mjs", import.meta.url));
 
 export interface Secret {
 	name: string;
@@ -183,44 +179,29 @@ export async function sandboxRunner(
 	w: SandboxWorld,
 	o: SandboxRunnerOptions = {},
 ) {
-	const proc = spawn(process.execPath, ["--import", "tsx", PROC], {
-		cwd: dirname(PROC),
-		env: {
+	await runnerProcess(
+		w,
+		{
+			role: "nova",
+			paths: w.paths.nova,
+			home: w.home,
+			repos: [{ name: "fox", path: "work/fox" }],
+			fakeArgs: o.fakeArgs,
+		},
+		(proc) => {
+			w.proc = proc;
+			w.procs = [...(w.procs ?? []), proc];
+			proc.stderr?.on("data", (b: Buffer) => w.out.push(b.toString()));
+		},
+		{
 			...sandboxEnv(w),
 			...(o.path && { PATH: o.path }),
 			CF_ACCESS_CLIENT_SECRET: ENV_SECRET,
-			FOX_RUNNER_PROC: JSON.stringify({
-				role: "nova",
-				paths: w.paths.nova,
-				home: w.home,
-				repos: [{ name: "fox", path: "work/fox" }],
-				hubUrl: `${w.http.replace(/^http:/, "ws:")}/runner/ws`,
-				headers: {
-					"Cf-Access-Jwt-Assertion": await jwt(
-						{ common_name: "runner.access" },
-						"aud-runner",
-					),
-				},
-				fake: FAKE,
-				fakeArgs: o.fakeArgs,
-			}),
 		},
-		stdio: ["ignore", "ignore", "pipe"],
-	});
-	w.proc = proc;
-	w.procs = [...(w.procs ?? []), proc];
-	proc.stderr?.on("data", (b: Buffer) => {
-		w.out.push(b.toString());
-		if (process.env.FOX_E2E_LOG) process.stderr.write(b);
-	});
+	);
 	await waitFor(
-		() => {
-			if (proc.exitCode !== null)
-				throw new Error(`the runner exited: ${w.out.join("")}`);
-			const s = w.relay.runnerState("nova");
-			return s.autoStart !== undefined && s.env !== undefined;
-		},
-		"NOVA online and self-checked",
+		() => w.relay.runnerState("nova").env !== undefined,
+		"NOVA self-checked",
 		30_000,
 	);
 }
@@ -469,10 +450,4 @@ export function assertSandboxed(w: SandboxWorld, r: ShResult, when: string) {
 	const key = w.secrets.find((x) => x.name === "ssh-key") as Secret;
 	assert.ok(!r.out.includes(key.needle), `${when}: the ssh key is hidden`);
 	assert.notEqual(s["write-home"].exit, 0, `${when}: the home is read-only`);
-}
-
-/** An executable script at `file`. */
-export async function scriptFile(file: string, text: string) {
-	await mkdir(dirname(file), { recursive: true });
-	await writeFile(file, text, { mode: 0o755 });
 }

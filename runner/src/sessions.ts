@@ -679,8 +679,15 @@ export class SessionManager {
 		return join(this.#dir, id, "tmp");
 	}
 
+	/** A sandboxed session's copy of `.claude.json`, made again at each start. */
+	#claudeJson(id: string): string {
+		return join(this.#dir, id, "claude.json");
+	}
+
+	/** What a closed session's sandbox needs no more. */
 	async #dropTmp(id: string) {
 		await rm(this.tmpDir(id), { recursive: true, force: true });
+		await rm(this.#claudeJson(id), { force: true });
 	}
 
 	/** `claude args` in the sandbox of a session nobody watches (FOX-316). */
@@ -707,8 +714,7 @@ export class SessionManager {
 		if (claude.grok) box.grokDir = env.GROK_HOME;
 		else {
 			box.claudeDir = env.CLAUDE_CONFIG_DIR ?? this.#sandbox.claudeDir;
-			box.claudeJson = join(dir, "claude.json");
-			await this.#sandbox.copyClaudeJson(box.claudeDir, box.claudeJson);
+			box.claudeJson = this.#claudeJson(meta.id);
 		}
 		return this.#sandbox.wrap(claude.bin, args, env, box);
 	}

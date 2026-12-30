@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +12,6 @@ const git = (cwd: string, ...args: string[]) =>
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 	}).trim();
-const boxes = mkdtempSync(join(tmpdir(), "fox-box-"));
-after(() => rm(boxes, { recursive: true, force: true }));
 let tmp: string | undefined;
 after(() => (tmp ? rm(tmp, { recursive: true, force: true }) : undefined));
 

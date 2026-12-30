@@ -75,7 +75,7 @@ export interface Box {
 	/** The config dir of the agent CLI it runs. */
 	claudeDir?: string;
 	grokDir?: string;
-	/** Where its own copy of `.claude.json` goes (with claudeDir). */
+	/** Where its own copy of `.claude.json` is made (with claudeDir). */
 	claudeJson?: string;
 }
 
@@ -242,7 +242,7 @@ export class Sandbox {
 		const browsers = join(home, ".cache/ms-playwright");
 		if (existsSync(browsers)) bind("--ro-bind", real(browsers));
 
-		this.#agentDirs(box, hide, bind, m);
+		await this.#agentDirs(box, hide, bind, m);
 
 		if (this.#sharesTmp) bind("--bind", tmp);
 		for (const p of box.rw ?? []) bind("--bind", real(p));
@@ -255,13 +255,13 @@ export class Sandbox {
 		return m;
 	}
 
-	#agentDirs(
+	async #agentDirs(
 		box: Box,
 		hide: (dir: string) => void,
 		bind: (how: "--bind" | "--ro-bind", p: string, at?: string) => void,
 		m: string[],
 	) {
-		const shared = join(this.#home, ".claude");
+		const shared = this.claudeDir;
 		const grok = join(this.#home, ".grok");
 		const claudeDir = box.claudeDir && real(box.claudeDir);
 		const grokDir = box.grokDir && real(box.grokDir);
@@ -293,6 +293,12 @@ export class Sandbox {
 			for (const e of ["shell-snapshots", "session-env"])
 				if (existsSync(join(claudeDir, e)))
 					m.push("--tmpfs", join(claudeDir, e));
+			// It names MCP servers, i.e. commands to run, and claude writes it
+			// all the time: each session gets a copy of its own.
+			if (box.claudeJson) {
+				const at = await this.#copyClaudeJson(claudeDir, box.claudeJson);
+				if (existsSync(box.claudeJson)) bind("--bind", box.claudeJson, at);
+			}
 		}
 		if (grokDir) {
 			fill(grokDir, GROK_DIRS, GROK_FILES);
@@ -300,31 +306,21 @@ export class Sandbox {
 			for (const e of [...GROK_DIRS, ...Object.keys(GROK_FILES)])
 				if (existsSync(join(grokDir, e))) bind("--ro-bind", join(grokDir, e));
 		}
-		// It names MCP servers, i.e. commands to run, and claude writes it all
-		// the time: each session gets a copy of its own.
-		if (box.claudeJson && existsSync(box.claudeJson))
-			bind(
-				"--bind",
-				box.claudeJson,
-				this.#claudeJsonOf(box.claudeDir as string),
-			);
 	}
 
-	/** Where claude reads `.claude.json`: beside `~/.claude`, but inside any other config dir. */
-	#claudeJsonOf(claudeDir: string) {
-		const own = join(real(claudeDir), ".claude.json");
-		return real(claudeDir) === real(join(this.#home, ".claude"))
-			? real(join(this.#home, ".claude.json"))
-			: real(own);
-	}
-
-	/** Gives a session its copy of `.claude.json` at `to` (nothing to copy: none). */
-	async copyClaudeJson(claudeDir: string, to: string) {
-		const from = this.#claudeJsonOf(claudeDir);
+	/**
+	 * Copies the `.claude.json` of `claudeDir` (its real path) to `to`, if
+	 * there is one; returns where claude reads it: beside `~/.claude`, but
+	 * inside any other config dir.
+	 */
+	async #copyClaudeJson(claudeDir: string, to: string): Promise<string> {
+		const dir = claudeDir === real(this.claudeDir) ? this.#home : claudeDir;
+		const from = real(join(dir, ".claude.json"));
 		// Missing in a config dir of its own, a session could else put one there.
-		if (from.startsWith(`${real(claudeDir)}/`))
+		if (inside(claudeDir, from))
 			tryMake(() => writeFileSync(from, "{}\n", { flag: "wx", mode: 0o600 }));
 		if (existsSync(from)) await copyFile(from, to);
+		return from;
 	}
 
 	/**

@@ -12,13 +12,13 @@ import { type Sandbox, withTmp } from "./sandbox.ts";
 
 const run = promisify(execFile);
 
-/** A session's own git worktree, recorded in its meta.json. */
 /**
  * `git status` of a checkout a sandboxed session wrote in: never looks into a
  * nested repo, whose config could name a command that git would run out here.
  */
 export const STATUS = ["status", "--porcelain", "--ignore-submodules=dirty"];
 
+/** A session's own git worktree, recorded in its meta.json. */
 export interface Worktree {
 	/** Main repo top level the worktree was added from. */
 	repo: string;

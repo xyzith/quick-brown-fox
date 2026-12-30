@@ -25,18 +25,13 @@ import {
 	sandboxRunnerKilled,
 	sandboxTeardown,
 	sandboxWorld,
-	scriptFile,
 	shOutside,
 	shResult,
 	shText,
 } from "./fixtures/sandbox.ts";
-import {
-	hubClock,
-	pairedKey,
-	weeklyDue,
-	weeklyRun,
-} from "./fixtures/sandbox-weekly.ts";
+import { hubClock, weeklyDue, weeklyRun } from "./fixtures/sandbox-weekly.ts";
 import { jsonLines } from "./fixtures/turns.ts";
+import { putFile } from "./fixtures/util.ts";
 
 before(() => finishSetup("s-", { web: true }));
 afterEach(sandboxTeardown);
@@ -58,9 +53,10 @@ async function pathWithout(w: SandboxWorld) {
 /** A PATH whose bwrap fails as it does where user namespaces are off. */
 async function pathBroken(w: SandboxWorld) {
 	const dir = join(w.dir, "bin");
-	await scriptFile(
+	await putFile(
 		join(dir, "bwrap"),
 		"#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+		0o755,
 	);
 	return `${dir}:${NODE}:/usr/bin:/bin`;
 }
@@ -85,7 +81,6 @@ for (const { what, path, probe } of [
 	test(`a runner with ${what} says why on the page, and starts no ticket and no weekly check, sandboxed or not [FOX-316 AC6]`, async () => {
 		const { clock, hub } = hubClock();
 		const w = await sandboxWorld({ hub });
-		const key = await pairedKey(w);
 		const PATH = await path(w);
 		const bwrap = "bwrap --ro-bind / / true";
 		const without = await shOutside(w, `PATH='${PATH}'; ${bwrap}`);
@@ -97,7 +92,7 @@ for (const { what, path, probe } of [
 			prompt: shText("echo started"),
 		});
 		await sandboxRunner(w, { path: PATH, fakeArgs: ["--fake-log", log] });
-		await weeklyDue(w, key, clock);
+		await weeklyDue(w, clock);
 		const d = await sandboxDevice(w);
 		const chat = await d.command("session.create", {
 			cwd: w.home,

@@ -3,14 +3,9 @@
  * moves, and settings signed by a device NOVA is paired with.
  */
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import {
-	generateSigningKey,
-	signWeeklyConfig,
-	type WeeklyState,
-} from "@fox/shared";
+import { signWeeklyConfig, type WeeklyState } from "@fox/shared";
 import { ownerHeaders } from "./access.ts";
+import { finishDeviceKey } from "./finish-world.ts";
 import type { SandboxWorld } from "./sandbox.ts";
 
 const MINUTE = 60_000;
@@ -27,25 +22,14 @@ const headers = async () => ({
 	"Content-Type": "application/json",
 });
 
-/** One more device paired with NOVA; before the runner starts. */
-export async function pairedKey(w: SandboxWorld) {
-	const key = await generateSigningKey();
-	const file = join(w.paths.nova.configDir, "devices.json");
-	const devices = JSON.parse(await readFile(file, "utf8")) as object[];
-	devices.push({ kid: key.kid, pub: key.pub, name: "pad", pairedAt: "x" });
-	await writeFile(file, JSON.stringify(devices), { mode: 0o600 });
-	return key;
-}
-
 /** The weekly check of `fox` on NOVA comes due: set some minutes ahead, then the clock moved past it. */
 export async function weeklyDue(
 	w: SandboxWorld,
-	key: Awaited<ReturnType<typeof pairedKey>>,
 	clock: ReturnType<typeof hubClock>["clock"],
 ) {
 	const at = new Date(Math.ceil(clock.now() / MINUTE) * MINUTE + 10 * MINUTE);
 	const two = (n: number) => String(n).padStart(2, "0");
-	const config = await signWeeklyConfig(key, {
+	const config = await signWeeklyConfig(finishDeviceKey(), {
 		runner: "nova",
 		day: at.getDay(),
 		time: `${two(at.getHours())}:${two(at.getMinutes())}`,
