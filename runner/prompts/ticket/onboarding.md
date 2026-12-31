@@ -39,7 +39,7 @@ Every `.fox/` script a runner runs, and the ticket's session itself, runs in a b
 - Writable: the checkout, `/tmp` (the run's own, empty directory, also `TMPDIR`) and the package caches `~/.npm`, `~/.cache` (except Playwright's browsers in `~/.cache/ms-playwright`) and `~/.cargo`'s `registry` and `git`. The rest of home is read-only, so a script cannot install a tool there: a tool the repo needs on every runner is a manual step (`ticket manual`).
 - Not there: `~/.ssh`, the `gh` login, `~/.git-credentials`, `~/.netrc`, and the ticket system's own settings and data. A script cannot fetch from or push to a remote that needs a login.
 - Not possible: `sudo`, `systemctl --user`, D-Bus, a program of a Windows host, seeing or ending a process outside. When the script ends, whatever it left running ends too.
-- git: commits work, the repo's `.git/config` and hooks cannot be changed. What needs more than a commit fails: `git worktree add`, `git submodule update --init`, `git branch -D`, `git gc`. Tests that need those make a repo of their own under `TMPDIR`.
+- git: commits work, the repo's `.git/config` and hooks cannot be changed. What needs more than a commit fails: `git worktree add`, `git submodule update --init`, `git branch -D`, `git gc`. Tests that need those make a repo of their own under `TMPDIR`. `git cherry-pick` and `git rebase` do their work but report that `packed-refs.lock` cannot be created and leave `CHERRY_PICK_HEAD`; when `git log` shows the commits are there, clear it with `rm -f "$(git rev-parse --git-path CHERRY_PICK_HEAD)"`.
 - The network works as usual, a port on `127.0.0.1` is the machine's.
 
 The Claude cloud runs the same scripts without this sandbox. The deploy script is not in it either.

@@ -6,6 +6,7 @@ import {
 	type Stats,
 } from "node:fs";
 import {
+	lstat,
 	mkdir,
 	open,
 	readdir,
@@ -63,7 +64,7 @@ import {
 	weeklyRules,
 	workerTicketPrompt,
 } from "./manager.ts";
-import type { Box, Boxed, Sandbox } from "./sandbox.ts";
+import { type Box, type Boxed, removeTree, type Sandbox } from "./sandbox.ts";
 import { shellQuote } from "./shell.ts";
 import { ensurePrivateDir, writePrivate } from "./store.ts";
 import { writeTicketPlugin } from "./ticket-prompt.ts";
@@ -661,6 +662,9 @@ export class SessionManager {
 	 */
 	async saveReferences(id: string, images: readonly ImageAttachment[]) {
 		const dir = join(this.artDir(id), "reference");
+		// A link the session put there would lead out of its sandbox.
+		if (!(await lstat(dir).catch(() => undefined))?.isDirectory())
+			await rm(dir, { force: true });
 		if (images.length) await mkdir(dir, { recursive: true, mode: 0o700 });
 		if (existsSync(dir))
 			for (const f of await readdir(dir))
@@ -686,7 +690,7 @@ export class SessionManager {
 
 	/** What a closed session's sandbox needs no more. */
 	async #dropTmp(id: string) {
-		await rm(this.tmpDir(id), { recursive: true, force: true });
+		await removeTree(this.tmpDir(id));
 		await rm(this.#claudeJson(id), { force: true });
 	}
 
@@ -1335,6 +1339,11 @@ export class SessionManager {
 		});
 		const exited = new Promise<void>((resolve) => {
 			child.once("exit", async (code, signal) => {
+				// What a sandboxed claude left running: its /tmp may go now.
+				if (isSandboxed(meta) && child.pid)
+					try {
+						process.kill(-child.pid, "SIGKILL");
+					} catch {}
 				await tail.stop();
 				this.#live.delete(id);
 				for (const done of [...live.controls.values()]) done(undefined);
@@ -1413,7 +1422,7 @@ export class SessionManager {
 			for (const id of group) {
 				const wt = metas.get(id)?.worktree;
 				if (wt && (await dropWorktreeDir(wt))) out.worktrees.push(wt.path);
-				await rm(join(this.#dir, id), { recursive: true, force: true });
+				await removeTree(join(this.#dir, id));
 				this.#tailChecked.delete(id);
 				out.sessions.push(id);
 			}

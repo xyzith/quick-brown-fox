@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, stat, utimes } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { TestKind } from "@fox/shared";
@@ -47,9 +47,9 @@ export const topOf = (cwd: string) =>
  * tracked change (staged or not) and untracked file that is not ignored.
  * Like `git stash create`, but nothing in the worktree, its index or its
  * refs changes: the tree is built in a copy of the index. The message
- * names the job, so two jobs of the same state are two commits. The adding
- * is done in the sandbox: git looks into a nested repo a session may have
- * made, and runs what that one's config names.
+ * names the job, so two jobs of the same state are two commits. Copying and
+ * adding are done in the sandbox: a session may have made the index a link to
+ * a secret, or a nested repo whose config names what git runs.
  */
 export async function snapshot(
 	sandbox: Sandbox,
@@ -64,17 +64,18 @@ export async function snapshot(
 	]);
 	return withTmp(async (dir) => {
 		const tmpIndex = join(dir, "index");
-		// The copy keeps the index's mtime: git trusts an entry's stat data
+		// The copy keeps the index's mtime (-p): git trusts an entry's stat data
 		// only for files older than the index, so a fresh mtime would hide a
 		// same-size edit made in the index's second (racy git).
-		const st = await stat(index).catch(() => undefined);
-		if (st) {
-			await copyFile(index, tmpIndex);
-			await utimes(tmpIndex, st.atime, st.mtime);
-		}
 		const env = { GIT_INDEX_FILE: tmpIndex };
-		const add = 'GIT_INDEX_FILE="$TMPDIR/index" git add -A';
-		const b = await sandbox.script(top, ["-c", add], { ...process.env }, dir);
+		const add =
+			'set -e; if [ -e "$1" ]; then cp -p "$1" "$TMPDIR/index"; fi; GIT_INDEX_FILE="$TMPDIR/index" git add -A';
+		const b = await sandbox.script(
+			top,
+			["-c", add, "add", index],
+			{ ...process.env },
+			dir,
+		);
 		await run(b.bin, b.args, { cwd: top, env: b.env, timeout: 120_000 });
 		const tree = await git(top, ["write-tree"], env);
 		return await git(

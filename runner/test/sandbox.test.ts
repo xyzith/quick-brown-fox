@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type Box, Sandbox } from "../src/sandbox.ts";
+import { type Box, removeTree, Sandbox } from "../src/sandbox.ts";
+import { snapshot } from "../src/test-job.ts";
 import { git, gitRepo } from "./fixtures/util.ts";
 
 /** Not under /tmp, where a runner's state never is: git-ignored, and writable. */
@@ -108,6 +112,74 @@ describe("sandbox (FOX-316)", () => {
 		assert.equal((await run("echo 1 > x", { tree: undefined })).ok, false);
 		const r = await run("echo 1 > given", { tree: undefined, rw: [tree] });
 		assert.ok(r.ok, r.out);
+	});
+
+	test("a plain file named like a runner's dir is hidden too", async () => {
+		const log = join(home, ".local/state/fox-runner.log");
+		writeFileSync(log, "secret");
+		const r = await run(`cat ${log}; echo ran`);
+		rmSync(log);
+		assert.ok(r.ok, r.out);
+		assert.doesNotMatch(r.out, /secret/);
+	});
+
+	test("of claude's transcripts only its own project's can be written", async () => {
+		const claudeDir = join(home, ".claude");
+		const other = join(claudeDir, "projects/other/memory");
+		mkdirSync(other, { recursive: true });
+		const own = join(claudeDir, "projects", tree.replace(/[^A-Za-z0-9]/g, "-"));
+		const r = await run(`echo 1 > ${own}/a.jsonl`, { claudeDir });
+		assert.ok(r.ok, r.out);
+		for (const p of [`${other}/x`, `${claudeDir}/projects/x`])
+			assert.equal((await run(`echo 1 > ${p}`, { claudeDir })).ok, false, p);
+	});
+
+	test("what a script leaves running ends with it", async () => {
+		const own = join(dir, "script-tmp");
+		mkdirSync(own);
+		const b = await sandbox.script(
+			tree,
+			["-c", "sleep 60 & echo done"],
+			{ ...process.env, HOME: home },
+			own,
+		);
+		// execFile waits for the output to close: the sleep would hold it open.
+		const out = await new Promise<string>((res, rej) =>
+			execFile(b.bin, b.args, { env: b.env, timeout: 20_000 }, (e, stdout) =>
+				e ? rej(e) : res(stdout),
+			),
+		);
+		assert.equal(out, "done\n");
+	});
+
+	test("a snapshot does not follow an index that is a link to a secret", async () => {
+		const index = git(
+			tree,
+			"rev-parse",
+			"--path-format=absolute",
+			"--git-path",
+			"index",
+		).trim();
+		const kept = readFileSync(index);
+		// Read outside, this fails as an index; inside there is nothing there.
+		writeFileSync(join(home, ".ssh/index"), "secret".repeat(20));
+		rmSync(index);
+		symlinkSync(join(home, ".ssh/index"), index);
+		try {
+			await snapshot(sandbox, tree, "job1");
+		} finally {
+			rmSync(index);
+			writeFileSync(index, kept);
+		}
+	});
+
+	test("a tree with read-only dirs is removed", async () => {
+		const t = join(dir, "ro-tree");
+		mkdirSync(join(t, "mod"), { recursive: true });
+		writeFileSync(join(t, "mod/f"), "");
+		chmodSync(join(t, "mod"), 0o500);
+		await removeTree(t);
+		assert.equal(readdirSync(dir).includes("ro-tree"), false);
 	});
 
 	test("the runner's secrets are not in the environment", async () => {

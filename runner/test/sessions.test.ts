@@ -10,6 +10,7 @@ import {
 	rename,
 	rm,
 	stat,
+	symlink,
 	utimes,
 	writeFile,
 } from "node:fs/promises";
@@ -775,6 +776,17 @@ describe("questions (can_use_tool)", () => {
 			await q.saveReferences(art, [img("three", "jpeg")]);
 			assert.deepEqual((await readdir(dir)).sort(), ["1.jpeg", "subject.png"]);
 			assert.equal(await readFile(join(dir, "1.jpeg"), "utf8"), "three");
+			// A link the session made there is dropped, not followed (FOX-316).
+			const elsewhere = await mkdtemp(join(tmp, "elsewhere-"));
+			await writeFile(join(elsewhere, "1.png"), "the owner's");
+			await rm(dir, { recursive: true });
+			await symlink(elsewhere, dir);
+			await q.saveReferences(art, [img("four", "png")]);
+			assert.equal(
+				await readFile(join(elsewhere, "1.png"), "utf8"),
+				"the owner's",
+			);
+			assert.equal(await readFile(join(dir, "1.png"), "utf8"), "four");
 		} finally {
 			await q.closeAll();
 		}

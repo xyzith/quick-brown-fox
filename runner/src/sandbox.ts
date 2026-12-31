@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	realpathSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
@@ -57,7 +58,7 @@ const CACHES = [".npm", ".cache", ".cargo/registry", ".cargo/git"];
  * something claude runs or obeys later, outside the sandbox: read-only.
  */
 const CLAUDE_STATE =
-	/^(\.credentials\.json|\.claude\.json|projects|sessions|session-env|shell-snapshots|todos|tasks|teams|jobs|plans|history\.jsonl|file-history|paste-cache|image-cache|uploads|debug|cache|downloads|telemetry|statsig|stats-cache\.json|backups|\.last-.*|.*\.lock)$/;
+	/^(\.credentials\.json|\.claude\.json|sessions|session-env|shell-snapshots|todos|tasks|teams|jobs|plans|history\.jsonl|file-history|paste-cache|image-cache|uploads|debug|cache|downloads|telemetry|statsig|stats-cache\.json|backups|\.last-.*|.*\.lock)$/;
 const GROK_DIRS = ["hooks", "skills", "commands", "rules", "plugins"];
 const GROK_FILES = { "config.toml": "", "AGENTS.md": "" };
 /** All a session of another Grok home needs of `~/.grok`: the program. */
@@ -85,6 +86,12 @@ export interface Boxed {
 	env: NodeJS.ProcessEnv;
 }
 
+type Bind = (
+	how: "--bind" | "--ro-bind" | "--ro-bind-try",
+	p: string,
+	at?: string,
+) => void;
+
 const real = (p: string) => (existsSync(p) ? realpathSync(p) : p);
 const inside = (dir: string, p: string) => p === dir || p.startsWith(`${dir}/`);
 
@@ -103,6 +110,19 @@ async function gitDirs(top: string) {
 }
 
 /**
+ * Removes `dir`, read-only dirs in it too: tools make those (a Go module
+ * cache), and what a sandbox left must not stop its session's cleanup.
+ */
+export async function removeTree(dir: string): Promise<void> {
+	const go = () => rm(dir, { recursive: true, force: true, maxRetries: 5 });
+	await go().catch(async (e: NodeJS.ErrnoException) => {
+		if (e.code !== "EACCES") throw e;
+		await exec("chmod", ["-R", "u+rwX", dir]);
+		await go();
+	});
+}
+
+/**
  * A temp dir for one sandboxed run, removed however it ends (FOX-299).
  * A short name: tests open unix sockets in there, whose paths are limited.
  */
@@ -112,7 +132,7 @@ export async function withTmp<T>(run: (tmp: string) => Promise<T>): Promise<T> {
 		return await run(tmp);
 	} finally {
 		// A failed removal must not cost the run its result.
-		await rm(tmp, { recursive: true, force: true, maxRetries: 5 }).catch((e) =>
+		await removeTree(tmp).catch((e) =>
 			console.error(`could not remove the temp dir ${tmp}:`, e),
 		);
 	}
@@ -177,9 +197,19 @@ export class Sandbox {
 		};
 	}
 
-	/** What to spawn for a repo's own script: bash with `args` in the checkout `top`. */
-	script(top: string, args: string[], env: NodeJS.ProcessEnv, tmp: string) {
-		return this.wrap("bash", args, env, { cwd: top, tree: top, tmp });
+	/**
+	 * What to spawn for a repo's own script: bash with `args` in the checkout
+	 * `top`. What it leaves running ends with it (or with the runner): that
+	 * would keep its output open, and its port taken.
+	 */
+	async script(
+		top: string,
+		args: string[],
+		env: NodeJS.ProcessEnv,
+		tmp: string,
+	): Promise<Boxed> {
+		const b = await this.wrap("bash", args, env, { cwd: top, tree: top, tmp });
+		return { ...b, args: ["--die-with-parent", ...b.args] };
 	}
 
 	/** A path as a sandboxed session names it → the same file outside. */
@@ -200,20 +230,23 @@ export class Sandbox {
 	async #mounts(box: Box): Promise<string[]> {
 		const home = this.#home;
 		const m = [...BASE];
-		const bind = (how: "--bind" | "--ro-bind", p: string, at = p) =>
-			m.push(how, p, at);
+		const bind: Bind = (how, p, at = p) => m.push(how, p, at);
 		const sealed: string[] = [];
-		/** Shows `dir` empty; binds made in it later stay writable. */
+		/** Shows `dir` empty (a file: unreadable); binds made in it later stay writable. */
 		const hide = (dir: string) => {
 			const at = real(dir);
 			if (sealed.includes(at) || !existsSync(at)) return;
+			if (!statSync(at).isDirectory())
+				return bind("--ro-bind", "/dev/null", at);
 			m.push("--tmpfs", at);
 			sealed.push(at);
 		};
 
 		// Names are looked up through /etc/resolv.conf, often a link into /run.
 		const resolv = real("/etc/resolv.conf");
-		if (inside("/run", resolv)) bind("--ro-bind", dirname(resolv));
+		// Its dir, so that a new one shows; never all of /run.
+		if (inside("/run", resolv))
+			bind("--ro-bind", dirname(resolv) === "/run" ? resolv : dirname(resolv));
 		if (existsSync("/mnt/wslg")) m.push("--tmpfs", "/mnt/wslg");
 
 		const tmp = real(box.tmp);
@@ -258,7 +291,7 @@ export class Sandbox {
 	async #agentDirs(
 		box: Box,
 		hide: (dir: string) => void,
-		bind: (how: "--bind" | "--ro-bind", p: string, at?: string) => void,
+		bind: Bind,
 		m: string[],
 	) {
 		const shared = this.claudeDir;
@@ -283,12 +316,23 @@ export class Sandbox {
 		const protect = (dir: string, state: RegExp) => {
 			for (const e of readdirSync(dir))
 				if (!state.test(e) && !lstatSync(join(dir, e)).isSymbolicLink())
-					bind("--ro-bind", join(dir, e));
+					// "try": another claude's temp file may be gone by now.
+					bind("--ro-bind-try", join(dir, e));
 		};
 		if (claudeDir) {
 			fillClaudeConfig(claudeDir);
 			bind("--bind", claudeDir);
+			// Of the transcripts its own project's: the others' dirs hold the
+			// memory that claude loads in the owner's chats.
+			const own = join(
+				claudeDir,
+				"projects",
+				real(box.cwd).replace(/[^A-Za-z0-9]/g, "-"),
+			);
+			mkdirSync(own, { recursive: true, mode: 0o700 });
 			protect(claudeDir, CLAUDE_STATE);
+			bind("--ro-bind", dirname(own));
+			bind("--bind", own);
 			// Shell code each session sources: never another session's.
 			for (const e of ["shell-snapshots", "session-env"])
 				if (existsSync(join(claudeDir, e)))
@@ -328,10 +372,7 @@ export class Sandbox {
 	 * of `.git` (config, hooks, other worktrees) says what git runs, outside
 	 * too; so do the files that name a worktree's git dir.
 	 */
-	async #worktree(
-		tree: string,
-		bind: (how: "--bind" | "--ro-bind", p: string) => void,
-	) {
+	async #worktree(tree: string, bind: Bind) {
 		const { own, common } = await gitDirs(tree);
 		bind("--bind", tree);
 		if (existsSync(common)) bind("--ro-bind", common);
