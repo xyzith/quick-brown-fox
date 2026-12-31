@@ -43,7 +43,7 @@ function totalText(total: AgentView["total"]): string {
  * It stands in the form of `<fox-runner-card>`, whose one Save saves these
  * boxes too (FOX-303): the card sets `view` and `command` and reads what was
  * edited from `settings` (the hub's) and `label` (the runner's). The section
- * fires `fox-runner-error` for the delete command's error ("" once it
+ * fires `fox-runner-error` for the delete command's error (no text once it
  * works). Built once and updated in place: the boxes keep what is typed.
  */
 export class FoxAgentDetails extends HTMLElement {

@@ -9,14 +9,17 @@ export type ToastTone = "bad" | "good" | "info";
 /**
  * <fox-toast> (FOX-86): one message floating at the bottom centre of the
  * viewport, with a dismiss button (an x icon; focusable, Enter / Space) that hides it and fires
- * `fox-toast-dismiss`. Generic (no hub types): the caller sets `message`
+ * `fox-toast-dismiss`, and before it a button named `action` ("" = none)
+ * that fires `fox-toast-action`. Generic (no hub types): the caller sets `message`
  * ("" = hidden) and `tone`; which message wins is the caller's (see
  * `ToastFeed`). Hidden (`hidden`) while there is nothing to show.
  */
 export class FoxToast extends HTMLElement {
 	#root: ShadowRoot | undefined;
 	#message = "";
+	#action = "";
 	readonly #text = el("p.text", { role: "alert" });
+	readonly #act = el("button.action", { type: "button" });
 	readonly #x = el(
 		"button.x",
 		{ type: "button", "aria-label": "Dismiss" },
@@ -32,7 +35,12 @@ export class FoxToast extends HTMLElement {
 				new CustomEvent("fox-toast-dismiss", { detail: null, bubbles: true }),
 			);
 		};
-		this.#root.append(stylesheet("toast.css"), this.#text, this.#x);
+		this.#act.onclick = () => {
+			this.dispatchEvent(
+				new CustomEvent("fox-toast-action", { detail: null, bubbles: true }),
+			);
+		};
+		this.#root.append(stylesheet("toast.css"), this.#text, this.#act, this.#x);
 		this.#render();
 	}
 
@@ -45,6 +53,12 @@ export class FoxToast extends HTMLElement {
 		this.#render();
 	}
 
+	/** The label of the button next to the message ("" = no button). */
+	set action(label: string) {
+		this.#action = label;
+		this.#render();
+	}
+
 	set tone(t: ToastTone) {
 		this.setAttribute("tone", t);
 	}
@@ -52,6 +66,8 @@ export class FoxToast extends HTMLElement {
 	#render() {
 		if (!this.#root) return;
 		setText(this.#text, this.#message);
+		setText(this.#act, this.#action);
+		this.#act.hidden = !this.#action;
 		this.hidden = !this.#message;
 	}
 }
@@ -65,5 +81,7 @@ declare global {
 	interface HTMLElementEventMap {
 		/** The toast's dismiss button was pressed (it hid itself). */
 		"fox-toast-dismiss": CustomEvent<null>;
+		/** The button next to the message was pressed. */
+		"fox-toast-action": CustomEvent<null>;
 	}
 }

@@ -238,7 +238,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/runner-card.ts`
 - DOM：light
 - 用途：Runner 分頁裡一台 runner（一筆配對紀錄，FOX-106）的卡（FOX-105，`article.runner-card[data-runner]`，可聚焦）。FOX-165 起卡上只有拖拉握把（`.grip`）、名稱、在線、Auto-start 狀態與開關、「Prepare to shut down」（FOX-262，簽章送 `runner.shutdown`；準備中狀態改顯示「preparing to shut down · N busy」，歸零為「safe to shut down」）、這台的 agent（FOX-177：`div.runner-agents` 裡每個 agent 一個 `<fox-agent-card>`，登入流程在那裡；沒有時「No agents yet」）、「Kind」下拉（claude／grok，FOX-175）與「Add agent」（簽章送 `agent.add {kind}`）與「Details」；卡片上這台自己的部分兩排：名稱、在線、Claude CLI 版本與 Details 一排，Auto-start 狀態與兩顆按鈕一排（FOX-303）。其餘在 Details 開的 modal `<dialog.runner-dialog>`（就地更新，打到一半的字不被蓋掉）：名稱與「Rename」（開出名稱表單，Save／Cancel；重名由 hub 拒絕，原因進分頁 toast）、在線、配對碼、一個設定表單（FOX-303）：同時執行上限（1～5）、同時執行的測試 job 上限（FOX-122，同樣 1～5）、封存對話的保留天數（FOX-108）、處理哪些 repo（FOX-149）、每個 agent 一段 `<fox-agent-details>`（FOX-224；能力在 `fox-ability-matrix`），共用一顆「Save」：沒有改動時停用，一次存所有改過的欄位（hub 的設定一個請求，全存或全不存；`runner.retention` 與 `agent.label` 是簽章指令，有改才送），沒存成的欄位保留打的值，原因進 toast；範圍外紅框並由 `fox-form-invalid` 說明範圍。還有「Pair with this browser」與撤銷。
-- 介面：property `record: PairedRunner`（這台的配對紀錄；唯讀 `runner` 是它的 id）、`view: RunnerCardView`（`{online, autoStart?, agents, limit?, testLimit?, repos?, commands}`，`repos`＝每個名單上的 repo 與這台是否處理它（FOX-149），`commands`＝這個瀏覽器能對它下指令）、`command?: RunnerCommand`（簽章送 `runner.autostart`、`runner.shutdown`、`runner.retention`、`agent.add`、`agent.delete`、`agent.label`、`runner.login` 給這台）、`pairable: boolean`；唯讀 `detailsOpen`（dialog 開著；`fox-runners` 重排時不移動這張）；event `fox-runner-settings`（FOX-303，`{runner, settings: RunnerSettings}`，只帶改過的）、`fox-runner-rename`（`{runner, name}`，聽的一方交回的 promise 成功時為 true，表單就收起）、`fox-runner-revoke`（pub）（這些以 `request` 發出，聽的一方用 `answer` 交回請求的 promise）、`fox-runner-pair`（`RunnerId`）、`fox-runner-error`（`string`，對 runner 的指令失敗的原因，"" ＝成功，`fox-runners` 交給 toast）。
+- 介面：property `record: PairedRunner`（這台的配對紀錄；唯讀 `runner` 是它的 id）、`view: RunnerCardView`（`{online, autoStart?, agents, limit?, testLimit?, repos?, commands}`，`repos`＝每個名單上的 repo 與這台是否處理它（FOX-149），`commands`＝這個瀏覽器能對它下指令）、`command?: RunnerCommand`（簽章送 `runner.autostart`、`runner.shutdown`、`runner.retention`、`agent.add`、`agent.delete`、`agent.label`、`runner.login` 給這台）、`pairable: boolean`；唯讀 `detailsOpen`（dialog 開著；`fox-runners` 重排時不移動這張）；event `fox-runner-settings`（FOX-303，`{runner, settings: RunnerSettings}`，只帶改過的）、`fox-runner-rename`（`{runner, name}`，聽的一方交回的 promise 成功時為 true，表單就收起）、`fox-runner-revoke`（pub）（這些以 `request` 發出，聽的一方用 `answer` 交回請求的 promise）、`fox-runner-pair`（`RunnerId`）、`fox-runner-error`（`RunnerErrorDetail`（`runner-command.ts`）：`text` 是對 runner 的指令失敗的原因，"" ＝成功；`pair` 是因為沒和這個瀏覽器配對而拒絕的 runner（FOX-344），`fox-runners` 交給 toast，有 `pair` 時附「Pair with this browser」）；method `closeDetails()`。
 
 ### `fox-runners`
 
@@ -273,7 +273,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/toast.ts`
 - DOM：shadow（通用 widget：不帶領域知識，樣式在 `hub/web/assets/toast.css`）
 - 用途：分頁的提示（FOX-86）：一條訊息浮在視窗底部置中，帶關閉鈕（x 圖示，FOX-85；可聚焦，Enter／Space 可按）關掉這一條；沒有訊息時 `hidden`。每個分頁各放一個，由 `ToastFeed`（`toast-feed.ts`）決定顯示哪一條；分頁不在畫面上時跟著不見。
-- 介面：property `message: string`（"" ＝隱藏）、`tone: ToastTone`（attribute `tone`，`bad`：錯誤，`good`：成功，FOX-205，`info`：目前狀態，FOX-276）；event `fox-toast-dismiss`（`null`，按了關閉，toast 已自己隱藏）。
+- 介面：property `message: string`（"" ＝隱藏）、`tone: ToastTone`（attribute `tone`，`bad`：錯誤，`good`：成功，FOX-205，`info`：目前狀態，FOX-276）、`action: string`（訊息旁按鈕的文字，"" ＝沒有按鈕，FOX-344）；event `fox-toast-dismiss`（`null`，按了關閉，toast 已自己隱藏）、`fox-toast-action`（`null`，按了那顆按鈕）。
 
 ### `fox-test-places`
 

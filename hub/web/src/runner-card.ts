@@ -26,9 +26,13 @@ import {
 } from "./dom.ts";
 import { formText } from "./form.ts";
 import { HubValue } from "./hub-value.ts";
-import { type RunnerCommand, runCommand } from "./runner-command.ts";
+import {
+	emitErrors,
+	NotPairedError,
+	type RunnerCommand,
+	runCommand,
+} from "./runner-command.ts";
 import type { PairedRunner } from "./runners.ts";
-import { emit } from "./ticket-util.ts";
 
 /** What the page knows of a runner now (the hub's {t:"runner"} frame). */
 export interface RunnerCardView {
@@ -196,6 +200,9 @@ export class FoxRunnerCard extends HTMLElement {
 	/** The details dialog is open (a reorder must not move this card then). */
 	get detailsOpen(): boolean {
 		return this.#dialog.open;
+	}
+	closeDetails() {
+		this.#dialog.close();
 	}
 	set view(v: RunnerCardView) {
 		this.#view = v;
@@ -394,16 +401,17 @@ export class FoxRunnerCard extends HTMLElement {
 				}),
 			...commands.map(({ what, send }) =>
 				send().catch((e: Error) => {
+					// The same for every setting: said once, as it is.
+					if (e instanceof NotPairedError) throw e;
 					throw new Error(`${what}: ${e.message}`);
 				}),
 			),
 		]);
 		const errors = saved.flatMap((s) =>
-			s.status === "rejected" ? [(s.reason as Error).message] : [],
+			s.status === "rejected" ? [s.reason as Error] : [],
 		);
 		// After the hub's reload, which clears the toast.
-		if (errors.length || !settings)
-			emit(this, "fox-runner-error", errors.join("; "));
+		if (errors.length || !settings) emitErrors(this, errors);
 	}
 
 	/** Save is on while a box differs from what the hub or runner has. */
@@ -571,7 +579,6 @@ export class FoxRunnerCard extends HTMLElement {
 	#pairButton(): HTMLElement {
 		const b = el("button.small", {}, "Pair with this browser");
 		b.onclick = () => {
-			this.#dialog.close();
 			this.dispatchEvent(
 				new CustomEvent<RunnerId>("fox-runner-pair", {
 					detail: this.runner,

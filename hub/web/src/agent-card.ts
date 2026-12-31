@@ -60,7 +60,7 @@ function loginText(c: RunnerClaude | undefined, online: boolean): string {
  * (FOX-224).
  *
  * `<fox-runner-card>` sets `view` and `command`; the section fires
- * `fox-runner-error` for a command's error ("" once one works). Built once
+ * `fox-runner-error` for a command's error (no text once one works). Built once
  * and updated in place: the code box keeps what is typed.
  */
 export class FoxAgentCard extends HTMLElement {

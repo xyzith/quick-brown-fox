@@ -3,12 +3,19 @@ import { type FoxForm, watchFormProblems } from "./form.ts";
 import type { ToastTone } from "./toast.ts";
 import "./toast.ts";
 
+/** A button next to a message (FOX-344). */
+export interface ToastAction {
+	label: string;
+	run: () => void;
+}
+
 /** One message the toast may show, until replaced or dismissed. */
 interface Entry {
 	text: string;
 	/** The owner pressed dismiss while it showed. */
 	dismissed: boolean;
 	tone: ToastTone;
+	action?: ToastAction;
 }
 
 const entry = (text: string, tone: ToastTone = "bad"): Entry => ({
@@ -69,11 +76,14 @@ export class ToastFeed {
 			if (this.#shown) this.#shown.dismissed = true;
 			this.#render();
 		});
+		this.toast.addEventListener("fox-toast-action", () =>
+			this.#shown?.action?.run(),
+		);
 	}
 
-	/** The newest action's error ("" = it succeeded, or the host reloaded fine). */
-	error(text: string) {
-		this.#error = entry(text);
+	/** The newest action's error ("" = it succeeded, or the host reloaded fine), with a button for what to do about it. */
+	error(text: string, action?: ToastAction) {
+		this.#error = { ...entry(text), action };
 		// A "" (often a reload) must not cut a success short.
 		if (text || this.#outcome.tone === "bad") this.#outcome = entry("");
 		this.#render();
@@ -115,6 +125,7 @@ export class ToastFeed {
 		];
 		this.#shown = open.find((e) => e.text && !e.dismissed);
 		this.toast.tone = this.#shown?.tone ?? "bad";
+		this.toast.action = this.#shown?.action?.label ?? "";
 		this.toast.message = this.#shown?.text ?? "";
 	}
 }

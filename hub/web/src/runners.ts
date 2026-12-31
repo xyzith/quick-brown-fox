@@ -22,6 +22,11 @@ import type { ListedRepo } from "./repos.ts";
 import { routeHash } from "./router.ts";
 import type { FoxRunnerCard, RunnerCardView } from "./runner-card.ts";
 import "./runner-card.ts";
+import {
+	NotPairedError,
+	type RunnerCommand,
+	type RunnerErrorDetail,
+} from "./runner-command.ts";
 import { Sortable } from "./sortable.ts";
 import { ToastFeed } from "./toast-feed.ts";
 
@@ -206,8 +211,39 @@ export class FoxRunners extends HTMLElement {
 		});
 		// A card's command to its runner (login, auto-start) failed, or one worked.
 		this.addEventListener("fox-runner-error", (e) =>
-			this.#toasts.error(e.detail),
+			this.#commandError(e.detail),
 		);
+	}
+
+	/** The toast says why; not paired with that runner: with a button to pair (FOX-344). */
+	#commandError({ text, pair }: RunnerErrorDetail) {
+		this.#toasts.error(
+			text,
+			pair
+				? {
+						label: "Pair with this browser",
+						run: () => {
+							this.#toasts.error("");
+							this.#showPair(pair);
+						},
+					}
+				: undefined,
+		);
+	}
+
+	/** Sends a runner a signed command; one that does not know this browser is a `NotPairedError`. */
+	async #command(
+		id: RunnerId,
+		...[type, body, timeoutMs]: Parameters<RunnerCommand>
+	) {
+		if (!this.#conn) throw new Error("Not connected");
+		try {
+			return await this.#conn.request(type, body, id, timeoutMs);
+		} catch (e) {
+			if ((e as Error).message === "unknown-key")
+				throw new NotPairedError(id, this.#conn.nameOf(id));
+			throw e;
+		}
 	}
 
 	/**
@@ -449,10 +485,7 @@ export class FoxRunners extends HTMLElement {
 			let card = this.#cards.get(id);
 			if (!card) {
 				card = el("fox-runner-card");
-				card.command = (type, body, timeoutMs) =>
-					this.#conn
-						? this.#conn.request(type, body, id, timeoutMs)
-						: Promise.reject(new Error("Not connected"));
+				card.command = (...cmd) => this.#command(id, ...cmd);
 				this.#cards.set(id, card);
 			}
 			card.record = rec;
@@ -643,10 +676,11 @@ export class FoxRunners extends HTMLElement {
 		);
 	}
 
-	/** 「與這個瀏覽器配對」: the pairing card for that runner, in a modal dialog. */
+	/** 「與這個瀏覽器配對」: the pairing card for that runner, in a modal dialog in place of its Details. */
 	#showPair(id: RunnerId) {
 		const pair = this.pair;
 		if (!pair) return;
+		this.#cards.get(id)?.closeDetails();
 		const card = this.#pairCard;
 		card.runner = id;
 		card.runnerName = this.#conn?.nameOf(id) ?? id;
