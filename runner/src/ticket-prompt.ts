@@ -15,6 +15,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+	type AgentKind,
 	BLOCKER_IMAGE_MAX_COUNT,
 	commitPrefix,
 	MAX_ARTIFACTS,
@@ -38,6 +39,11 @@ import {
 	PREREQUISITE_CHECK,
 	reviewEffort,
 } from "./manager.ts";
+import {
+	type SubagentStep,
+	type SubagentUse,
+	subagentModels,
+} from "./models.ts";
 
 /** What the ticket session's prompt depends on. */
 export interface LeadReview {
@@ -49,6 +55,8 @@ export interface LeadReview {
 	kind?: TicketKind;
 	/** The repo it works on, by its name on the repo list. */
 	repo?: string;
+	/** The kind of agent that runs it (which models its subagents get); absent = claude. */
+	agent?: AgentKind;
 }
 
 /** The plugin's name: its skills are `fox-ticket:<phase>`. */
@@ -85,6 +93,26 @@ const notYours = (base: string, docs: boolean) =>
  */
 const simplifyStep = (range: string, bug: boolean) =>
 	`- Simplify: once the tests pass on your ${bug ? "fix" : "change"}, and before the first review, run simplify once. Commit your own work first. Then a subagent runs the built-in simplify skill through the Skill tool (args "${range}": the whole branch against its base; reuse, simplification, efficiency, altitude), which applies its fixes itself to this worktree, uncommitted. ${bug ? "For this bug ticket the subagent's prompt also limits simplify to only the code this ticket changed: it leaves the code around it alone, and an edit beyond that code is outside the scope. " : ""}The subagent commits nothing and reports each edit (file, what changed, why). Read the edits: git status and git diff show only simplify's (git status also lists the new files it made, which git diff leaves out). Keep them by default; revert one (git restore, delete a new file) only when it changes behaviour or goes outside this ticket's scope, never because it is small or a matter of taste. Commit the ones you keep as a commit of their own, then run ${BIN_REF} ticket test unit and ${BIN_REF} ticket test e2e --file (your e2e files and the related ones); both must pass before the review loop starts. Note which edits you kept, which you reverted and why, for the review summary.`;
+
+/** What the prompt calls each step a ticket session hands to a subagent. */
+const SUBAGENT_STEPS: Record<SubagentUse, string> = {
+	"write-tests": "writing the e2e tests in RED",
+	"cold-read": "every cold read",
+	"run-tests": "running the tests and reading their failures",
+	simplify: "the simplify step",
+	review: "every review (a conflict fix's code-review too)",
+};
+
+/** What a ticket session of this kind hands to subagents, in the order of its flow (unused for art: its skeleton has no such line). */
+function subagentSteps(kind: TicketKind): SubagentStep[] {
+	const uses: SubagentUse[] =
+		kind === "docs"
+			? ["cold-read", "run-tests", "review"]
+			: kind === "refactor"
+				? ["run-tests", "simplify", "review"]
+				: ["write-tests", "run-tests", "simplify", "review"];
+	return uses.map((use) => ({ use, text: SUBAGENT_STEPS[use] }));
+}
 
 /** `{{name}}` in `template` replaced by `vars[name]`; a name with no value is a bug. */
 export function fill(template: string, vars: Record<string, string>): string {
@@ -142,7 +170,7 @@ const template = (path: string) => {
 /** The values the templates take, for this ticket. */
 function values(
 	ticket: number,
-	{ weight, base, kind = "feature", repo }: LeadReview,
+	{ weight, base, kind = "feature", repo, agent = "claude" }: LeadReview,
 	dir: string,
 ): Record<string, string> {
 	const bin = BIN_REF;
@@ -151,6 +179,8 @@ function values(
 	const docs = kind === "docs";
 	const checked = reviewChecked({ kind });
 	const e = weight && reviewEffort(weight);
+	const steps = subagentSteps(kind);
+	const stepTexts = steps.map((s) => s.text);
 	return {
 		ticket: ticketRef(ticket),
 		dir,
@@ -162,15 +192,8 @@ function values(
 		effort: e
 			? `effort ${e} (args "${e} ${range}"; this ticket's weight is ${weight}, so ${e}`
 			: `effort ${reviewEffort("light")} for a light ticket, ${reviewEffort("heavy")} for a heavy one (its weight is in ticket show; args "<effort> ${range}"`,
-		subagentSteps: `${
-			{
-				feature: "writing the e2e tests in RED, ",
-				bug: "writing the e2e tests in RED, ",
-				refactor: "",
-				docs: "every cold read, ",
-				art: "",
-			}[kind]
-		}running the tests and reading their failures, ${docs ? "" : "the simplify step, "}and every review (a conflict fix's code-review too)`,
+		subagentSteps: `${stepTexts.slice(0, -1).join(", ")}, and ${stepTexts.at(-1)}`,
+		subagentModels: subagentModels(agent, steps),
 		statusLines: checked
 			? [
 					`  ${bin} ticket ac ACn --checked --note N | --unchecked   this ${kind} ticket's criteria: criterion ACn is review-checked, the note saying how you confirmed it (--unchecked takes it back)`,

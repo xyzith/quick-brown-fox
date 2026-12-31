@@ -18,6 +18,7 @@ import {
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
+	type AgentKind,
 	addTokens,
 	type ConceptAt,
 	type ConceptRef,
@@ -64,6 +65,7 @@ import {
 	weeklyRules,
 	workerTicketPrompt,
 } from "./manager.ts";
+import { modelArgs, type SessionUse } from "./models.ts";
 import { SEALED_TEXT } from "./quota.ts";
 import {
 	type Box,
@@ -94,8 +96,8 @@ export interface ClaudeCommand {
 	prefixArgs?: string[];
 	/** Set on every claude it runs (FOX-107: the runner's own CLAUDE_CONFIG_DIR). */
 	env?: Readonly<Record<string, string>>;
-	/** It is the Grok adapter: no --settings, so its plain sessions do not ask before an edit (FOX-254). */
-	grok?: true;
+	/** The kind of agent it is; absent = claude. Grok (the adapter) takes no --settings, so its plain sessions do not ask before an edit (FOX-254). */
+	kind?: AgentKind;
 	/** Called before each run: puts back what a sandboxed session may have changed in its config dir (FOX-316). */
 	guard?: () => void;
 }
@@ -266,6 +268,15 @@ function askToEdit(allowed: string): string {
 			],
 		},
 	});
+}
+
+/** What the session is for, where the runner chooses its model and effort (FOX-356). */
+function useOf(m: Meta): SessionUse | undefined {
+	if (m.manager) return "dispatch";
+	if (m.planner) return m.planner.weekly ? undefined : "planning";
+	if (m.concept) return "ideas";
+	if (!m.ticket || m.parent) return undefined;
+	return m.kind === "art" ? "art" : "ticket";
 }
 
 /** Runs in the sandbox (FOX-316): nobody watches it. The others work with the owner there. */
@@ -728,7 +739,7 @@ export class SessionManager {
 			],
 			ro: [join(dir, "plugin"), join(dir, "setup.log")],
 		};
-		if (claude.grok) box.grokDir = env.GROK_HOME;
+		if (claude.kind === "grok") box.grokDir = env.GROK_HOME;
 		else {
 			box.claudeDir = env.CLAUDE_CONFIG_DIR ?? this.#sandbox.claudeDir;
 			box.claudeJson = this.#claudeJson(meta.id);
@@ -1239,6 +1250,7 @@ export class SessionManager {
 				base: meta.worktree?.base,
 				kind: meta.kind,
 				repo: meta.repo,
+				agent: claude.kind,
 			});
 			extra.push("--plugin-dir", plugin);
 			Object.assign(env, TICKET_COMPACT_ENV);
@@ -1251,7 +1263,7 @@ export class SessionManager {
 			}
 		}
 		// FOX-254: plain, and in the owner's own checkout.
-		const asks = !claude.grok && isPlain(meta) && !meta.worktree;
+		const asks = claude.kind !== "grok" && isPlain(meta) && !meta.worktree;
 		let plain: string | undefined;
 		if (asks) {
 			const allowed = this.#editsAllowed(id);
@@ -1276,6 +1288,7 @@ export class SessionManager {
 			"--replay-user-messages",
 			...PERMISSION_ARGS,
 			...(projectDir(meta) || meta.concept ? EDIT_TOOLS : []),
+			...modelArgs(claude.kind ?? "claude", useOf(meta)),
 			...extra,
 			mode === "new" ? "--session-id" : "--resume",
 			id,

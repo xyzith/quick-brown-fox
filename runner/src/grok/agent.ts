@@ -74,7 +74,7 @@ export async function openGrok(
 		}),
 	);
 	return {
-		grok: true,
+		kind: "grok",
 		bin: process.execPath,
 		prefixArgs: [...NODE_ARGS, script("adapter"), "--grok-bin", bin],
 		// Folder trust off: else Grok reads no AGENTS.md or skills of the repo.

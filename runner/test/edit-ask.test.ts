@@ -89,7 +89,7 @@ test("a plain session's hook asks until the owner allows an edit, then never aga
 
 test("no hook and no rules for a planner or for Grok", async () => {
 	const planner = await manager("planner").create(tmp, "hi", { planner: true });
-	const grok = await manager("grok", { grok: true }).create(tmp, "hi");
+	const grok = await manager("grok", { kind: "grok" }).create(tmp, "hi");
 	for (const id of [planner, grok]) {
 		const argv = await argvOf(id);
 		assert.equal(flag(argv, "--settings"), undefined);
