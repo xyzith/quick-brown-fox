@@ -93,7 +93,7 @@ export const prioIcon = (scope: Locator, priority: "High" | "Medium" | "Low") =>
 export const button = (scope: Locator, name: string) =>
 	scope.getByRole("button", { name, exact: true });
 
-/** The link to its planner's chat in `scope`, a follow-up or a Daily tests row. */
+/** The link to its planner's chat in `scope`, a follow-up or a Tests tab row. */
 export const planLink = (scope: Locator) =>
 	scope.getByRole("link", { name: "Planning (open the chat)", exact: true });
 

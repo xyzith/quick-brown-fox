@@ -14,10 +14,12 @@ import "./ability-matrix.ts";
 import type { FoxAgentOrder } from "./agent-order.ts";
 import "./agent-order.ts";
 import { type Api, api, type Fetch } from "./api.ts";
-import { answer, BusyKeys, el } from "./dom.ts";
+import { answer, BusyKeys, el, setText } from "./dom.ts";
 import { formText } from "./form.ts";
 import type { PairStart } from "./pair.ts";
 import "./pair.ts";
+import type { ListedRepo } from "./repos.ts";
+import { routeHash } from "./router.ts";
 import type { FoxRunnerCard, RunnerCardView } from "./runner-card.ts";
 import "./runner-card.ts";
 import { Sortable } from "./sortable.ts";
@@ -118,6 +120,17 @@ export class FoxRunners extends HTMLElement {
 	#caps?: Record<RunnerId, RunnerCaps>;
 	/** Every runner's agents, online or not, for the matrix (FOX-224). */
 	#agents: Record<RunnerId, readonly MatrixAgent[]> = {};
+	/** The repos switched to the cloud; whether it can be used now is the Tests tab's to say. */
+	readonly #cloudRepos = el("span");
+	readonly #cloudNote = el(
+		"p.sub",
+		{ hidden: true },
+		"E2e of these repos goes to the Claude cloud, not by the E2E tests set here, while an online runner can send it: ",
+		this.#cloudRepos,
+		". Where it runs now: ",
+		el("a", { href: routeHash({ tab: "daily" }) }, "Tests"),
+		".",
+	);
 	readonly #matrix = el("fox-ability-matrix");
 	/** The repos each runner does not handle (FOX-149). */
 	#repoOff: Record<RunnerId, readonly string[]> = {};
@@ -250,6 +263,7 @@ export class FoxRunners extends HTMLElement {
 			),
 			el("div.wt-row", {}, this.#addButton),
 			this.#addPanel,
+			this.#cloudNote,
 			this.#matrix,
 			el(
 				"div.tab-cols",
@@ -351,8 +365,11 @@ export class FoxRunners extends HTMLElement {
 	}
 
 	/** The hub's repo list (FOX-149: a checkbox per repo on each card). */
-	set repos(r: readonly Repo[]) {
+	set repos(r: readonly ListedRepo[]) {
 		this.#repos = r;
+		const cloud = r.filter((x) => x.cloud).map((x) => x.name);
+		this.#cloudNote.hidden = cloud.length === 0;
+		setText(this.#cloudRepos, cloud.join(", "));
 		this.#renderCards();
 	}
 	get repos(): readonly Repo[] {

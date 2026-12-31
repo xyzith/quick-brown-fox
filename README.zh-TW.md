@@ -160,7 +160,7 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
    DAILY_CLOUD_TOKEN=<its token>
    ```
 
-4. 在 Repos 分頁打開該 repo，開啟「Run tests in the Claude cloud」。
+4. 在 Tests 分頁該 repo 那一列開啟「Claude cloud」。同一張表也顯示每個 repo 的測試現在會在哪裡跑。
 
 有觸發設定的 runner 都不在線時，測試照常在 runner 上跑。雲端沒有成功啟動或沒有交回結果時會回報錯誤，不會改在 runner 上重跑。一個任務每小時最多啟動 30 次。repo 在新機器上需要的東西由它的 `.fox/worktree-setup` 安裝。
 

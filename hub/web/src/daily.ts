@@ -30,6 +30,7 @@ import {
 } from "./runner-select.ts";
 import { startPlanner } from "./start-planner.ts";
 import { ToastFeed } from "./toast-feed.ts";
+import "./test-places.ts";
 import "./weekly.ts";
 
 /** "每天 03:30（hub 當地時間）在 Lab 跑", or that it is off. */
@@ -138,8 +139,10 @@ function e2eFacts({ e2e }: DailyRecord, records: DailyRecord[]) {
 }
 
 /**
- * <fox-daily>: the 每日測試 tab (FOX-70). The settings (which runner, what
- * time, the hub's local time) in a <fox-form>. Then (FOX-171) one status row
+ * <fox-daily>: the Tests tab. On top `<fox-test-places>`: where each repo's
+ * tests run, with its cloud switch. Then the daily test (FOX-70): the
+ * settings (which runner, what time, the hub's local time) in a <fox-form>.
+ * Then (FOX-171) one status row
  * per repo with records: its newest record's time and All passed /
  * Failed / Did not run (`dailyReport`); a row opens to the failures
  * grouped by ticket (linked, with its title from /admin/api/tickets, and
@@ -169,6 +172,7 @@ export class FoxDaily extends HTMLElement {
 	/** Errors and form problems (FOX-86). */
 	readonly #toasts = new ToastFeed(this);
 	readonly #busy = new BusyKeys();
+	readonly #places = el("fox-test-places");
 	readonly #weekly = el("fox-weekly");
 	#loads = 0;
 	#runners: SettingRunner[] = [];
@@ -214,23 +218,31 @@ export class FoxDaily extends HTMLElement {
 				.then((r) => {
 					this.#toasts.error("");
 					this.#fill(r.settings);
+					void this.#places.load();
 				})
 				.catch((e: Error) => {
 					this.#toasts.error(e.message);
 				});
 		this.replaceChildren(
-			el("h2", {}, "Daily tests"),
+			el("h2", {}, "Tests"),
 			el(
 				"p.sub",
 				{},
-				"Every day at the chosen time (the hub's local time) the chosen runner runs the full unit and e2e tests on the latest commit of main. If that runner is offline at that time, nothing runs until the same time the next day; nothing runs either when main has not changed. A repo with a Claude cloud task in a runner's env file runs in the cloud instead, whichever runner is chosen, as long as that runner is online.",
+				"Where each repo's tests would run now. With Claude cloud on, its daily test and its tickets' e2e tests run in the Claude cloud, sent by the first online runner with a cloud task, even when a runner is free; unit tests of tickets always run on the runners. The cloud task is DAILY_CLOUD_URL and DAILY_CLOUD_TOKEN in a runner's env file.",
 			),
+			this.#places,
 			el(
 				"div.tab-cols",
 				{},
 				el(
 					"div.tab-col",
 					{},
+					el("h3", {}, "Daily test"),
+					el(
+						"p.sub",
+						{},
+						"Every day at the chosen time (the hub's local time) the chosen runner runs the full unit and e2e tests on the latest commit of main. If that runner is offline at that time, nothing runs until the same time the next day; nothing runs either when main has not changed. A repo that runs in the Claude cloud (the table above) is sent there instead, whichever runner is chosen.",
+					),
 					this.#status,
 					form,
 					this.#repos,
@@ -245,7 +257,14 @@ export class FoxDaily extends HTMLElement {
 		this.#render();
 	}
 
+	/** A runner or a repo changed: the open tab's table is read again. */
+	statusChanged() {
+		if (this.isConnected) void this.#places.load();
+	}
+
 	async load() {
+		Object.assign(this.#places, { conn: this.conn, toasts: this.#toasts });
+		void this.#places.load();
 		const n = ++this.#loads;
 		try {
 			const [r, t] = await Promise.all([

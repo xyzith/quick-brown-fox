@@ -19,6 +19,7 @@ import {
 	quotaOk,
 	REF_DELETE_OWNER_ONLY,
 	type Repo,
+	type RepoTests,
 	type RunnerId,
 	reassignBlock,
 	runningOn,
@@ -54,6 +55,7 @@ import { Scheduler } from "./scheduler.ts";
 import { fitShow, type ShowAnswer } from "./show-fit.ts";
 import { StartGate } from "./start-gate.ts";
 import { TestJobs } from "./test-jobs.ts";
+import { testPlaces } from "./test-places.ts";
 import { TicketError, type TicketStore } from "./tickets.ts";
 import { PlannerUsageStore } from "./usage.ts";
 import {
@@ -420,9 +422,12 @@ export function createApp({
 			if (f.op !== "show" && f.op !== "ref") relay.ticketChanged(f.ticket);
 			return r;
 		};
+	/** The owner switched `repo` to the Claude cloud. */
+	const inCloud = (repo: string) =>
+		repos instanceof RepoStore && repos.cloud(repo);
 	/** The runner whose Claude cloud task runs `repo`'s tests (FOX-322): switched on, and one is online. */
 	const cloudRunner = (repo: string, skip: readonly RunnerId[] = []) =>
-		repos instanceof RepoStore && repos.cloud(repo)
+		inCloud(repo)
 			? runners
 					.order()
 					.find((id) => !skip.includes(id) && relay.sendsToCloud(id))
@@ -911,7 +916,19 @@ export function createApp({
 	);
 	admin.route("/api/repos", repoApi(repos, repoList, relay, tickets));
 	admin.route("/api/runners", runnerApi(relay));
-	admin.route("/api/daily", dailyApi(daily, dailyTimer, runners, repoList));
+	admin.route(
+		"/api/daily",
+		dailyApi(daily, dailyTimer, runners, repoList, () =>
+			testJobs
+				? testPlaces({
+						repos: repoList(),
+						cloud: inCloud,
+						timer: dailyTimer,
+						jobs: testJobs,
+					})
+				: [],
+		),
+	);
 	admin.route("/api/weekly", weeklyApi(weeklyTimer, runners));
 	admin.route("/api/concepts", conceptApi(concepts, relay, tickets));
 	admin.get("/api/usage", (c) => c.json({ planners: plannerUsage.list() }));
@@ -1200,16 +1217,18 @@ function runnerApi(relay: Relay) {
 
 /**
  * The daily full test (FOX-70), owner-only under /admin: `GET` → the
- * settings (null until saved once) and the listed repos' records, newest first; `PUT
+ * settings (null until saved once), the listed repos' records, newest first; `PUT
  * {runner, time}` saves the settings (400 with the reason otherwise) and
  * re-arms the timer. `POST /:id/plan {session}` records the planner started
  * for a failed or flaky record (FOX-245; 400 with the reason when it cannot be).
+ * `GET /places`: where each listed repo's tests would run now (`testPlaces`).
  */
 function dailyApi(
 	store: DailyStore,
 	timer: DailyTimer,
 	runners: RunnerStore,
 	repos: () => readonly Repo[],
+	places: () => RepoTests[],
 ) {
 	const api = new Hono();
 	api.use("*", writeHeader);
@@ -1231,6 +1250,7 @@ function dailyApi(
 			})),
 		}),
 	);
+	api.get("/places", (c) => c.json({ places: places() }));
 	api.put("/", async (c) => {
 		const b = await c.req.json().catch(() => ({}));
 		const settings = store.setSettings(b, (id) => runners.has(id));

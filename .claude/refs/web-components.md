@@ -114,8 +114,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/daily.ts`
 - DOM：light
-- 用途：每日測試分頁（FOX-70）：設定（執行的 runner、每天幾點，hub 當地時間；`<fox-form>`）、每個 repo 一行狀態（FOX-171：最近一筆的時間與 All passed／Failed／Did not run；點開看按工單分組的失敗 ACn、沒標籤的失敗測試與所屬 suite，或沒跑成的原因）與每日全量測試紀錄（新到舊：日期時間、repo、runner、commit 前 8 碼、unit／e2e 通過與失敗數、跳過幾項、失敗的測試名稱、可展開的輸出尾段）。失敗或沒跑成的那一行點開有 Make draft，之後改成規劃對話或工單的連結（FOX-245）。
-- 介面：property `conn`、`repos`（開規劃 session 用）、`key`（交給 `<fox-weekly>` 簽名用）；method `load()`（讀 `/admin/api/daily` 與 `/admin/api/tickets`（工單標題）；分頁顯示時由 `FoxApp` 呼叫）。
+- 用途：Tests 分頁（FOX-70、FOX-331）：最上面是 `<fox-test-places>`，接著每日測試的設定（執行的 runner、每天幾點，hub 當地時間；`<fox-form>`）、每個 repo 一行狀態（FOX-171：最近一筆的時間與 All passed／Failed／Did not run；點開看按工單分組的失敗 ACn、沒標籤的失敗測試與所屬 suite，或沒跑成的原因）與每日全量測試紀錄（新到舊：日期時間、repo、runner、commit 前 8 碼、unit／e2e 通過與失敗數、跳過幾項、失敗的測試名稱、可展開的輸出尾段）。失敗或沒跑成的那一行點開有 Make draft，之後改成規劃對話或工單的連結（FOX-245）。
+- 介面：property `conn`、`repos`（開規劃 session 用）、`key`（交給 `<fox-weekly>` 簽名用）；method `load()`（讀 `/admin/api/daily` 與 `/admin/api/tickets`（工單標題），也重讀 `<fox-test-places>`；分頁顯示時由 `FoxApp` 呼叫）、`statusChanged()`（runner 狀態變了，只重讀表格）。
 
 ### `fox-diff`
 
@@ -187,7 +187,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/repos-tab.ts`
 - DOM：light
-- 用途：Repos 分頁（FOX-128，`#/repos`、`#/repos/<name>`）：repo 列表與 Add repo（name、Git URL、path 預設 `work/<name>`），以及單一 repo 的設定頁（path 只顯示、Git URL、Deploy script、Save）；新增與儲存都用這個瀏覽器的裝置金鑰簽 `repo.config`，送 `/admin/api/repos`。FOX-130 起兩頁都是 `.runner-card` 外觀的卡片：列表每個 repo 一張 `<a href="#/repos/<name>">`（`data-repo`；名字＋ Unsigned、Deploys／No deploy tag，下面分行 path 與 Git URL，長字換行），設定頁分基本資料卡、Deploy script 卡與 Delete 卡（FOX-134，`fox-confirm`；成功後回列表，被拒的原因由 toast 說）。FOX-131：Deploy script 卡有「Write with agent」（選 runner 後開一個寫 script 的對話），agent 的提案在同一張卡顯示說明與 diff（`fox-diff`），「Use proposal」填進輸入框、「Discard」丟掉。FOX-305：設定頁另有 `<fox-lore>`，每次打開都重讀。
+- 用途：Repos 分頁（FOX-128，`#/repos`、`#/repos/<name>`）：repo 列表與 Add repo（name、Git URL、path 預設 `work/<name>`），以及單一 repo 的設定頁（path 只顯示、Git URL、Deploy script、Save）；新增與儲存都用這個瀏覽器的裝置金鑰簽 `repo.config`，送 `/admin/api/repos`。FOX-130 起兩頁都是 `.runner-card` 外觀的卡片：列表每個 repo 一張 `<a href="#/repos/<name>">`（`data-repo`；名字＋ Unsigned、Deploys／No deploy tag，下面分行 path 與 Git URL，長字換行），設定頁分基本資料卡、Deploy script 卡與 Delete 卡（FOX-134，`fox-confirm`；成功後回列表，被拒的原因由 toast 說）。FOX-131：Deploy script 卡有「Write with agent」（選 runner 後開一個寫 script 的對話），agent 的提案在同一張卡顯示說明與 diff（`fox-diff`），「Use proposal」填進輸入框、「Discard」丟掉。FOX-305：設定頁另有 `<fox-lore>`，每次打開都重讀。FOX-331：開了雲端的 repo 標題下有「Claude cloud」tag，連到 Tests 分頁（開關只在那裡）。
 - 介面：property `key?: SigningKey`、`conn?: BrowserConn`；event `fox-open-session`（detail 是 session id）；method `show(name?)`（路由）、`load()`（每個 `{t:"repos"}` hint 也呼叫）。
 
 ### `fox-lore`
@@ -243,7 +243,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/runners.ts`
 - DOM：light
-- 用途：Runner 分頁（也在未配對頁下方，FOX-105）：最上面是能力表 `fox-ability-matrix`（FOX-224），每台核准的 runner 一張 `fox-runner-card`（FOX-106：任意台數，依 owner 的順序；FOX-165：抓卡片握把拖拉（滑鼠、觸控）或用 Tab 聚焦卡片按 ↑／↓ 改順序（點一下聚焦的卡片不算），存到 hub 的 /order），agent 的排程順序 `fox-agent-order`（FOX-178），以及「Add runner」（`button.add-runner` 開關 `div.add-runner-panel`：新機器上的安裝步驟 `ol.install-steps` 與待核准清單；有 runner 在等時自己打開）：待核准的名稱預填 runner 的提示（`RUNNER_NAME` 或主機名稱，重名時 hub 加後綴），核准不取代任何一台；「與這個瀏覽器配對」開 `fox-pair`（FOX-59）。
+- 用途：Runner 分頁（也在未配對頁下方，FOX-105）：最上面是能力表 `fox-ability-matrix`（FOX-224；FOX-331：有 repo 開了雲端時，表前一行寫出是哪些 repo：有上線的 runner 能送雲端時，它們的 e2e 不看這裡的 E2E tests；連到 Tests 分頁看現在在哪裡跑），每台核准的 runner 一張 `fox-runner-card`（FOX-106：任意台數，依 owner 的順序；FOX-165：抓卡片握把拖拉（滑鼠、觸控）或用 Tab 聚焦卡片按 ↑／↓ 改順序（點一下聚焦的卡片不算），存到 hub 的 /order），agent 的排程順序 `fox-agent-order`（FOX-178），以及「Add runner」（`button.add-runner` 開關 `div.add-runner-panel`：新機器上的安裝步驟 `ol.install-steps` 與待核准清單；有 runner 在等時自己打開）：待核准的名稱預填 runner 的提示（`RUNNER_NAME` 或主機名稱，重名時 hub 加後綴），核准不取代任何一台；「與這個瀏覽器配對」開 `fox-pair`（FOX-59）。
 - 介面：property `fetch: Fetch | undefined`（測試用）、`pair?: (name: string, runner: RunnerId) => Promise<PairStart>`、`conn: DeviceConn`（runner 狀態與對 runner 的指令）、唯讀 `pending`、`paired`；method `load()`、`changed()`（hub 的 `{t:"runners"}` 提示）、`statusChanged()`（runner frame 變了）。
 
 ### `fox-session-list`
@@ -273,6 +273,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - DOM：shadow（通用 widget：不帶領域知識，樣式在 `hub/web/assets/toast.css`）
 - 用途：分頁的提示（FOX-86）：一條訊息浮在視窗底部置中，帶關閉鈕（x 圖示，FOX-85；可聚焦，Enter／Space 可按）關掉這一條；沒有訊息時 `hidden`。每個分頁各放一個，由 `ToastFeed`（`toast-feed.ts`）決定顯示哪一條；分頁不在畫面上時跟著不見。
 - 介面：property `message: string`（"" ＝隱藏）、`tone: ToastTone`（attribute `tone`，`bad`：錯誤，`good`：成功，FOX-205，`info`：目前狀態，FOX-276）；event `fox-toast-dismiss`（`null`，按了關閉，toast 已自己隱藏）。
+
+### `fox-test-places`
+
+- 檔案：`hub/web/src/test-places.ts`
+- DOM：light
+- 用途：Tests 分頁最上面的表（FOX-331）：每個 repo 一列，Claude cloud 開關（一改就存到 `/admin/api/repos/<name>/cloud`）與每日測試、工單 e2e、工單 unit 現在會在哪裡跑和原因；內容由 hub 的 `GET /admin/api/daily/places` 算好，頁面不自己判斷。沒有 repo 時不顯示；在自己的框裡左右捲動。
+- 介面：property `conn`（runner 名稱）、`toasts`（分頁的 `ToastFeed`），由 `<fox-daily>` 設定；method `load()`。
 
 ### `fox-thumbs`
 
@@ -327,5 +334,5 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/weekly.ts`
 - DOM：light
-- 用途：每日測試分頁裡的 Weekly check 區塊（FOX-261）：設定（runner、星期幾、幾點、勾選的 repo；Save 由這個瀏覽器簽名並開啟、Turn off 關閉）、下次時間、每個 repo 最近一次的時間與結果（草稿連結、沒有值得做的、沒執行的原因）和那次對話的連結。
+- 用途：Tests 分頁裡的 Weekly check 區塊（FOX-261）：設定（runner、星期幾、幾點、勾選的 repo；Save 由這個瀏覽器簽名並開啟、Turn off 關閉）、下次時間、每個 repo 最近一次的時間與結果（草稿連結、沒有值得做的、沒執行的原因）和那次對話的連結。
 - 介面：property `key`、`repos`、`runners`、`toasts`（分頁的 `ToastFeed`，訊息顯示在那裡），由 `<fox-daily>` 設定；method `load()`（讀 `/admin/api/weekly`，由 `FoxDaily.load()` 呼叫）。

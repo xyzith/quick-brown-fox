@@ -13,12 +13,18 @@ import type { BrowserConn } from "./conn.ts";
 import { el } from "./dom.ts";
 import { formText } from "./form.ts";
 
+/** A repo as the hub lists it. */
+export interface ListedRepo extends Repo {
+	/** The owner switched its tests to the Claude cloud. */
+	cloud?: true;
+}
+
 /**
  * The hub's repo list (hub.db since FOX-128, edited in the Repos tab:
  * `GET /admin/api/repos`). FoxApp fetches it at boot and passes it down as
  * each view's `repos`, and again on the hub's `{t:"repos"}` hint.
  */
-export async function fetchRepos(): Promise<Repo[]> {
+export async function fetchRepos(): Promise<ListedRepo[]> {
 	// Never holds the page up: no answer in 10s counts as a failed load.
 	const r = await withTimeout(
 		api("/admin/api/repos")<{ repos?: unknown }>("GET"),
@@ -27,7 +33,7 @@ export async function fetchRepos(): Promise<Repo[]> {
 		throw e.message === "timeout" ? new Error("/admin/api/repos: timeout") : e;
 	});
 	if (!Array.isArray(r.repos)) throw new Error("/admin/api/repos: no list");
-	return r.repos as Repo[];
+	return r.repos as ListedRepo[];
 }
 
 /**
@@ -35,7 +41,7 @@ export async function fetchRepos(): Promise<Repo[]> {
  * each view's `repos`, which the pickers drawn from then on offer. A failed
  * load keeps the old list.
  */
-export async function reloadRepos(views: { repos: readonly Repo[] }[]) {
+export async function reloadRepos(views: { repos: readonly ListedRepo[] }[]) {
 	const r = await fetchRepos().catch(() => undefined);
 	if (r) for (const v of views) v.repos = r;
 }

@@ -816,15 +816,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 				await tabs
 					.getByRole("link")
 					.evaluateAll((l) => l.map((b) => b.ariaLabel)),
-				[
-					"Chat",
-					"Tickets",
-					"Runners",
-					"Daily tests",
-					"Usage",
-					"Repos",
-					"Concepts",
-				],
+				["Chat", "Tickets", "Runners", "Tests", "Usage", "Repos", "Concepts"],
 			);
 			assert.equal(
 				await a.page.getByRole("button", { name: "Pair" }).count(),
@@ -1089,15 +1081,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 				await tabs
 					.getByRole("link")
 					.evaluateAll((l) => l.map((b) => b.ariaLabel)),
-				[
-					"Chat",
-					"Tickets",
-					"Runners",
-					"Daily tests",
-					"Usage",
-					"Repos",
-					"Concepts",
-				],
+				["Chat", "Tickets", "Runners", "Tests", "Usage", "Repos", "Concepts"],
 			);
 			await pairEl.waitFor({ state: "detached" });
 			assert.equal(await a.page.locator("fox-pair").count(), 0);

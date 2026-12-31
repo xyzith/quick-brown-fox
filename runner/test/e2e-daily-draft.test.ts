@@ -119,11 +119,11 @@ const bothFailed = (w: RepoWorld) =>
 		e2e: failing(E2E_NAME, 17, E2E_TAIL),
 	});
 
-/** The Daily tests tab, (re)loaded by a click on it. */
+/** The Tests tab, (re)loaded by a click on it. */
 async function dailyTab(page: Page) {
 	await page
 		.locator("nav.tabs")
-		.getByRole("link", { name: "Daily tests" })
+		.getByRole("link", { name: "Tests" })
 		.click(SHORT);
 	await page.locator("fox-daily").waitFor({ state: "visible", ...SHORT });
 }

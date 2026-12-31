@@ -26,7 +26,7 @@ const { chromium } = createRequire(import.meta.resolve("../../../../runner/packa
 
 const { values } = parseArgs({ options: { out: { type: "string" }, cells: { type: "string" }, gait: { type: "string" }, left: { type: "boolean" } } });
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
-const parts = Object.fromEntries(["torso", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
+const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
 parts.head = url(`head${values.left ? "-left" : ""}.png`, "image/png");
 const browser = await chromium.launch();
 const page = await browser.newPage();

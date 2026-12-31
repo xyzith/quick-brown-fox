@@ -1,7 +1,7 @@
 /**
  * FOX-278 end to end: the daily test of a repo switched to the Claude
  * cloud. The world (hub, NOVA, Rho, canonical copies, the fake
- * cloud) is fixtures/daily-cloud.ts; each test its own. The Daily tests tab
+ * cloud) is fixtures/daily-cloud.ts; each test its own. The Tests tab
  * runs in headless Chromium.
  */
 import assert from "node:assert/strict";

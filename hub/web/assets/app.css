@@ -495,7 +495,7 @@ fox-table { display: block; }
 .usage-session .usage-role { padding-inline-start: 20px; }
 .runners h3 { margin: 6px 0 0; font-size: 15px; }
 /* FOX-224: what every agent takes; scrolls in its own box, the agents' column stays. */
-fox-ability-matrix { display: block; min-inline-size: 0; }
+fox-ability-matrix, fox-test-places { display: block; min-inline-size: 0; }
 .ability-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .ability-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ability-scroll table { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
@@ -505,6 +505,8 @@ fox-ability-matrix { display: block; min-inline-size: 0; }
 .ability-scroll tbody th { font-weight: inherit; }
 .ability-scroll .ability-runner > * { background: var(--table-head-bg); font-weight: 600; }
 .ability-scroll input { accent-color: var(--accent); margin: 0; vertical-align: middle; }
+fox-test-places td { vertical-align: top; }
+fox-test-places td .sub { max-inline-size: 22rem; margin-inline: auto; white-space: normal; }
 .runner-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .runner { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); }
 .runner.pending { border-color: var(--accent); }
@@ -689,8 +691,8 @@ fox-mascot .mascot img { position: absolute; inset: 0; width: 100%; height: 100%
 fox-mascot .mascot img:not(.on) { visibility: hidden; }
 /*
  * One cell of the sheets she moves with; mascot.ts puts them in as backgrounds,
- * plays them and moves her. She stands 471/512 of a cell tall, 722/800 of her
- * picture: at 1.4 times its width she is as tall as there (FOX-326). Both share
+ * plays them and moves her. She stands 479/512 of a cell tall, 722/800 of her
+ * picture: at 1.38 times its width she is as tall as there (FOX-329). Both share
  * one middle; the cell is lower, for its ground is higher above its edge.
  */
-fox-mascot .mascot-run { position: absolute; left: -20%; bottom: -0.95%; width: 140%; aspect-ratio: 1; background-repeat: no-repeat; }
+fox-mascot .mascot-run { position: absolute; left: -19%; bottom: -0.95%; width: 138%; aspect-ratio: 1; background-repeat: no-repeat; }

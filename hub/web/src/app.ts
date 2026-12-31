@@ -161,6 +161,7 @@ class FoxApp extends HTMLElement {
 					this.#runners,
 				]);
 				void this.#panes.repos.load();
+				this.#panes.daily.statusChanged();
 			});
 			this.#conn.onFailures = () => {
 				if (!this.#access.expired) void this.#access.recheck(); // Access may refuse the upgrade
@@ -197,7 +198,7 @@ class FoxApp extends HTMLElement {
 		this.#renderStatus();
 		this.#tickets.runnerChanged();
 		this.#runners.statusChanged();
-		this.#panes.repos.statusChanged();
+		this.#panes.daily.statusChanged();
 		this.#pair.statusChanged(this.#conn);
 	}
 

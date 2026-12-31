@@ -23,7 +23,7 @@ const { chromium } = createRequire(import.meta.resolve("../../../../runner/packa
 const { values, positionals: [name] } = parseArgs({ allowPositionals: true, options: { out: { type: "string" }, moves: { type: "boolean" }, keys: { type: "string" }, left: { type: "boolean" } } });
 if (name !== "start" && name !== "stop") throw new Error("say which: start or stop");
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
-const parts = Object.fromEntries(["torso", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
+const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
 parts.head = url(`../walk/head${values.left ? "-left" : ""}.png`, "image/png");
 const browser = await chromium.launch();
 const page = await browser.newPage();

@@ -15,7 +15,7 @@ import {
 } from "../web/src/mascot-moves.ts";
 
 const WIDTH = 200;
-const UNIT = (WIDTH * 1.4) / 256;
+const UNIT = (WIDTH * 1.38) / 256;
 const HEIGHT = (WIDTH * 800) / 560;
 const PAGE = { width: 1600, height: 900 };
 const roomAt = (x: number, y: number): Room => ({

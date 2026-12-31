@@ -286,14 +286,14 @@ export async function dailyCloudWorld(o: {
 			});
 			return ((await res.json()) as { records: DailyRecord[] }).records;
 		},
-		/** A page paired with the Rho, on the Daily tests tab. */
+		/** A page paired with the Rho, on the Tests tab. */
 		async page() {
 			admin = await openAdmin(hub.http, ownerHeaders);
 			const { page } = admin;
 			await pairInPage(page, controlSocket(pathsOf("rho")), "Playwright");
 			await page
 				.locator("nav.tabs")
-				.getByRole("link", { name: "Daily tests" })
+				.getByRole("link", { name: "Tests" })
 				.click();
 			await page.locator("fox-daily").waitFor({ state: "visible" });
 			return admin;

@@ -124,19 +124,19 @@ const shownAt = (at: number) => {
 
 // Page
 
-/** Assumed: a `<section>` in the Daily tests tab headed "Weekly check". */
+/** Assumed: a `<section>` in the Tests tab headed "Weekly check". */
 export const weeklySection = (page: Page) =>
 	page.locator("fox-daily section").filter({
 		has: page.getByRole("heading", { name: "Weekly check", exact: true }),
 	});
 
-/** The Daily tests tab, (re)loaded by a click on it, and its Weekly check section. */
+/** The Tests tab, (re)loaded by a click on it, and its Weekly check section. */
 export async function weeklyOpen(page: Page): Promise<Locator> {
-	await rrTab(page, "Daily tests");
+	await rrTab(page, "Tests");
 	await page.locator("fox-daily").waitFor({ state: "visible", ...SHORT });
 	const s = weeklySection(page);
 	await s.waitFor({ state: "visible", ...SHORT }).catch(() => {
-		throw new Error('the Daily tests tab has no "Weekly check" section');
+		throw new Error('the Tests tab has no "Weekly check" section');
 	});
 	return s;
 }

@@ -24,7 +24,7 @@ const { chromium } = createRequire(import.meta.resolve("../../../../runner/packa
 
 const { values } = parseArgs({ options: { out: { type: "string" }, cells: { type: "string" }, keys: { type: "string" }, left: { type: "boolean" } } });
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
-const parts = Object.fromEntries(["torso", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
+const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
 parts.head = url(`../walk/head${values.left ? "-left" : ""}.png`, "image/png");
 const working = values.left ? [] : ["working", "working-type-1", "working-type-2", "working-type-3"].map((n) => url(`../../../../hub/web/assets/fox/${n}.webp`, "image/webp"));
 const browser = await chromium.launch();
@@ -57,7 +57,7 @@ const { picture, cells, moves } = await page.evaluate(async ({ rig, gait, keys, 
 	};
 	for (const r of run) await scene(draw(r.pose), r.at, r.ms);
 	for (const [i, k] of BRAKE.entries()) await scene(drawn[i], k.at, k.ms);
-	for (const src of working) { const img = new Image(); img.src = src; await img.decode(); await scene(img, 0, 120, 256 / 1.4, (256 / 1.4) * (800 / 560)); }
+	for (const src of working) { const img = new Image(); img.src = src; await img.decode(); await scene(img, 0, 120, 256 / 1.38, (256 / 1.38) * (800 / 560)); }
 
 	const round = Math.round, deg = (a) => round((a * 180) / Math.PI);
 	const moves = [...run.map((r) => ({ cell: "run", at: r.at, ms: r.ms, pose: r.pose })), ...BRAKE.map((k, i) => ({ cell: `brake ${i + 1}`, at: k.at, ms: k.ms, pose: poses[i] }))].map(({ cell, at, ms, pose: P }) => {

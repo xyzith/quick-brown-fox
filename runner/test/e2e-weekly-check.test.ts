@@ -1,6 +1,6 @@
 /**
  * FOX-261 end to end, the settings and the start of the weekly check: the
- * owner signs day, time and repos once on the Daily tests tab; at that time
+ * owner signs day, time and repos once on the Tests tab; at that time
  * the runner, after checking the signature itself, opens one planner per
  * ticked repo; turned off, none. Results: `e2e-weekly-check-results.test.ts`.
  * World, page and every assumed name: `fixtures/weekly-check.ts`.
