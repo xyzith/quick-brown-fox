@@ -4,6 +4,7 @@ import {
 	lstatSync,
 	mkdirSync,
 	readdirSync,
+	readlinkSync,
 	realpathSync,
 	statSync,
 	writeFileSync,
@@ -53,6 +54,9 @@ const HIDDEN_FILES = [
 /** Package caches a session may fill; the last two only when they exist. */
 const CACHES = [".npm", ".cache", ".cargo/registry", ".cargo/git"];
 
+/** Where playwright keeps the browsers it starts. */
+const BROWSERS = ".cache/ms-playwright";
+
 /**
  * What claude itself writes in its config dir. Anything else there may be
  * something claude runs or obeys later, outside the sandbox: read-only.
@@ -94,6 +98,38 @@ type Bind = (
 
 const real = (p: string) => (existsSync(p) ? realpathSync(p) : p);
 const inside = (dir: string, p: string) => p === dir || p.startsWith(`${dir}/`);
+
+/**
+ * Why `names` in `dir`, which a session can write, cannot be protected: a
+ * link cannot be mounted over, so a session could put its own file in place.
+ */
+function linkProblem(dir: string, names: string[]): string | undefined {
+	const link = names.find((n) =>
+		lstatSync(join(dir, n), { throwIfNoEntry: false })?.isSymbolicLink(),
+	);
+	return (
+		link &&
+		`${join(dir, link)} is a link, which a sandboxed session could replace: put the real file or directory there`
+	);
+}
+
+/**
+ * The entries of a claude config dir a session must not change: all but
+ * claude's state, and but the links to the `shared` one that the runner puts
+ * back before each run (linkSharedConfig).
+ */
+const protectedIn = (dir: string, shared: string) =>
+	readdirSync(dir).filter((e) => {
+		if (e === ".claude.json") return true;
+		if (CLAUDE_STATE.test(e)) return false;
+		const at = join(dir, e);
+		return !(
+			(SHARED_CLAUDE_ENTRIES as readonly string[]).includes(e) &&
+			dir !== shared &&
+			lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() &&
+			real(dirname(readlinkSync(at))) === shared
+		);
+	});
 
 /** The git dirs of the checkout at `top`: its own, and the shared one. */
 async function gitDirs(top: string) {
@@ -171,7 +207,6 @@ export class Sandbox {
 	async problem(): Promise<string | undefined> {
 		try {
 			await exec("bwrap", [...BASE, "true"], { timeout: 10_000 });
-			return undefined;
 		} catch (e) {
 			const { code, stderr, message } = e as NodeJS.ErrnoException & {
 				stderr?: string;
@@ -180,6 +215,13 @@ export class Sandbox {
 				? "bubblewrap is not installed (no bwrap on PATH)"
 				: `bubblewrap cannot create a sandbox: ${stderr?.trim() || message}`;
 		}
+		const dir = this.claudeDir;
+		return (
+			linkProblem(join(this.#home, ".cache"), ["ms-playwright"]) ??
+			(this.#ownClaudeDir || !existsSync(dir)
+				? undefined
+				: linkProblem(dir, protectedIn(dir, dir)))
+		);
 	}
 
 	/**
@@ -279,7 +321,23 @@ export class Sandbox {
 		if (this.#sharesTmp) bind("--bind", "/tmp");
 		else bind("--bind", tmp, "/tmp");
 
-		bind("--ro-bind", home);
+		// Entry by entry, on a dir of the sandbox's own: over a file that a
+		// program outside replaces (claude does, `.claude.json`), what hides it
+		// would be gone, and the new one would show.
+		m.push("--tmpfs", home);
+		sealed.push(home);
+		for (const e of readdirSync(home, { withFileTypes: true })) {
+			const p = join(home, e.name);
+			// `.claude.json` (MCP servers, with their tokens) and other accounts'
+			// config dirs (FOX-107); a session gets its own back below.
+			const secret =
+				HIDDEN_FILES.includes(e.name) ||
+				(/^\.claude[-.]/.test(e.name) &&
+					!(box.claudeDir && real(box.claudeDir) === real(p)));
+			if (e.isSymbolicLink()) m.push("--symlink", readlinkSync(p), p);
+			else if (!secret) bind("--ro-bind-try", p);
+			if (secret) hide(p);
+		}
 		for (const d of HIDDEN_DIRS) hide(join(home, d));
 		// Other runners of this machine keep theirs beside these (FOX-107).
 		for (const d of [".config", ".local/state"])
@@ -298,8 +356,10 @@ export class Sandbox {
 		for (const c of caches.slice(0, 2)) tryMake(() => mkdirSync(c));
 		for (const c of caches) if (existsSync(c)) bind("--bind", real(c));
 		// The runner itself runs this Chromium (shrink-images.ts).
-		const browsers = join(home, ".cache/ms-playwright");
-		if (existsSync(browsers)) bind("--ro-bind", real(browsers));
+		// Made when missing: a session could else put its own there.
+		const browsers = join(home, BROWSERS);
+		tryMake(() => mkdirSync(browsers));
+		bind("--ro-bind", browsers);
 
 		await this.#agentDirs(box, hide, bind, m);
 
@@ -340,15 +400,14 @@ export class Sandbox {
 			for (const e of GROK_PROGRAM)
 				if (existsSync(join(grok, e))) bind("--ro-bind", join(real(grok), e));
 		}
-		/** Every entry but `state` and links (their targets are read-only). */
-		const protect = (dir: string, state: RegExp) => {
-			for (const e of readdirSync(dir))
-				if (!state.test(e) && !lstatSync(join(dir, e)).isSymbolicLink())
-					// "try": another claude's temp file may be gone by now.
-					bind("--ro-bind-try", join(dir, e));
+		const refuseLinks = (dir: string, names: string[]) => {
+			const why = linkProblem(dir, names);
+			if (why) throw new Error(why);
 		};
 		if (claudeDir) {
 			fillClaudeConfig(claudeDir);
+			const kept = protectedIn(claudeDir, real(shared));
+			refuseLinks(claudeDir, kept);
 			bind("--bind", claudeDir);
 			// Of the transcripts its own project's: the others' dirs hold the
 			// memory that claude loads in the owner's chats.
@@ -358,7 +417,9 @@ export class Sandbox {
 				real(box.cwd).replace(/[^A-Za-z0-9]/g, "-"),
 			);
 			mkdirSync(project, { recursive: true, mode: 0o700 });
-			protect(claudeDir, CLAUDE_STATE);
+			// "try": another claude's temp file may be gone by now.
+			for (const e of kept)
+				if (e !== ".claude.json") bind("--ro-bind-try", join(claudeDir, e));
 			bind("--ro-bind", dirname(project));
 			bind("--bind", project);
 			// Shell code each session sources: never another session's.
@@ -374,9 +435,11 @@ export class Sandbox {
 			}
 		}
 		if (grokDir) {
+			const kept = [...GROK_DIRS, ...Object.keys(GROK_FILES)];
 			fill(grokDir, GROK_DIRS, GROK_FILES);
+			refuseLinks(grokDir, kept);
 			bind("--bind", grokDir);
-			for (const e of [...GROK_DIRS, ...Object.keys(GROK_FILES)])
+			for (const e of kept)
 				if (existsSync(join(grokDir, e))) bind("--ro-bind", join(grokDir, e));
 		}
 	}

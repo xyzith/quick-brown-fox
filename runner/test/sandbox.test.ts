@@ -8,6 +8,7 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -15,6 +16,7 @@ import {
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { linkSharedConfig } from "../src/claude-config.ts";
 import { type Box, removeTree, Sandbox } from "../src/sandbox.ts";
 import { pushTestRef, snapshot } from "../src/test-job.ts";
 import { git, gitRepo } from "./fixtures/util.ts";
@@ -252,6 +254,67 @@ describe("sandbox (FOX-316)", () => {
 			box,
 		);
 		assert.deepEqual(session, { ok: true, out: "secret" });
+	});
+
+	test("other accounts' config dirs and .claude.json are hidden, also a new one (FOX-107)", async () => {
+		const other = join(home, ".claude-b");
+		mkdirSync(other, { recursive: true });
+		writeFileSync(join(other, ".credentials.json"), "secret");
+		const json = join(home, ".claude.json");
+		writeFileSync(json, "secret");
+		const seen = run(
+			`cat ${other}/.credentials.json ${json}; touch /tmp/up; sleep 1; cat ${json}; ls -A ${home}`,
+		);
+		while (!existsSync(join(tmp, "up")))
+			await new Promise((r) => setTimeout(r, 20));
+		// As claude writes it: a new file in the old one's place.
+		writeFileSync(`${json}.tmp`, "secret");
+		renameSync(`${json}.tmp`, json);
+		const { out } = await seen;
+		assert.doesNotMatch(out, /secret/);
+		assert.match(out, /^notes$/m, "the rest of home is there");
+		rmSync(json);
+	});
+
+	test("browsers cannot be planted where there are none yet", async () => {
+		const at = join(home, ".cache/ms-playwright");
+		rmSync(at, { recursive: true, force: true });
+		const r = await run(`mkdir -p ${at}/chromium-1`);
+		assert.equal(r.ok, false);
+		assert.deepEqual(readdirSync(at), []);
+	});
+
+	test("a protected entry that is a link is refused, the runner's own links are not", async () => {
+		const base = mkdtempSync(join(dir, "links-"));
+		const shared = join(base, ".claude");
+		mkdirSync(shared);
+		writeFileSync(join(base, "dotfile"), "{}");
+		const box = new Sandbox({
+			home: base,
+			configDir: join(base, "c"),
+			stateDir: join(base, "s"),
+		});
+		assert.equal(await box.problem(), undefined);
+		for (const name of ["settings.json", "projects"]) {
+			symlinkSync("../dotfile", join(shared, name));
+			assert.match((await box.problem()) ?? "", /is a link/, name);
+			await assert.rejects(run("true", { claudeDir: shared }, {}, box), name);
+			rmSync(join(shared, name));
+		}
+		const own = join(home, ".claude-links");
+		mkdirSync(join(home, ".claude"), { recursive: true });
+		writeFileSync(join(home, ".claude/settings.json"), "{}");
+		await linkSharedConfig(
+			own,
+			join(home, ".claude"),
+			() => {},
+			join(dir, "r"),
+		);
+		const r = await run(`cat ${own}/settings.json`, { claudeDir: own });
+		assert.deepEqual(r, { ok: true, out: "{}" });
+		rmSync(join(own, "settings.json"));
+		symlinkSync(join(home, "notes"), join(own, "settings.json"));
+		await assert.rejects(run("true", { claudeDir: own }), /is a link/);
 	});
 
 	test("in a new config dir the session's shell snapshots are its own too", async () => {

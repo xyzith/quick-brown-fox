@@ -37,7 +37,9 @@
 #      ~/.local/state/fox-runner-b. Its env file
 #      ~/.config/fox-runner-b/env (chmod 600): the same HUB_URL and
 #      token as the first, RUNNER_NAME=<another name>, and
-#        CLAUDE_CONFIG_DIR=~/.claude-b    its own claude login and transcripts;
+#        CLAUDE_CONFIG_DIR=~/.claude-b    its own claude login and transcripts
+#                                         (keep the name ~/.claude-…: the other
+#                                         runner's sandbox hides those);
 #                                         at each start it links the shared
 #                                         settings.json, CLAUDE.md, plugins,
 #                                         skills, agents, commands, hooks,
