@@ -17,7 +17,7 @@ const smax = (a, b, k) => (a + b + Math.sqrt((a - b) ** 2 + k * k)) / 2;
 /** Where each piece's joints are, in its own pixels, and its size in the frame. */
 export const RIG = {
 	leg: { sx: 0.55, sy: 0.55, axis: 92, hip: 35, knee: 400, ankle: 850, sole: 1015, heel: [40, 1005], ball: 228, tread: [[40, 1005], [228, 1015], [246, 1012], [257, 1003], [262, 992]], kneeBand: 105, ankleBand: 70 },
-	arm: { sx: 0.40, sy: 0.295, axis: 65, shoulder: 55, elbow: 455, wrist: 865, band: 230 },
+	arm: { sx: 0.40, sy: 0.295, axis: 65, shoulder: 55, elbow: 455, wrist: 865, band: 230, wristBand: 60 },
 	torso: { s: 0.45, hip: [165, 560], shoulder: [100, 150], neck: [150, 15], waist: [170, 395] },
 	head: { s: 0.345, neck: [290, 545] },
 	// The neck goes from `root` of the torso, inside the collar, to the head's joint and on behind the jaw. wide: in
@@ -31,7 +31,8 @@ export const RIG = {
 		quarter: [[138, 13], [145, 18], [160, 23], [175, 26], [193, 28], [205, 27], [215, 25], [222, 21]],
 	},
 	skirt: { sx: 0.37, sy: 0.31, waist: [142, 430], hem: [5, 575], top: 8, bottom: 555 },
-	tail: { s: 0.31, root: [815, 255] },
+	// The tail bends along `line`, its middle from the tip to the root.
+	tail: { s: 0.31, root: [815, 255], line: [[-10, 232], [120, 205], [200, 180], [280, 170], [360, 180], [440, 208], [520, 234], [600, 254], [680, 264], [740, 262], [815, 255], [860, 250]] },
 	jumper: { cut: [[185, 180], [160, 611]], from: 380 },
 };
 
@@ -211,7 +212,15 @@ function skirtEdge(R, { skirtOn, skirtOff, skirtRest }, P, side) {
 	return side * (cap - smax(cap - a, 0, 0.2)); // cloth does not follow a high knee all the way
 }
 
-/** The pose of gait G at phase p. */
+/**
+ * The pose of gait G at phase p. What follows the body does so later, the further out the later. twist: how far the near
+ * shoulder goes with its arm, the far one the other way. rise: how much the body stretches as it goes up. The head stays
+ * at the neck's end: up and down later than the body, it would pull the neck long and short like a spring. wrist:
+ * [middle, swing] of the hand against the forearm, it trails behind the arm. hair, hem, hood: [middle, swing] of how far
+ * tips and edges are thrown, forward and down.
+ * tail: its angle at the root, hang: how much more at the tip (positive = down); tailSwing: [root, tip] of its swing;
+ * tailLate: how much of the cycle the tip is behind the root (0.25 = the other way than the root).
+ */
 export function runPose(R, G, p) {
 	const hipAt = (q) => [512 + G.x, GROUND - G.hip + G.bob * wave(2 * (q - G.low))]; // lowest at phase G.low of each step
 	const body = (p) => {
@@ -219,15 +228,18 @@ export function runPose(R, G, p) {
 		return { hip: hipAt(p), lean, long: 1, legs: [p, p + 0.5].map((q) => legAngles(R, G, mod1(q), hipAt)) };
 	};
 	const P = body(p), late = body(mod1(p - 0.05));
-	const armsAt = (p, lean) => [p, p + 0.5].map((q) => { const s = wave(q, G.armBack); const up = (G.arm[0] - G.arm[1] * s) * DEG; return [up + lean * 0.5, up + lean * 0.5 + (G.elbow[0] - G.elbow[1] * s) * DEG]; });
+	const armsAt = (p, lean) => [p, p + 0.5].map((q) => { const s = wave(q, G.armBack), up = (G.arm[0] - G.arm[1] * s) * DEG + lean * 0.5, fore = up + (G.elbow[0] - G.elbow[1] * s) * DEG; return [up, fore, fore + (G.wrist[0] - G.wrist[1] * wave(q, G.armBack + 0.25)) * DEG]; });
+	const thrown = ([mid, swing], late) => mid.map((v, i) => v + swing[i] * wave(2 * (p - G.low - late)));
 	// A foot on the ground stays sharp: its leg is blurred only for as long as it has been in the air.
 	const blur = G.blur && { long: G.blur, legs: [p, p + 0.5].map((q) => Math.min(G.blur, Math.max(0, mod1(q) - G.down) * 12)), at: (back) => runPose(R, { ...G, blur: 0 }, mod1(p - back / 12)) };
 	return {
-		...P, farArm: G.farArm, blur,
+		...P, long: 1 - G.rise * wave(2 * (p - G.low)), farArm: G.farArm, hand: G.hand, blur,
+		twist: -G.twist * wave(p, G.armBack + 0.02),
 		arms: armsAt(p, P.lean),
 		head: (-G.head + G.headSwing * wave(2 * (p - G.low - 0.06))) * DEG,
-		hair: [-(G.hair + G.hairSwing * wave(2 * (p - G.low - 0.2))), -G.hairSwing * 0.6 * wave(2 * (p - G.low - 0.15))],
-		tail: (G.tail + G.tailSwing * wave(2 * (p - G.low - 0.12))) * DEG, tailTip: (t) => (G.tailDrop ?? 0) - G.tailWave * wave(2 * (p - G.low - 0.12 - 0.16 * t)),
+		hair: thrown(G.hair, 0.2),
+		hood: thrown(G.hood, 0.12), hem: (t) => thrown(G.hem, 0.1 + 0.14 * t),
+		tail: (t) => (G.tail + G.tailHang * t + lerp(...G.tailSwing, t) * wave(2 * (p - G.low - 0.12 - G.tailLate * t))) * DEG,
 		skirt: [-1, 1].map((side) => [skirtEdge(R, G, P, side), skirtEdge(R, G, late, side)]), // at the waist, at the hem
 	};
 }
@@ -236,8 +248,9 @@ export function runPose(R, G, p) {
  * The pose of a key written by hand, in degrees and frame units. hip: [x, height over the ground]. feet, near then
  * far: [ankle x, angle (toe up is positive), how high its lowest point is], or { ball, up } for a foot on the ground
  * that rolls on its sole, as in a walk (rollOn). arms, near then far: [upper arm, fore-
- * arm]. head: positive = chin up. hair: how far its tips are thrown forward and down. tail: 0 = straight back,
- * positive = up; tailTip lifts its end further. skirt: how far the hem is thrown forward.
+ * arm, hand (the forearm's when left out)]. head: positive = chin up. hair, hem (the coat's), hood: how far they are thrown
+ * forward and down. tail: angles from root to tip, evenly spread, 0 = straight back, positive = up. skirt: how far the
+ * hem is thrown forward. twist: how far the near shoulder is forward. hand: the piece for the arms, when not the fist's.
  */
 export function keyPose(R, K) {
 	const L = R.leg, hip = [K.hip[0], GROUND - K.hip[1]];
@@ -250,16 +263,38 @@ export function keyPose(R, K) {
 	const P = { hip, lean: -K.lean * DEG, long: K.long, legs };
 	return {
 		...P,
-		arms: K.arms.map((a) => a.map((v) => v * DEG)),
-		head: K.head * DEG, hair: K.hair, hairSide: keyHair, tail: -K.tail * DEG, tailTip: () => -K.tailTip,
+		arms: K.arms.map(([u, f, w = f]) => [u, f, w].map((v) => v * DEG)), hand: K.hand, twist: K.twist ?? 0, hood: K.hood ?? [0, 0], hem: () => K.hem ?? [0, 0],
+		head: K.head * DEG, hair: K.hair, tail: tailOf(K.tail),
 		skirt: [-1, 1].map((side) => { const a = skirtEdge(R, K, P, side); return [a, a + K.skirt * DEG]; }),
 	};
 }
 
-/** Pose P with its arms, head, hair and tail on the way (t: 0 to 1) to those of pose Q, such as a cell of the walk. */
-export function mixPose(P, Q, t) {
+/** A tail through these angles, from root to tip, evenly spread; positive = up. */
+export const tailOf = (angles) => (t) => {
+	const n = angles.length - 1, at = (i) => angles[Math.min(n, Math.max(0, i))], i = Math.min(n - 1, Math.floor(t * n)), f = t * n - i;
+	const m0 = (at(i + 1) - at(i - 1)) / 2, m1 = (at(i + 2) - at(i)) / 2;
+	return -((2 * f ** 3 - 3 * f * f + 1) * at(i) + (f ** 3 - 2 * f * f + f) * m0 + (3 * f * f - 2 * f ** 3) * at(i + 1) + (f ** 3 - f * f) * m1) * DEG;
+};
+
+/**
+ * The tail's angles at time ms when its root goes through `keys` ([ms, degrees up]) and the tip does the same `late` ms
+ * after it, `more` times as far from `rest` ([root, tip]).
+ */
+export const dragged = ({ keys, late, more, rest }, ms, n = 8) => Array.from({ length: n + 1 }, (_, k) => {
+	const t = k / n, at = Math.min(keys.at(-1)[0], Math.max(keys[0][0], ms - late * t));
+	const i = Math.max(1, keys.findIndex(([q]) => q >= at)), [a, b] = [keys[i - 1], keys[i]], [z, y] = [keys[Math.max(0, i - 2)], keys[Math.min(keys.length - 1, i + 1)]];
+	const h = b[0] - a[0], f = (at - a[0]) / h, m0 = ((b[1] - z[1]) / (b[0] - z[0])) * h, m1 = ((y[1] - a[1]) / (y[0] - a[0])) * h;
+	const v = (2 * f ** 3 - 3 * f * f + 1) * a[1] + (f ** 3 - 2 * f * f + f) * m0 + (3 * f * f - 2 * f ** 3) * b[1] + (f ** 3 - f * f) * m1;
+	return lerp(...rest, t) + (v - rest[0]) * lerp(1, more, t);
+});
+
+/**
+ * Pose P with its arms, body, head, hair and tail on the way (t: 0 to 1) to those of pose Q, such as a cell of the walk.
+ * tip: the same share for the tail's tip.
+ */
+export function mixPose(P, Q, t, tip = t) {
 	const at = (a, b) => (Array.isArray(a) ? a.map((v, i) => at(v, b[i])) : lerp(a, b, t));
-	return { ...P, arms: at(P.arms, Q.arms), head: at(P.head, Q.head), hair: at(P.hair, Q.hair), tail: at(P.tail, Q.tail), tailTip: (x) => lerp(P.tailTip(x), Q.tailTip(x), t), farArm: at(P.farArm ?? FAR_ARM, Q.farArm ?? FAR_ARM) };
+	return { ...P, arms: at(P.arms, Q.arms), head: at(P.head, Q.head), hair: at(P.hair, Q.hair), long: at(P.long, Q.long), twist: at(P.twist, Q.twist), hood: at(P.hood, Q.hood), hem: (x) => at(P.hem(x), Q.hem(x)), tail: (x) => lerp(P.tail(x), Q.tail(x), lerp(t, tip, x)), farArm: at(P.farArm ?? FAR_ARM, Q.farArm ?? FAR_ARM) };
 }
 
 /**
@@ -268,16 +303,43 @@ export function mixPose(P, Q, t) {
  */
 export function blurFrom(before, P, long, air) {
 	const mix = (a, b, t) => a.map((v, i) => v.map((x, j) => lerp(x, b[i][j], t)));
-	return { ...P, blur: { long, legs: air.map((up) => (up ? long : 0)), at: (t) => ({ ...P, legs: mix(P.legs, before.legs, t), arms: mix(P.arms, before.arms, t), tail: lerp(P.tail, before.tail, t), tailTip: (x) => lerp(P.tailTip(x), before.tailTip(x), t) }) } };
+	return { ...P, blur: { long, legs: air.map((up) => (up ? long : 0)), at: (t) => ({ ...P, legs: mix(P.legs, before.legs, t), arms: mix(P.arms, before.arms, t), tail: (x) => lerp(P.tail(x), before.tail(x), t) }) } };
 }
 
-/** How much of the hair's throw a point of the head takes. The run's small swing may take the cheek along a little. */
-const runHair = (x) => Math.min(1, Math.abs(x - 340) / 200);
-/** A key's throw is large: the face (between the hair behind it and its jaw line) stays as drawn, only hair moves. */
-const keyHair = (x, y) => {
+/**
+ * How much of the hair's throw a point of the side heads takes: the face, up to its jaw line, stays as drawn, only the
+ * hair behind and in front of it moves, the thin lock in front less than half as far, or it is drawn out to a thread.
+ */
+const sideHair = (x, y) => {
 	const jaw = 500 - Math.max(0, y - 455) * 1.05;
-	return x > jaw ? ease((x - jaw) / 130) : 0.6 * ease((250 - x) / 250);
+	return x > jaw ? 0.45 * ease((x - jaw) / 90) : 0.8 * ease((325 - x) / 170);
 };
+
+/**
+ * How far a point of the torso piece is from where it was drawn, before the body leans: the shoulder turns with the arm
+ * and takes most of the hood along, the hood bounces, the coat's back hem flies.
+ */
+function coat({ twist, hood, hem }, x, y) {
+	const turn = twist * lerp(ease((y - 50) / 90), 1, 0.6 * ease((120 - x) / 80)) * ease((520 - y) / 330) * ease((310 - x) / 140);
+	const bump = Math.exp(-(((x - 40) / 55) ** 2) - ((y - 78) / 45) ** 2);
+	const t = Math.max(0, (y - 390) / 220), out = t ** 1.5 * (x < 175 ? lerp(1, 0.4, x / 175) : 0.4 * ease((235 - x) / 60)), fly = hem(t);
+	return [turn + bump * hood[0] + out * fly[0], bump * hood[1] + out * fly[1]];
+}
+
+/**
+ * The tail as a mesh with its root at `at`: bent along its middle by the angles Q.tail (0 = root, 1 = tip), so that it
+ * is as thick as drawn everywhere. Q.tailWide: its length across the picture against its real one, by place.
+ */
+function tailGrid({ s, root, line }, tex, at, Q) {
+	const mid = (x) => { const i = Math.max(1, line.findIndex(([q]) => q >= x)), [a, b] = [line[i - 1], line[i]]; return lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0])); };
+	const place = (x) => Math.min(1, Math.max(0, (root[0] - x) / root[0])), wide = Q.tailWide ?? (() => 1);
+	const column = (x, p) => Array.from({ length: 13 }, (_, r) => { const y = (tex.h * r) / 12; return { p: add(p, rot([0, (y - mid(x)) * s], Q.tail(place(x)))), s: [x, y] }; });
+	const walk = (to) => { const out = [], n = Math.ceil(Math.abs(to - root[0]) / 12); let p = at;
+		for (let i = 1; i <= n; i++) { const [a, b] = [i - 1, i].map((k) => lerp(root[0], to, k / n)), t = place((a + b) / 2); p = add(p, rot([(b - a) * s * wide(t), (mid(b) - mid(a)) * s], Q.tail(t))); out.push(column(b, p)); }
+		return out; };
+	const grid = [...walk(0).reverse(), column(root[0], at), ...walk(tex.w)];
+	return grid[0].map((_, r) => grid.map((c) => c[r]));
+}
 
 /** What is on her far side is one step darker. */
 const FAR = [0.76, 0.74, 0.73];
@@ -291,7 +353,8 @@ const FAR_ARM = [38, -2];
  */
 function draw(T, R, P) {
 	const { hip, lean, long } = P, out = layer();
-	const armLine = (Q, i, off) => { const A = R.arm, [u, f] = Q.arms[i]; return spine(add(onTorso(R, P, R.torso.shoulder), off), u, A.sy, T.arm.h, A.shoulder, [[A.elbow, A.band, f]]); };
+	const armPiece = T[P.hand ?? "arm"];
+	const armLine = (Q, i, off) => { const A = R.arm, [u, f, w] = Q.arms[i], turn = rot([(i ? -1 : 1) * (Q.twist ?? 0), 0], lean); return spine(add(add(onTorso(R, P, R.torso.shoulder), off), turn), u, A.sy, armPiece.h, A.shoulder, [[A.elbow, A.band, f], [A.wrist, A.wristBand, w]]); };
 	const legLine = (Q, i) => { const L = R.leg, [th, sh, ft] = Q.legs[i]; return spine(hip, th, L.sy, T.leg.h, L.hip, [[L.knee, L.kneeBand, sh], [L.ankle, L.ankleBand, ft]]); };
 	/**
 	 * Draws a moving part, with motion blur when the pose has one (P.blur). part(Q) draws it as in pose Q, at(back) is
@@ -314,12 +377,11 @@ function draw(T, R, P) {
 		}
 		over(out, sum);
 	};
-	const arm = (i, off, shade) => moving((Q) => limb(T.arm, armLine(Q, i, off), R.arm.axis, R.arm.sx, shade));
+	const arm = (i, off, shade) => moving((Q) => limb(armPiece, armLine(Q, i, off), R.arm.axis, R.arm.sx, shade));
 	const leg = (i, shade) => moving((Q) => limb(T.leg, legLine(Q, i), R.leg.axis, R.leg.sx, shade), P.blur?.legs[i]);
 	// far arm, tail, far leg, near leg
 	if (!P.figure) arm(1, P.farArm ?? FAR_ARM, FAR);
-	const tl = R.tail, tailAt = P.tailAt ?? add(hip, rot([-38, -28], lean)), len = tl.root[0];
-	moving((Q) => mesh(T.tail, rigid(T.tail, tl.s, tl.root, tailAt, Q.tail, (x) => { const t = Math.max(0, (tl.root[0] - x) / len); return [(x - tl.root[0]) * tl.s * ((Q.tailWide ?? 1) - 1), t * t * Q.tailTip(t)]; })));
+	moving((Q) => mesh(T.tail, tailGrid(R.tail, T.tail, P.tailAt ?? add(hip, rot([-38, -28], lean)), Q)));
 	/** The neck, bent evenly from the angle of its root to the head's joint nk, and a little further behind the jaw. */
 	const neckOn = (root, a, nk) => {
 		const N = R.neck, d = [nk[0] - root[0], nk[1] - root[1]], long = Math.hypot(...d), end = Math.atan2(-d[0], -d[1]), rows = [], n = 12, all = long + N.over;
@@ -331,7 +393,7 @@ function draw(T, R, P) {
 		}
 		over(out, mesh(T.neck, rows));
 	};
-	const headOn = (nk, nod) => moving((Q) => mesh(T.head, rigid(T.head, R.head.s, R.head.neck, nk, Q.head + nod, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? runHair)(x, y); return Q.hair.map((v) => t * t * side * v); }, P.hairSide && 60)), P.blur?.head ?? 0);
+	const headOn = (nk, nod) => moving((Q) => mesh(T.head, rigid(T.head, R.head.s, R.head.neck, nk, Q.head + nod, (x, y) => { const t = Math.max(0, (y - 330) / 270), side = (P.hairSide ?? sideHair)(x, y); return Q.hair.map((v) => t * t * side * v); }, 60)), P.blur?.head ?? 0);
 	if (P.figure) {
 		const { piece, at, high, wide } = P.figure, F = T[piece], s = high / F.h;
 		over(out, mesh(F, [0, F.h].map((y) => [0, F.w].map((x) => ({ p: [at + (x - F.w / 2) * s * wide, GROUND + (y - F.h) * s], s: [x, y] })))));
@@ -344,7 +406,7 @@ function draw(T, R, P) {
 	}
 	leg(1, FAR); leg(0, [1, 1, 1]);
 	// torso, then the skirt over the jumper, then the hoodie again over the skirt
-	const tg = rigid(T.torso, R.torso.s, R.torso.hip, hip, lean, (x, y) => [(x - R.torso.hip[0]) * R.torso.s * (1 / long - 1), (y - R.torso.hip[1]) * R.torso.s * (long - 1)]), body = mesh(T.torso, tg);
+	const tg = rigid(T.torso, R.torso.s, R.torso.hip, hip, lean, (x, y) => add([(x - R.torso.hip[0]) * R.torso.s * (1 / long - 1), (y - R.torso.hip[1]) * R.torso.s * (long - 1)], coat(P, x, y)), 48), body = mesh(T.torso, tg);
 	over(out, body);
 	const S = R.skirt, W = onTorso(R, P, R.torso.waist), half = ((S.waist[1] - S.waist[0]) / 2) * S.sx, len2 = (S.bottom - S.top) * S.sy;
 	const [aB, aF] = P.skirt, grid = [], nv = 14, nu = 20;

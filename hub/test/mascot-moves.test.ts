@@ -85,7 +85,7 @@ test("legCells: a run's stand has her hip where the turns and the poses have it"
 		"turn-right",
 	]);
 	near(left[5].x, 440.5 + 13);
-	near(left[left.length - 6].x, 13);
+	near(left[left.length - 10].x, 13);
 	near(left[left.length - 1].x, 6.5);
 });
 

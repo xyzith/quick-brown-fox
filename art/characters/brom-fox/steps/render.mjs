@@ -12,7 +12,7 @@
 // Needs the repo's own packages (npm ci) and Playwright's Chromium (.claude/skills/browser-e2e/SKILL.md).
 //
 // keys.js: the movement, all numbers. The pieces and rig.js, which bends them, are the run's (../run/), the walk they
-// join is ../walk/gait.js.
+// join is ../walk/gait.js, which has the open hand too.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -24,6 +24,7 @@ const { values, positionals: [name] } = parseArgs({ allowPositionals: true, opti
 if (name !== "start" && name !== "stop") throw new Error("say which: start or stop");
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
 const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
+parts.armOpen = url("../walk/arm-open.png", "image/png");
 parts.head = url(`../walk/head${values.left ? "-left" : ""}.png`, "image/png");
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -35,14 +36,14 @@ const { picture, moves } = await page.evaluate(async ({ rig, gait, keys, name, p
 	// A cell's upper body lies between the stand and a cell of the walk; its hip and feet are its own.
 	const pose = (K) => {
 		const Q = walkAt(K.walk[0]), t = K.walk[1], own = { ...STAND, ...K };
-		const P = keyPose(RIG, { ...own, lean: STAND.lean + (-Q.lean / DEG - STAND.lean) * t + (K.lean ?? 0), head: STAND.head, hair: STAND.hair, tail: STAND.tail, tailTip: STAND.tailTip, arms: STAND.arms, hip: [own.hip[0] - own.at, own.hip[1]], feet: own.feet.map((f) => (f.ball ? { ...f, ball: f.ball - own.at } : [f[0] - own.at, ...f.slice(1)])) });
-		const M = mixPose(P, Q, t), more = (a, b) => a + (b ?? 0);
-		return { ...M, arms: M.arms.map((a, i) => a.map((v, j) => more(v, K.arms?.[i][j] * DEG || 0))), head: more(M.head, (K.head ?? 0) * DEG), hair: M.hair.map((v, i) => more(v, K.hair?.[i])), tail: M.tail - (K.tail ?? 0) * DEG, tailTip: (x) => M.tailTip(x) - (K.tailTip ?? 0) };
+		const P = keyPose(RIG, { ...own, lean: STAND.lean + (-Q.lean / DEG - STAND.lean) * t + (K.lean ?? 0), head: STAND.head, hair: STAND.hair, tail: STAND.tail, arms: STAND.arms, hip: [own.hip[0] - own.at, own.hip[1]], feet: own.feet.map((f) => (f.ball ? { ...f, ball: f.ball - own.at } : [f[0] - own.at, ...f.slice(1)])) });
+		const M = mixPose(P, Q, t, K.tip), more = (a, b) => a + (b ?? 0);
+		return { ...M, arms: M.arms.map((a, i) => a.map((v, j) => more(v, K.arms?.[i][j] * DEG || 0))), head: more(M.head, (K.head ?? 0) * DEG), hair: M.hair.map((v, i) => more(v, K.hair?.[i])) };
 	};
 	const cells = name === "start" ? START.cells : STOP.cells, poses = cells.map(pose);
 	const walk = (from, n) => Array.from({ length: n }, (_, i) => ({ cell: `walk ${((from + i) % FRAMES) + 1}`, at: (from + i) * WALK.step, ms: CELL_MS, P: walkAt(from + i) }));
 	const own = cells.map((K, i) => ({ cell: `${name} ${i + 1}`, at: K.at, ms: K.ms, P: poses[i] }));
-	const all = name === "start" ? [{ cell: "stand", at: START.at, ms: 0, P: pose({ ...STAND, at: START.at, hip: [START.at + 512, STAND.hip[1]], feet: STAND.feet.map(([x, ...r]) => [x + START.at, ...r]), walk: [0, 0], lean: 0, head: 0, hair: [0, 0], tail: 0, tailTip: 0, arms: undefined }) }, ...own, ...walk(START.to, 2)] : [...walk(STOP.from - 1, 2), ...own];
+	const all = name === "start" ? [{ cell: "stand", at: START.at, ms: 0, P: pose({ ...STAND, at: START.at, hip: [START.at + 512, STAND.hip[1]], feet: STAND.feet.map(([x, ...r]) => [x + START.at, ...r]), walk: [0, 0], lean: 0, head: 0, hair: [0, 0], arms: undefined }) }, ...own, ...walk(START.to, 2)] : [...walk(STOP.from - 1, 2), ...own];
 	const r = (v) => Math.round(v * 10) / 10;
 	const moves = all.map(({ cell, at, ms, P }) => { const [n, f] = soles(RIG, P); return { cell, at, ms, hip: r(P.hip[0] + at), "hip up": r(1008 - P.hip[1]), "near ball": r(n.ball + at), "near up": r(n.up), "far ball": r(f.ball + at), "far up": r(f.up), lean: r(-P.lean / DEG), legs: P.legs.map((l) => l.map((a) => Math.round(a / DEG)).join("/")).join("  ") }; });
 	if (dry) return { moves };

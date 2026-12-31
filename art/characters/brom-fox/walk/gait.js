@@ -1,6 +1,6 @@
-// The walk the owner picked in FOX-309 (round 1, number 1; round 2, number 2: head.png, looking ahead). Units and phases
-// as in ../run/gait.js: lengths are 1/4 px of a 256 px frame, angles degrees (positive = forward / toe up), the near
-// foot lands at phase 0.
+// The walk the owner picked in FOX-309 (round 1, number 1), with the head, the open hand and the moving body picked in
+// FOX-335 (round 3, number 3). Units and phases as in ../run/gait.js: lengths are 1/4 px of a 256 px frame, angles
+// degrees (positive = forward / toe up), the near foot lands at phase 0.
 export const FRAMES = 12, CELL_MS = 83;
 /** A foot lands on its heel with the toe up, is flat from `flat` to `from`, then rolls up on its toe (t: 0 = lands, 1 = leaves). */
 const roll = (heel, flat, from, up) => (t) => (t < flat ? heel * (1 - t / flat) ** 1.5 : t < from ? 0 : -up * ((t - from) / (1 - from)) ** 1.6);
@@ -18,7 +18,9 @@ export const WALK = {
 	// Arms: [middle, swing] of the upper arm and of the elbow's bend. farArm: where the far shoulder is; higher than in
 	// the run, or bits of the far hand show below the skirt.
 	arm: [-2, 17], elbow: [16, 7], farArm: [38, -16], armBack: 0.02,
-	// What only follows. tailDrop: how far the tail's tip hangs.
-	head: 2, headSwing: 0.8, hair: 1, hairSwing: 4, tail: 18, tailSwing: 3, tailWave: 14, tailDrop: 18,
+	// What only follows, and the open hand (arm-open.png).
+	head: 2, headSwing: 0.42, hair: [[0, 0], [7, 8]],
+	hand: "armOpen", wrist: [4, 9], twist: 9, rise: 0.0035, hood: [[0, 0], [2, 5]], hem: [[-3, 0], [8, 3]],
+	tail: 18, tailHang: 10, tailSwing: [4, 11], tailLate: 0.22,
 	skirtOn: 105, skirtOff: 54, skirtRest: 15,
 };

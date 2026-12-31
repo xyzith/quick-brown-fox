@@ -14,9 +14,9 @@
 //
 // Needs the repo's own packages (npm ci) and Playwright's Chromium (.claude/skills/browser-e2e/SKILL.md).
 //
-// gait.js: the movement, all numbers. head.png: a head of her own, turned a little further and looking ahead instead of
-// at the viewer; as high as the run's and in a picture of the same size, so its joint in rig.js holds for it too. The
-// other pieces and rig.js, which bends them, are the run's (../run/).
+// gait.js: the movement, all numbers. head.png: her head from the side, a sliver of the far eye still showing; as high as
+// ../run/head.png and in a picture of the same size, so its joint in rig.js holds for it too. arm-open.png: the arm with
+// a relaxed open hand, as large as the run's with its fist. The other pieces and rig.js, which bends them, are the run's (../run/).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -27,6 +27,7 @@ const { chromium } = createRequire(import.meta.resolve("../../../../runner/packa
 const { values } = parseArgs({ options: { out: { type: "string" }, cells: { type: "string" }, gait: { type: "string" }, left: { type: "boolean" } } });
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
 const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
+parts.armOpen = url("arm-open.png", "image/png");
 parts.head = url(`head${values.left ? "-left" : ""}.png`, "image/png");
 const browser = await chromium.launch();
 const page = await browser.newPage();

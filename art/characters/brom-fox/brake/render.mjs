@@ -13,8 +13,8 @@
 // Needs the repo's own packages (npm ci) and Playwright's Chromium (.claude/skills/browser-e2e/SKILL.md).
 //
 // keys.js: the movement, all numbers. The pieces and rig.js, which bends them, are the run's (../run/), and so is how much
-// is smeared (blur in its gait.js); the last cell, in which she stands, is sharp. When the
-// number of cells, their times or `at` change, change them in hub/web/src/mascot-moves.ts (BRAKE) too.
+// is smeared (blur in its gait.js); in the cells in which she stands only the tail is, in the
+// last one nothing. The open hand is the walk's. When the number of cells, their times or `at` change, change them in hub/web/src/mascot-moves.ts (BRAKE) too.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -25,14 +25,21 @@ const { chromium } = createRequire(import.meta.resolve("../../../../runner/packa
 const { values } = parseArgs({ options: { out: { type: "string" }, cells: { type: "string" }, keys: { type: "string" }, left: { type: "boolean" } } });
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
 const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
+parts.armOpen = url("../walk/arm-open.png", "image/png");
 parts.head = url(`../walk/head${values.left ? "-left" : ""}.png`, "image/png");
 const working = values.left ? [] : ["working", "working-type-1", "working-type-2", "working-type-3"].map((n) => url(`${n}.webp`, "image/webp"));
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const { picture, cells, moves } = await page.evaluate(async ({ rig, gait, keys, parts, working, left }) => {
-	const { RIG, load, frame, runPose, keyPose, blurFrom, sheet } = await import(rig);
+	const { RIG, load, frame, runPose, keyPose, blurFrom, dragged, sheet } = await import(rig);
 	const { FRAMES, CYCLE_MS, RUN } = await import(gait);
-	const { BRAKE, SKIRT } = await import(keys);
+	const { BRAKE: MOVING, STAND, STAND_MS, TAIL, SKIRT } = await import(keys);
+	let time = 0;
+	const BRAKE = [...MOVING, ...STAND_MS.map((ms) => ({ ...STAND, ms }))].map((k, i, all) => {
+		const tail = i === all.length - 1 ? TAIL.rest : dragged(TAIL, time + (k.ms - 50) / 2);
+		time += k.ms;
+		return { ...k, tail };
+	});
 	const pieces = await load(parts, left);
 	const base64 = async (canvas, type) => new Uint8Array(await (await canvas.convertToBlob({ type, quality: 1 })).arrayBuffer()).toBase64();
 	const COLS = 512;
@@ -40,7 +47,8 @@ const { picture, cells, moves } = await page.evaluate(async ({ rig, gait, keys, 
 	const poses = BRAKE.map((k) => keyPose(RIG, { ...SKIRT, ...k, hip: [k.hip[0] - k.at, k.hip[1]], feet: k.feet.map(([x, ...rest]) => [x - k.at, ...rest]) }));
 	// Each cell is smeared for as long as a cell of the run is: a smaller part of the way in a cell that shows longer.
 	const cellMs = CYCLE_MS / FRAMES, before = [{ pose: runPose(RIG, { ...RUN, blur: 0 }, (FRAMES - 1) / FRAMES), ms: cellMs }, ...BRAKE.map((k, i) => ({ pose: poses[i], ms: k.ms }))];
-	const drawn = poses.map((P, i) => draw(i === poses.length - 1 ? P : blurFrom(before[i].pose, P, (RUN.blur * cellMs) / before[i].ms, BRAKE[i].feet.map(([, , lift]) => lift > 0))));
+	// Where she stands only the tail is smeared.
+	const drawn = poses.map((P, i) => draw(i === poses.length - 1 ? P : blurFrom(i < MOVING.length ? before[i].pose : { ...P, tail: before[i].pose.tail }, P, (RUN.blur * cellMs) / before[i].ms, BRAKE[i].feet.map(([, , lift]) => lift > 0))));
 
 	// The preview: 256 px to a cell, as wide as the last six run cells need.
 	const lead = 6, start = BRAKE[0].at - BRAKE[0].from, scenes = [];

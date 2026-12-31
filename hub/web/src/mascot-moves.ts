@@ -46,7 +46,7 @@ const FAR_ENOUGH = 100;
 /** A cell of a gait: how far she has moved on since the one before, and how long it shows. */
 type Step = [forward: number, ms: number];
 
-/** `STRIDE` is `RUN.step` in run/gait.js, the brake's steps are `from` and `at` in brake/keys.js. */
+/** `STRIDE` is `RUN.step` in run/gait.js, the brake's steps are `from` and `at` in brake/keys.js, its last times `STAND_MS`. */
 const STRIDE = 28;
 const RUN_MS = 50;
 const BRAKE: Step[] = [
@@ -55,7 +55,11 @@ const BRAKE: Step[] = [
 	[27.5, 80],
 	[13, 100],
 	[3.5, 120],
-	[0, 500],
+	[0, 70],
+	[0, 80],
+	[0, 90],
+	[0, 100],
+	[0, 160],
 ];
 /** `at` and `ms` of START and STOP in steps/keys.js. */
 const START: Step[] = [
