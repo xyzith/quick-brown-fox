@@ -316,7 +316,11 @@ export class Runner {
 	async start() {
 		const { paths } = this.o;
 		await ensurePrivateDir(paths.stateDir);
-		this.sandbox = new Sandbox({ home: this.home, ...paths });
+		this.sandbox = new Sandbox({
+			home: this.home,
+			...paths,
+			ownClaudeDir: this.install.claudeConfigDir,
+		});
 		await ensurePrivateDir(this.sandbox.socketDir);
 		// One runner per state dir: a second one would take the control
 		// socket from the first, adopt its sessions and fight it for the hub.
@@ -1064,7 +1068,7 @@ export class Runner {
 			}
 			case "session.commands": {
 				const { sessionId } = body as SessionCommandsRequest;
-				const cwd = await this.sessions.cwdOf(sessionId);
+				const cwd = await this.sessions.commandsDir(sessionId);
 				if (!cwd) throw new Error(`no such session: ${sessionId}`);
 				// Grok has no list of commands to ask for.
 				const agent = this.agents.get(await this.sessions.agentIn(sessionId));

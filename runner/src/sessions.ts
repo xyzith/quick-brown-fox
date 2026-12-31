@@ -1793,6 +1793,17 @@ export class SessionManager {
 		return (await this.#meta(id))?.planner?.weekly === true;
 	}
 
+	/**
+	 * Where to ask claude for session `id`'s slash commands. That claude is not
+	 * in the sandbox and runs what the dir's settings name: for a sandboxed
+	 * session never a dir it can write, but the repo's clone (FOX-316).
+	 */
+	async commandsDir(id: string): Promise<string | undefined> {
+		const meta = isSessionId(id) ? await this.#meta(id) : undefined;
+		if (!meta || !isSandboxed(meta)) return meta?.cwd;
+		return meta.worktree?.repo ?? projectDir(meta);
+	}
+
 	/** Working directory of a session. */
 	async cwdOf(id: string): Promise<string | undefined> {
 		return isSessionId(id) ? (await this.#meta(id))?.cwd : undefined;

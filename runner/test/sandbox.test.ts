@@ -54,8 +54,13 @@ describe("sandbox (FOX-316)", () => {
 	after(() => rmSync(dir, { recursive: true, force: true }));
 
 	/** What `script` prints in the worktree's sandbox, and whether it exited 0. */
-	async function run(script: string, box: Partial<Box> = {}, env = {}) {
-		const b = await sandbox.wrap(
+	async function run(
+		script: string,
+		box: Partial<Box> = {},
+		env = {},
+		by = sandbox,
+	) {
+		const b = await by.wrap(
 			"bash",
 			["-c", script],
 			{ ...process.env, HOME: home, ...env },
@@ -173,13 +178,21 @@ describe("sandbox (FOX-316)", () => {
 		}
 	});
 
-	test("no hook of the worktree runs when the runner pushes a snapshot", async () => {
+	test("when the runner pushes a snapshot, no hook runs what is in the worktree", async () => {
 		const repo = join(home, "work/fox");
 		const mark = join(dir, "hook-ran");
 		const remote = join(dir, "remote.git");
 		git(repo, "init", "-q", "--bare", remote);
 		git(repo, "remote", "add", "fox-sync", remote);
 		git(repo, "config", "core.hooksPath", ".husky/_");
+		// The clone's own hook runs, among the clone's files, not the session's.
+		const own = join(repo, ".git/hooks/pre-push");
+		mkdirSync(join(repo, ".git/hooks"), { recursive: true });
+		writeFileSync(own, `#!/bin/sh\npwd > ${dir}/pushed-in\nsh ./check.sh\n`, {
+			mode: 0o755,
+		});
+		writeFileSync(join(tree, "check.sh"), `touch ${mark}\n`);
+		writeFileSync(join(repo, "check.sh"), "exit 0\n");
 		mkdirSync(join(tree, ".husky/_"), { recursive: true });
 		for (const h of ["pre-push", "reference-transaction", "post-index-change"])
 			writeFileSync(join(tree, ".husky/_", h), `#!/bin/sh\ntouch ${mark}\n`, {
@@ -190,8 +203,14 @@ describe("sandbox (FOX-316)", () => {
 			await pushTestRef(tree, head, "job3");
 			assert.match(git(remote, "for-each-ref"), /refs\/fox\/test\/job3/);
 			assert.equal(existsSync(mark), false);
-		} finally {
 			git(repo, "config", "--unset", "core.hooksPath");
+			await pushTestRef(tree, head, "job4");
+			assert.equal(readFileSync(join(dir, "pushed-in"), "utf8"), `${repo}\n`);
+			assert.equal(existsSync(mark), false);
+		} finally {
+			rmSync(own);
+			rmSync(join(tree, "check.sh"));
+			rmSync(join(repo, "check.sh"));
 			rmSync(join(tree, ".husky"), { recursive: true });
 		}
 	});
@@ -210,6 +229,29 @@ describe("sandbox (FOX-316)", () => {
 		])
 			await assert.rejects(at(p), /is not in your worktree/, p);
 		rmSync(join(tree, "own.png"));
+	});
+
+	test("a config dir of the runner's own is hidden from scripts, not from its sessions", async () => {
+		const ownClaudeDir = join(home, ".claude-work");
+		mkdirSync(ownClaudeDir);
+		writeFileSync(join(ownClaudeDir, ".credentials.json"), "secret");
+		const box = new Sandbox({
+			home,
+			configDir: join(home, ".config/fox-runner"),
+			stateDir: state,
+			ownClaudeDir,
+		});
+		const read = `cat ${ownClaudeDir}/.credentials.json`;
+		const script = await run(read, {}, {}, box);
+		assert.equal(script.ok, false);
+		assert.doesNotMatch(script.out, /secret/);
+		const session = await run(
+			`${read} && echo new > ${ownClaudeDir}/.credentials.json`,
+			{ claudeDir: ownClaudeDir },
+			{},
+			box,
+		);
+		assert.deepEqual(session, { ok: true, out: "secret" });
 	});
 
 	test("in a new config dir the session's shell snapshots are its own too", async () => {

@@ -1014,6 +1014,22 @@ describe("worktree sessions and close", () => {
 		}
 	});
 
+	test("slash commands of a sandboxed session are read in the clone, a chat's in its cwd (FOX-316)", async () => {
+		const { sm: m, live: evs } = manager();
+		try {
+			const ticket = await m.create(repo, "hi", { worktree: {}, ticket: 41 });
+			const chat = await m.create(repo, "hi", { worktree: {} });
+			await until(() => resultsOf(evs, ticket) === 1);
+			await until(() => resultsOf(evs, chat) === 1);
+			assert.equal(await m.commandsDir(ticket), repo);
+			assert.equal(await m.commandsDir(chat), await m.cwdOf(chat));
+			assert.notEqual(await m.commandsDir(chat), repo);
+			assert.equal(await m.commandsDir("../x"), undefined);
+		} finally {
+			await m.closeAll();
+		}
+	});
+
 	test("resume goes back into the worktree; dirty work keeps it", async () => {
 		const first = manager();
 		const id = await first.sm.create(repo, "hi", { worktree: {} });

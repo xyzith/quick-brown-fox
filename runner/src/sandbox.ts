@@ -142,11 +142,19 @@ export class Sandbox {
 	readonly #home: string;
 	readonly #configDir: string;
 	readonly #stateDir: string;
+	readonly #ownClaudeDir: string | undefined;
 
-	constructor(o: { home: string; configDir: string; stateDir: string }) {
+	constructor(o: {
+		home: string;
+		configDir: string;
+		stateDir: string;
+		/** The runner's own claude config dir, if it has one (FOX-107). */
+		ownClaudeDir?: string;
+	}) {
 		this.#home = real(o.home);
 		this.#configDir = real(o.configDir);
 		this.#stateDir = real(o.stateDir);
+		this.#ownClaudeDir = o.ownClaudeDir;
 	}
 
 	/** Claude's config dir when nothing names another. */
@@ -316,6 +324,8 @@ export class Sandbox {
 		const grok = join(this.#home, ".grok");
 		const claudeDir = box.claudeDir && real(box.claudeDir);
 		const grokDir = box.grokDir && real(box.grokDir);
+		const own = this.#ownClaudeDir;
+		if (own && real(own) !== claudeDir) hide(own);
 		if (existsSync(shared) && real(shared) !== claudeDir) {
 			// Whole, not only the login: claude replaces that file, and a new
 			// one would show.
@@ -342,15 +352,15 @@ export class Sandbox {
 			bind("--bind", claudeDir);
 			// Of the transcripts its own project's: the others' dirs hold the
 			// memory that claude loads in the owner's chats.
-			const own = join(
+			const project = join(
 				claudeDir,
 				"projects",
 				real(box.cwd).replace(/[^A-Za-z0-9]/g, "-"),
 			);
-			mkdirSync(own, { recursive: true, mode: 0o700 });
+			mkdirSync(project, { recursive: true, mode: 0o700 });
 			protect(claudeDir, CLAUDE_STATE);
-			bind("--ro-bind", dirname(own));
-			bind("--bind", own);
+			bind("--ro-bind", dirname(project));
+			bind("--bind", project);
 			// Shell code each session sources: never another session's.
 			for (const e of ["shell-snapshots", "session-env"]) {
 				mkdirSync(join(claudeDir, e), { recursive: true, mode: 0o700 });

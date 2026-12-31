@@ -1,26 +1,26 @@
 import { execFile } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { basename, dirname } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
 /**
- * git options for a git the runner runs in `cwd`. A relative
- * `core.hooksPath` (husky's `.husky/_`) names files of the worktree, which a
- * sandboxed session may have written: no hooks then, they would run outside
- * its sandbox (FOX-316). The clone's own hooks stay on (git-lfs needs them).
+ * The arguments of a git the runner runs in `cwd`, maybe a worktree whose
+ * files a sandboxed session wrote (FOX-316). A hook may run those (husky's
+ * `.husky/_` is among them, others run the repo's scripts), outside the
+ * sandbox: no hooks. Only a push keeps them, since git-lfs uploads in one,
+ * and runs in the clone itself, where the files are the base's.
  */
-export async function hookOptions(cwd: string): Promise<string[]> {
-	const path = await run("git", [
+export async function gitArgs(cwd: string, args: string[]): Promise<string[]> {
+	if (args[0] !== "push")
+		return ["-C", cwd, "-c", "core.hooksPath=/dev/null", ...args];
+	const { stdout } = await run("git", [
 		"-C",
 		cwd,
-		"config",
-		"--type=path",
-		"core.hooksPath",
-	]).then(
-		(r) => r.stdout.trim(),
-		// Not set (exit 1), or no such dir: then the git itself fails too.
-		() => "",
-	);
-	return path && !isAbsolute(path) ? ["-c", "core.hooksPath=/dev/null"] : [];
+		"rev-parse",
+		"--path-format=absolute",
+		"--git-common-dir",
+	]);
+	const dir = stdout.trim();
+	return ["-C", basename(dir) === ".git" ? dirname(dir) : dir, ...args];
 }

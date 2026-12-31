@@ -3,7 +3,7 @@ import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { type ArtifactPaths, MAX_MERGE_FILES, type Squash } from "@fox/shared";
-import { hookOptions } from "./git-hooks.ts";
+import { gitArgs } from "./git-hooks.ts";
 import type { Boxed } from "./sandbox.ts";
 import { fetchSync, hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
 import {
@@ -28,7 +28,7 @@ async function gitExit(
 	input?: string,
 ) {
 	try {
-		const p = run("git", ["-C", cwd, ...(await hookOptions(cwd)), ...args], {
+		const p = run("git", await gitArgs(cwd, args), {
 			maxBuffer: 10_000_000,
 			timeout,
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
@@ -466,15 +466,7 @@ export async function mergeTicket(a: AcceptInput): Promise<AcceptResult> {
 			squashMessage(a.title, commits),
 		);
 		await a.record(merged);
-		// No hooks: the branch was tested.
-		await git(top, [
-			"-c",
-			"core.hooksPath=/dev/null",
-			"merge",
-			"-q",
-			"--ff-only",
-			merged,
-		]);
+		await git(top, ["merge", "-q", "--ff-only", merged]);
 		return { ok: true, merged, already: false, base };
 	} catch (e) {
 		return fail(`squash into ${base} failed, cancelled: ${firstLines(e)}`);
