@@ -345,7 +345,7 @@ export async function worktreeStatus(
 	if (wt.removed) return { dirty: [], ahead: 0 };
 	if (!(await stat(wt.path).catch(() => undefined)))
 		return { dirty: [], ahead: 0, missing: true };
-	const porcelain = await git(wt.path, "status", "--porcelain");
+	const porcelain = await git(wt.path, ...STATUS);
 	const base = (await effectiveBase(wt.repo, wt.base)) ?? wt.base;
 	// Commits squashed in by 驗收 would not be lost.
 	const ahead = await outside(wt.repo, wt.branch, base, squashes);

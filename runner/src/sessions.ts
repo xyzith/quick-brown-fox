@@ -854,17 +854,20 @@ export class SessionManager {
 		const pid = s?.child.pid ?? meta.pid;
 		if (s || (pid && claudeAlive(pid, id))) {
 			s?.child.stdin?.end();
-			const group = (sig: NodeJS.Signals) => {
+			const group = (sig: NodeJS.Signals | 0) => {
 				try {
-					if (pid) process.kill(-pid, sig);
-				} catch {}
+					return !!pid && process.kill(-pid, sig);
+				} catch {
+					return false;
+				}
 			};
 			group("SIGTERM");
 			let exited = false;
 			void s?.exited.then(() => {
 				exited = true;
 			});
-			const alive = () => (s ? !exited : claudeAlive(pid as number, id));
+			// The group too: a sandbox's outer process ends before its claude (FOX-316).
+			const alive = () => (s && !exited) || group(0);
 			// SIGKILL after 5s; give up waiting after 10s.
 			for (let ms = 0; alive() && ms < 10_000; ms += 200) {
 				if (ms === 5000) group("SIGKILL");

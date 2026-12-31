@@ -121,7 +121,8 @@ export async function killClaudes(w: FinishWorld, role: RunnerId) {
 		const pid = await claudePid(w, role, sid).catch(() => undefined);
 		if (!pid || !processAlive(pid) || !isFake(pid)) continue;
 		try {
-			process.kill(pid, "SIGKILL");
+			// The group: bwrap's pid alone would leave the claude inside it.
+			process.kill(-pid, "SIGKILL");
 		} catch {}
 		await waitFor(() => !processAlive(pid), `claude ${pid} of ${sid} gone`);
 	}
