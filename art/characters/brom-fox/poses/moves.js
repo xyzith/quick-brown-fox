@@ -1,4 +1,4 @@
-// The blocked pose and the working actions (FOX-324): every cell, and which part of a picture it moves how far.
+// The blocked pose and the working actions (FOX-324): every frame, and which part of a picture it moves how far.
 // All places are pixels of the pictures in src/ (560x800, the size of a cell), y down.
 //
 // A cell: from (a picture of src/), then any of

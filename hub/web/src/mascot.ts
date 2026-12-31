@@ -19,14 +19,16 @@ import {
 } from "./mascot-moves.ts";
 import {
 	type Act,
-	actFrames,
-	type Frame,
 	lasts,
 	nextAct,
+	POSES,
 	type Pose,
-	ROUNDS,
+	roundsOf,
 	TicketWatch,
+	TYPING,
 } from "./mascot-pose.ts";
+import { canMove } from "./motion-gl.ts";
+import { loadMotion, MotionPlayer } from "./motion-player.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { LS } from "./repos.ts";
 
@@ -39,8 +41,9 @@ const UNIT = 1.38 / 256;
 /** How long she stands before a stroll: 1 to 3 minutes. */
 const restMs = () => (1 + Math.random() * 2) * 60_000;
 
-const pictureUrl = (name: string) =>
-	`/admin/assets/${pageVersion()}/fox/${name}.webp`;
+/** A file of hub/web/assets/fox/. */
+const assetUrl = (file: string) => `/admin/assets/${pageVersion()}/fox/${file}`;
+const pictureUrl = (name: string) => assetUrl(`${name}.webp`);
 
 /** One of the pictures in hub/web/assets/fox/, loaded and ready to draw. */
 async function picture(name: string): Promise<HTMLImageElement> {
@@ -49,11 +52,17 @@ async function picture(name: string): Promise<HTMLImageElement> {
 	return img;
 }
 
-const pictureNames = (frames: Frame[]) => [
-	...new Set(frames.map(([name]) => name)),
-];
+/** One of the motions in hub/web/assets/fox/motion/; its pieces are beside it. */
+const motion = (name: string) =>
+	loadMotion(assetUrl(`motion/${name}.json`), (piece) =>
+		assetUrl(`motion/${piece}`),
+	);
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Fetches all of `act`, so that it is there when she comes to it. */
+const fetchAct = (act: Act): Promise<unknown> =>
+	"motion" in act
+		? motion(act.motion)
+		: Promise.all([...new Set(act.cells.map(([name]) => name))].map(picture));
 
 /** Plays `cells` on `on`, each looking as `look` says. */
 function playCells(
@@ -78,13 +87,6 @@ function playCells(
 	);
 }
 
-/** The pose on screen: which picture shows, how to show another, and how she stands up from it. */
-interface Stage {
-	name: string;
-	show(name: string): void;
-	up: Frame[];
-}
-
 /**
  * <fox-mascot> (FOX-288): Brom Fox, in front of the page in either theme once
  * the header's logo has shown her (FOX-318); hidden until then. She stands in
@@ -103,8 +105,8 @@ export class FoxMascot extends HTMLElement {
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
-	/** Undefined while she moves. */
-	#stage?: Stage;
+	/** Plays the motion on screen, if it is one. */
+	#player?: MotionPlayer;
 	/** What she does the next time she works (FOX-324). */
 	#act = nextAct(undefined, Math.random);
 	/** The pose's pictures, or .mascot-run while she moves. */
@@ -280,7 +282,7 @@ export class FoxMascot extends HTMLElement {
 			this.#animation = this.#animate(run, cells, sheets);
 			// Fetched while she moves, or she would wait for them at her place.
 			const next = this.#poseNow();
-			if (next) void Promise.all(pictureNames(this.#frames(next)).map(picture));
+			if (next) void fetchAct(this.#actOf(next));
 			await this.#animation.finished.catch(() => {}); // cancelled: it ends early
 		} finally {
 			const moved = this.#animation !== undefined;
@@ -320,7 +322,7 @@ export class FoxMascot extends HTMLElement {
 	}
 
 	/** The shadow of her standing, or sitting that way; it takes `ms` to become it. */
-	#cast(sits: Act["sits"], ms: number) {
+	#cast(sits: "left" | "right" | undefined, ms: number) {
 		this.#shadow.style.transitionDuration = `${ms}ms`;
 		this.#shadow.dataset.sits = sits ?? "";
 	}
@@ -328,7 +330,8 @@ export class FoxMascot extends HTMLElement {
 	/** The only one on screen from now on; the pose before it plays no further. */
 	#put(...now: HTMLElement[]) {
 		clearTimeout(this.#frameTimer);
-		this.#stage = undefined;
+		this.#player?.stop();
+		this.#player = undefined;
 		this.#shadowRun?.cancel();
 		const came = now.length > 0 && !this.#her.childElementCount;
 		this.#her.replaceChildren(...now);
@@ -365,67 +368,97 @@ export class FoxMascot extends HTMLElement {
 		void this.#show(pose);
 	}
 
-	/** What `pose` plays, from its start: a round, or while she works a whole act. */
-	#frames(pose: Pose): Frame[] {
-		if (this.#still.matches) return ROUNDS[pose].slice(0, 1);
-		return pose === "working" ? actFrames(this.#act) : ROUNDS[pose];
+	/** Whether she stands still in `pose`: always under reduced motion, and at work without WebGL, where a motion never ends. */
+	#rests(pose: Pose) {
+		return this.#still.matches || (pose === "working" && !canMove());
+	}
+
+	#actOf(pose: Pose): Act {
+		if (pose !== "working") return POSES[pose];
+		return this.#rests(pose) ? TYPING : this.#act;
 	}
 
 	/** When she sits: up on her feet, from the picture on screen on (FOX-324). */
 	async #standUp() {
-		const stage = this.#stage;
-		if (!stage?.up.length || this.#still.matches) return;
-		clearTimeout(this.#frameTimer);
-		const at = stage.up.findIndex(([name]) => name === stage.name);
-		const up = stage.up.slice(Math.max(at, 0));
-		this.#cast(undefined, lasts(up));
-		for (const [name, ms] of up) {
-			stage.show(name);
-			await sleep(ms);
-		}
+		if (!this.#player || this.#still.matches) return;
+		const { ms, over } = this.#player.finish();
+		if (!ms) return;
+		this.#cast(undefined, ms);
+		await over;
 	}
 
 	/** Swaps to `pose` once all its pictures are there and she stands, then plays them. */
 	async #show(pose: Pose) {
-		const act = this.#act;
-		const frames = this.#frames(pose);
-		const names = pictureNames(frames);
-		const imgs = await Promise.all(names.map(picture));
+		const act = this.#actOf(pose);
+		const rests = this.#rests(pose);
+		// While she works she does one thing after the other, about a minute each.
+		const working = pose === "working" && !rests;
+		const next = working ? () => void this.#show(pose) : undefined;
+		const play =
+			"motion" in act
+				? await this.#motion(act, rests, next)
+				: await this.#cells(act, rests, next);
 		if (pose !== this.#pose) return;
 		await this.#standUp();
 		if (pose !== this.#pose) return;
-		const working = pose === "working" && frames.length > 1;
-		const stage: Stage = {
-			name: names[0],
-			show(name) {
-				this.name = name;
-				for (const [i, img] of imgs.entries())
-					img.classList.toggle("on", names[i] === name);
-			},
-			up: (working && act.up) || [],
+		play();
+		if (!working) return;
+		this.#act = nextAct(act, Math.random);
+		// Fetched meanwhile, or she would wait for it at the end of this one.
+		void fetchAct(this.#act);
+	}
+
+	/** Loads a motion; what it returns puts it on screen. With `next` it plays about a minute, then calls it. */
+	async #motion(
+		{ motion: name, sits }: Extract<Act, { motion: string }>,
+		still: boolean,
+		next?: () => void,
+	) {
+		const loaded = await motion(name);
+		const { keys, loop = [0, keys.length] } = loaded.motion;
+		return () => {
+			const player = new MotionPlayer(loaded, {
+				still,
+				rounds: next && roundsOf(lasts(keys.slice(...loop))),
+				onend: next,
+			});
+			this.#put(player.canvas);
+			this.#player = player;
+			this.#cast(sits, lasts(keys.slice(0, loop[0])));
+			player.start();
 		};
-		stage.show(names[0]);
-		this.#put(...imgs);
-		this.#stage = stage;
-		if (working) this.#cast(act.sits, lasts(act.down ?? []));
-		else this.#cast(undefined, 0);
-		if (frames.length < 2) return;
-		if (working) {
-			this.#act = nextAct(act, Math.random);
-			// Fetched meanwhile, or she would wait for them at the end of this one.
-			void Promise.all(pictureNames(actFrames(this.#act)).map(picture));
-		}
-		const play = (i: number) => {
-			if (i === frames.length) {
-				if (working) return void this.#show(pose); // the next act
-				i = 0;
-			}
-			const [name, ms] = frames[i];
-			stage.show(name);
-			if (ms === Infinity) return; // the round ends on it
-			this.#frameTimer = setTimeout(play, ms, i + 1);
+	}
+
+	/** The same for cell pictures. */
+	async #cells(
+		{ cells }: Extract<Act, { cells: unknown }>,
+		still: boolean,
+		next?: () => void,
+	) {
+		const frames = still ? cells.slice(0, 1) : cells;
+		const names = [...new Set(frames.map(([name]) => name))];
+		const imgs = await Promise.all(names.map(picture));
+		const show = (name: string) => {
+			for (const [i, img] of imgs.entries())
+				img.classList.toggle("on", names[i] === name);
 		};
-		play(0);
+		return () => {
+			show(names[0]);
+			this.#put(...imgs);
+			this.#cast(undefined, 0);
+			if (still) return;
+			let left = next ? roundsOf(lasts(frames)) : Infinity;
+			const play = (i: number) => {
+				if (i === frames.length) {
+					if (--left === 0) return next?.();
+					i = 0;
+				}
+				const [name, ms] = frames[i];
+				show(name);
+				this.#frameTimer = setTimeout(play, ms, i + 1);
+			};
+			play(0);
+		};
 	}
 }
 

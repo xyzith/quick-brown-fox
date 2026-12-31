@@ -36,6 +36,8 @@ In short:
 - Walking or running seen from the side → pieces on a skeleton.
 - Not one drawing per cell for an animation: each drawing is made anew, so the hem, the sleeves and the hands change in every cell and it flickers. With pieces or a warp every cell uses the same drawing, so nothing can change by itself.
 
+The mesh warp and the finished picture with moving pieces can also be handed over as motion data (piece pictures and numbers) that the ticket page plays smoothly, instead of as cells: Motion data in `fox-art:animation`.
+
 The rig, the mesh warp and the finished picture with moving pieces need a program of the repo's own. Before you settle on one, or plan any animation, load the skill `fox-art:animation`: it says how to find that program and what to do when the repo has none (do not write one, and do not draw the cells one by one instead).
 
 ### Never tried

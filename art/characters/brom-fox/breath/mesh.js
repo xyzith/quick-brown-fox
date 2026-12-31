@@ -36,7 +36,7 @@ export const along = (line, at, k = 1) => {
 };
 
 /** How far the point (x, y) of the picture moves in cell `k`: [right, down]. */
-function move(k, x, y) {
+export function move(k, x, y) {
 	if (y > 440 || x < 230) {
 		const beside = clamp((along(BESIDE, y) - x) / along(BESIDE, y, 2));
 		const t = clamp((y - TAIL.from + (TAIL.root[0] - x) * 0.3) / (TAIL.tip - TAIL.from));
@@ -53,10 +53,7 @@ function move(k, x, y) {
 	return [mix(head[0], out, below), mix(head[1], -up, below)];
 }
 
-/** Draws the picture (ImageData) with its mesh moved as cell `k` says, into a new ImageData of the same size. */
-export const bend = (picture, k) => warp(picture, (x, y) => move(k, x, y));
-
-/** Draws any picture with each point (x, y) of its mesh moved by `move(x, y)`: [right, down]. */
+/** Draws the picture (ImageData) with each point (x, y) of its mesh moved by `move(x, y)`, [right, down], into a new ImageData of the same size. */
 export function warp(picture, move) {
 	const { width: W, height: H, data } = picture;
 	const cols = Math.ceil(W / STEP) + 2, rows = Math.ceil(H / STEP) + 2;

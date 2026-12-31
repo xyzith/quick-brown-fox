@@ -61,8 +61,8 @@ function docKind(file) {
 	if (/^\.claude\/refs\/.+\.[mM][dD]$/.test(file)) return "ref";
 	// FOX-116: the runner's prompt templates, which it fills in for sessions.
 	if (/^runner\/prompts\/.+\.[mM][dD]$/.test(file)) return "prompt";
-	// FOX-289, FOX-294: the art settings and process, read by whoever draws.
-	if (/^art\/(?:style|sprite-animation|mesh-warp|characters\/[^/]+\/setting)\.md$/.test(file)) return "art";
+	// FOX-289, FOX-294, FOX-341: the art settings and process, read by whoever draws.
+	if (/^art\/(?:style|sprite-animation|mesh-warp|motion|characters\/[^/]+\/setting)\.md$/.test(file)) return "art";
 	// FOX-304: background knowledge (characters, world, glossary).
 	if (/^lore\/.+\.[mM][dD]$/.test(file)) return "lore";
 	return undefined;

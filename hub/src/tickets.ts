@@ -49,6 +49,7 @@ import {
 	MAX_MERGE_FILES,
 	MAX_TEST_FILES,
 	type ManualStep,
+	type MotionImage,
 	manualPending,
 	manualStepsOf,
 	mapPictures,
@@ -2062,7 +2063,7 @@ function unpacked(text: string): unknown {
 	}
 }
 
-/** A blocker's or an artifact's optional `images`: like a ticket's, but one may be an animation (FOX-293). */
+/** A blocker's or an artifact's optional `images`: like a ticket's, but one may be an animation (FOX-293) or a motion. */
 function blockerImagesIn(
 	args: Record<string, unknown>,
 ): BlockerImage[] | undefined {
@@ -2071,9 +2072,21 @@ function blockerImagesIn(
 	const isAnimation = (i: unknown): i is Animation =>
 		Array.isArray((i as Animation | null)?.cells) &&
 		(i as Animation).cells.every(isAttachment);
-	if (!Array.isArray(v) || !v.every((i) => isAttachment(i) || isAnimation(i)))
+	const isMotion = (i: unknown): i is MotionImage => {
+		const { motion, pictures } = (i ?? {}) as Partial<MotionImage>;
+		return (
+			isAttachment(motion) &&
+			typeof pictures === "object" &&
+			pictures !== null &&
+			Object.values(pictures).every(isAttachment)
+		);
+	};
+	if (
+		!Array.isArray(v) ||
+		!v.every((i) => isAttachment(i) || isAnimation(i) || isMotion(i))
+	)
 		throw new TicketError(
-			"images must be a list of {mediaType, data} or {cells: [{mediaType, data, ms}]}",
+			"images must be a list of {mediaType, data}, {cells: [{mediaType, data, ms}]} or {motion: {mediaType, data}, pictures: {name: {mediaType, data}}}",
 		);
 	const images = v.map((i: BlockerImage) =>
 		mapPictures(i, ({ mediaType, data }) => ({ mediaType, data })),

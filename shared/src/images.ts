@@ -1,3 +1,5 @@
+import { CELL_MAX_MS, motionFilesProblem, parseMotion } from "./motion.ts";
+
 /**
  * Images in the chat (FOX-15): the one list of media types and limits.
  * The page checks before it sends, the runner again before it writes the
@@ -54,17 +56,39 @@ export interface Animation<P = ImageAttachment> {
 	cells: AnimationCell<P>[];
 }
 
-/** One picture of a blocker: an animation has one number, like a static one. */
-export type BlockerImage<P = ImageAttachment> = P | Animation<P>;
+/** A motion's JSON (`parseMotion`) and the piece pictures it names, by name. */
+export interface MotionImage<P = ImageAttachment> {
+	motion: P;
+	pictures: Record<string, P>;
+}
+
+/** One picture of a blocker: an animation or a motion has one number, like a static one. */
+export type BlockerImage<P = ImageAttachment> =
+	| P
+	| Animation<P>
+	| MotionImage<P>;
 
 const isAnimation = <P>(image: BlockerImage<P>): image is Animation<P> =>
 	typeof image === "object" && image !== null && "cells" in image;
+
+export const isMotion = <P>(image: BlockerImage<P>): image is MotionImage<P> =>
+	typeof image === "object" && image !== null && "motion" in image;
+
+/** The media type of a motion's JSON, which travels and is kept like its pictures. */
+export const MOTION_TYPE = "application/json";
 
 /** The same image with each of its pictures replaced by `f` of it. */
 export function mapPictures<A, B>(
 	image: BlockerImage<A>,
 	f: (picture: A) => B,
 ): BlockerImage<B> {
+	if (isMotion(image))
+		return {
+			motion: f(image.motion),
+			pictures: Object.fromEntries(
+				Object.entries(image.pictures).map(([name, p]) => [name, f(p)]),
+			),
+		};
 	return isAnimation(image)
 		? { cells: image.cells.map((c) => ({ ...f(c), ms: c.ms })) }
 		: f(image);
@@ -72,15 +96,22 @@ export function mapPictures<A, B>(
 
 /**
  * A blocker's image as the runner sends it (FOX-340): each different picture
- * once, an animation's cells by index into them.
+ * once, an animation's cells by index into them. A motion is its JSON and then
+ * the pictures `names` names, in that order.
  */
 export interface PackedImage {
 	pictures: ImageAttachment[];
 	cells?: { picture: number; ms: number }[];
+	names?: string[];
 }
 
 export function packImage(image: BlockerImage): PackedImage {
-	if (!("cells" in image)) return { pictures: [image] };
+	if (isMotion(image))
+		return {
+			pictures: [image.motion, ...Object.values(image.pictures)],
+			names: Object.keys(image.pictures),
+		};
+	if (!isAnimation(image)) return { pictures: [image] };
 	// By type too: blockerImagesProblem checks only the pictures left here.
 	const key = (c: ImageAttachment) => `${c.mediaType};${c.data}`;
 	const distinct = new Map(
@@ -97,14 +128,22 @@ export function packImage(image: BlockerImage): PackedImage {
 }
 
 /** The image `packed` was made of; whoever got it still has to check it. */
-export function unpackImage({ pictures, cells }: PackedImage): BlockerImage {
+export function unpackImage({
+	pictures,
+	cells,
+	names,
+}: PackedImage): BlockerImage {
+	if (names)
+		return {
+			motion: pictures[0],
+			pictures: Object.fromEntries(
+				names.map((name, k) => [name, pictures[k + 1]]),
+			),
+		};
 	return cells
 		? { cells: cells.map(({ picture, ms }) => ({ ...pictures[picture], ms })) }
 		: pictures[0];
 }
-
-/** The longest one cell may stand. */
-export const CELL_MAX_MS = 60_000;
 
 /** Why these times make no animation, or undefined. */
 export function cellTimesProblem(times: unknown[]): string | undefined {
@@ -194,17 +233,51 @@ export function imageProblem(
 	return imageCountProblem(images.length, total, per);
 }
 
+const megabytes = (n: number) => `${(n / 1024 / 1024).toFixed(2)} MB`;
+
+function motionImageProblem({
+	motion,
+	pictures,
+}: MotionImage): string | undefined {
+	if (motion.mediaType !== MOTION_TYPE)
+		return `A motion must be ${MOTION_TYPE}, not ${motion.mediaType}`;
+	if (!isBase64(motion.data)) return "Motion data is not base64";
+	let size = decodedSize(motion.data);
+	for (const [name, picture] of Object.entries(pictures)) {
+		const problem = imageTypeProblem(picture);
+		if (problem) return `${name}: ${problem}`;
+		size += decodedSize(picture.data);
+	}
+	if (size > ANIMATION_MAX_BYTES)
+		return `Motion too large: ${megabytes(size)}; its JSON and pictures together may total ${megabytes(ANIMATION_MAX_BYTES)}, and they are never made smaller`;
+	try {
+		const bytes = Uint8Array.from(atob(motion.data), (c) => c.charCodeAt(0));
+		return motionFilesProblem(
+			parseMotion(new TextDecoder().decode(bytes)),
+			Object.keys(pictures),
+		);
+	} catch (e) {
+		return (e as Error).message;
+	}
+}
+
 /**
  * Why a blocker cannot show these, or undefined: an animation is one picture
- * (FOX-293), its different cells together (FOX-340), and each picture has its
+ * (FOX-293), its different cells together (FOX-340), a motion one with its
+ * JSON and pieces together, and each picture has its
  * size cap to itself (FOX-312).
  */
 export function blockerImagesProblem(
 	images: BlockerImage[],
 ): string | undefined {
 	for (const img of images) {
+		if (isMotion(img)) {
+			const problem = motionImageProblem(img);
+			if (problem) return problem;
+			continue;
+		}
 		let size = 0;
-		const animated = "cells" in img;
+		const animated = isAnimation(img);
 		if (animated) {
 			const problem = cellTimesProblem(img.cells.map((c) => c.ms));
 			if (problem) return problem;

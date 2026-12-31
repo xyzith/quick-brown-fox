@@ -46,23 +46,23 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 
 ## 姿勢圖
 
-在 `hub/web/assets/fox/`，全部是 560×800、腳底同一條線，同一組的格子可以直接互換。
+在 `hub/web/assets/fox/`，全部是 560×800、腳底同一條線，同一組的格子可以直接互換。待命、站著打字和揮手是逐格的圖檔；完成、blocked 和其他四種工作動作是零件圖加數字，在 `motion/` 的 JSON（FOX-341，格式見 `art/motion.md`），下表和後面幾節的 `blocked-sigh-1`、`working-sitl-tail-2` 等是 JSON 裡畫面的名稱，不是圖檔。
 
 | 狀態 | 主圖 | 其他動作格 | 播放方式（owner 看過的時間） |
 |---|---|---|---|
 | 待命 | `idle.webp`（伸懶腰打哈欠） | `idle-rest`（平常站著）、`idle-mid` | 平常停在 `idle-rest`，隔一陣子 `idle-mid` 220 ms → `idle` 1500 ms → `idle-mid` 220 ms |
 | 工作中：打字 | `working.webp` | `working-type-1`～`3`、`working-look`（轉頭看你） | 打字四格輪流 20 次，每格 120 ms，再 `working-look` 1500 ms，一輪 11.1 秒 |
-| 工作中：托下巴思考 | `working-think.webp` | `working-think-tail-1`～`4`、`working-think-half`、`working-think-type-1`～`3` | 9 格，見「工作中的五種動作」 |
-| 工作中：翻看文件 | `working-papers.webp` | `working-papers-1`～`8` | 9 格，見「工作中的五種動作」 |
-| 工作中：坐在地上打字（面向左） | `working-sitl.webp` | `working-sitl-type-1`～`2`、`working-sitl-tail-1`～`3`、`working-sitl-down-1`～`2`（坐下） | 8 格，見「工作中的五種動作」 |
-| 工作中：坐在地上打字（面向右） | `working-sitr.webp` | `working-sitr-type-1`～`2`、`working-sitr-tail-1`～`3`、`working-sitr-down-1`～`2`（坐下） | 8 格，見「工作中的五種動作」 |
-| 工單 blocked | `blocked.webp`（一手扠腰、鄙視地看著你） | `blocked-sigh-1`～`5`、`blocked-hips-1`～`5`（嘆氣） | 11 格，瞪 8 秒嘆一次氣，見「工單 blocked 的嘆氣」 |
+| 工作中：托下巴思考 | `working-think` | `working-think-tail-1`～`4`、`working-think-half`、`working-think-type-1`～`3` | 9 格，見「工作中的五種動作」 |
+| 工作中：翻看文件 | `working-papers` | `working-papers-1`～`8` | 9 格，見「工作中的五種動作」 |
+| 工作中：坐在地上打字（面向左） | `working-sitl` | `working-sitl-type-1`～`2`、`working-sitl-tail-1`～`3`、`working-sitl-down-1`～`2`（坐下） | 8 格，見「工作中的五種動作」 |
+| 工作中：坐在地上打字（面向右） | `working-sitr` | `working-sitr-type-1`～`2`、`working-sitr-tail-1`～`3`、`working-sitr-down-1`～`2`（坐下） | 8 格，見「工作中的五種動作」 |
+| 工單 blocked | `blocked`（一手扠腰、鄙視地看著你） | `blocked-sigh-1`～`5`、`blocked-hips-1`～`5`（嘆氣） | 11 格，瞪 8 秒嘆一次氣，見「工單 blocked 的嘆氣」 |
 | 對話在等回答，或沒有工單在跑、但有工單 In review 或還有人工步驟（Manual steps）沒勾完（FOX-326） | `asking.webp`（湊近揮手） | `asking-wave-1`、`asking-wave-2` | `asking` → `1` → `2` → `2` → `1` → `asking`，每格 100 ms，揮三次後停一下 |
-| 完成 | `done.webp`（雙手抱胸、淡淡得意） | `done-breath-1`～`11`（深呼吸） | 換成這個姿勢時深呼吸一次（見「完成姿勢的深呼吸」），之後不動 |
+| 完成 | `done`（雙手抱胸、淡淡得意） | `done-breath-1`～`11`（深呼吸） | 換成這個姿勢時深呼吸一次（見「完成姿勢的深呼吸」），之後不動 |
 
 ### 工單 blocked 的嘆氣
 
-`blocked*.webp`（FOX-324，瞪視是 owner 在第 2 輪選的 1 號，嘆氣是第 4 輪選的 3 號）。只要有工單 blocked 就播，對話同時在等回答也一樣。
+`motion/blocked.json`（FOX-324，瞪視是 owner 在第 2 輪選的 1 號，嘆氣是第 4 輪選的 3 號）。只要有工單 blocked 就播，對話同時在等回答也一樣。
 
 - 是兩個不同的姿勢互相切換，不是同一張圖壓低：瞪視要像「ゴミを見るような目」（下巴抬起、上眼皮壓低、虹膜小而沒有光、嘴角微微向下）；嘆氣是ため息的姿勢（閉眼、垂頭、耳朵垂下、肩膀垮下、兩手扠腰）。不皺眉、不張大嘴、不畫白煙。
 - 一輪 14 步、11780 ms，一直重複：`blocked` 8000 → 吸氣 `blocked-sigh-1` 160、`-2` 180、`-3` 420 → 閉眼 `blocked-sigh-4` 80 → 嘆氣 `blocked-hips-1` 90、`-2` 110、`-3` 160、`-4` 220、`-5` 1700 → 回來 `blocked-hips-4` 160、`-2` 110、`blocked-sigh-5` 90 → `blocked` 300。
@@ -84,18 +84,18 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 - 坐著時頭、身體、手腳和 `working.webp` 一樣大，裙底是深色短褲。尾巴從後腰長出、貼著身體，所以在背的那一側：面向畫面左邊時在右邊，面向右邊時在左邊。
 - 每種動作的輪廓在寬 110 px 時要分得出來；新增動作時也一樣。
 - 減少動態效果時只顯示 `working.webp`。
-- 這兩節的時間要和 `hub/web/src/mascot-pose.ts` 的 `ROUNDS`、`ACTS` 一致。零件和動作數字在同資料夾的 `poses/`；`node art/characters/brom-fox/poses/render.mjs` 重新產出 blocked 和四種新動作的圖，用法寫在檔頭。
+- 表裡的時間是每個時間點到下一個的時間。同一張圖的相鄰時間點之間平順地移動（FOX-341）；瞪視的 8 秒、看紙和其他停留照樣停住，快到下一個時間點才動；換手、換紙、閉眼、換表情直接切換。
+- 這兩節的時間表寫在 `motion/export.mjs`，零件和動作數字在 `poses/`；`node art/characters/brom-fox/motion/export.mjs` 重新產出 `hub/web/assets/fox/motion/` 的動作資料，用法寫在檔頭。頁面直接讀資料裡的時間，不另存一份；站著打字的時間在 `hub/web/src/mascot-pose.ts`。
 
 ### 完成姿勢的深呼吸
 
-`done-breath-1.webp`～`done-breath-11.webp`（FOX-310，owner 在第 1 輪選 4 號並定案：得意，胸口稍微變寬，頭晚一點才跟上並微微仰起下巴）。
+`motion/done.json`（FOX-310，owner 在第 1 輪選 4 號並定案：得意，胸口稍微變寬，頭晚一點才跟上並微微仰起下巴）。
 
-- 12 格，每格 560×800，第 1 格就是 `done.webp`。只播一次，從 `done.webp` 開始、回到 `done.webp`，之後靜止。
-- 每格時間依序是 180、220、220、220、240、260、540、80、80、180、300、300 ms，合計 2820 ms。吸氣約 1 秒，吸滿後停 540 ms，吐氣約 0.2 秒，再慢慢回到原位。
+- 12 個時間點（`done`、`done-breath-1`～`11`），中間平順地移動（FOX-341）。只播一次，從 `done` 開始、回到 `done`，之後靜止。
+- 每個時間點的時間依序是 180、220、220、220、240、260、540、80、80、180、300、300 ms，合計 2820 ms。吸氣約 1 秒，吸滿後停 540 ms，吐氣約 0.2 秒，再慢慢回到原位。
 - 最大幅度（以 560×800 的圖計）：胸口和肩膀抬高 7 px，兩側各變寬 2.4 px；手臂抬高 5.5 px；頭抬高 7 px，往後仰 1.8 度；尾巴尖端擺 2.8 度。吐氣後胸口沉到原位以下 1.5 px，頭 1 px。
 - 先後：肩膀第 2 格開始動，頭第 3 格，尾巴第 4 格。靴子、腿和裙襬完全不動。
-- 頁面用的是同一組時間：`hub/web/src/mascot-pose.ts` 的 `BREATH_MS`，要和 `breath/keys.js` 的 `ms` 一致。
-- 程式和動作數字在同資料夾的 `breath/`；`node art/characters/brom-fox/breath/render.mjs` 從 `done.webp` 重新產出這些圖，用法寫在檔頭。哪一塊怎麼動見 `art/mesh-warp.md`，它也指到通用做法。
+- 底圖、網格和動作數字（含時間）在同資料夾的 `breath/`；`node art/characters/brom-fox/motion/export.mjs` 重新產出，用法寫在檔頭。哪一塊怎麼動見 `art/mesh-warp.md`，它也指到通用做法。
 
 ## 奔跑圖
 

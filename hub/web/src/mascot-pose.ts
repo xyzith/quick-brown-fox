@@ -2,7 +2,7 @@ import { manualLeft, type Ticket } from "../../../shared/src/index.ts";
 
 /** What the mascot does (FOX-288); each has its own pictures in hub/web/assets/fox/. */
 export type Pose = "blocked" | "asking" | "done" | "working" | "idle";
-/** A picture (file name without .webp) and how long it stays; `Infinity` ends the round there. */
+/** A picture (file name without .webp) and how long it stays. */
 export type Frame = [picture: string, ms: number];
 
 /** How long she shows that a ticket is done. */
@@ -44,61 +44,45 @@ export class TicketWatch {
 	}
 }
 
-/**
- * One deep breath (FOX-310), from the done picture and back to it: how long each
- * cell shows. The numbers are `ms` in art/characters/brom-fox/breath/keys.js.
- */
-const BREATH_MS = [180, 220, 220, 220, 240, 260, 540, 80, 80, 180, 300, 300];
-
 /** `n` times the same frames, one after the other. */
 const times = (n: number, frames: Frame[]): Frame[] =>
 	Array.from({ length: n }, () => frames).flat();
-/** The tail's sway: the cells `<name>-tail-1` to `-<n>` and back. */
-const sway = (name: string, n: number): Frame[] =>
-	Array.from({ length: 2 * n - 1 }, (_, i) => [
-		`${name}-tail-${n - Math.abs(n - 1 - i)}`,
-		190,
-	]);
 
-/**
- * One round of a pose's pictures, played over and over unless a frame stays for
- * good; the times are the owner's (art/characters/brom-fox/setting.md). The first
- * is the one the pose rests on: all there is under reduced motion.
- */
-export const ROUNDS: Record<Pose, Frame[]> = {
-	// The stare, a breath in, then the sigh: a pose of its own (FOX-324).
-	blocked: [
-		["blocked", 8000],
-		["blocked-sigh-1", 160],
-		["blocked-sigh-2", 180],
-		["blocked-sigh-3", 420],
-		["blocked-sigh-4", 80],
-		["blocked-hips-1", 90],
-		["blocked-hips-2", 110],
-		["blocked-hips-3", 160],
-		["blocked-hips-4", 220],
-		["blocked-hips-5", 1700],
-		["blocked-hips-4", 160],
-		["blocked-hips-2", 110],
-		["blocked-sigh-5", 90],
-		["blocked", 300],
-	],
-	asking: [
-		...times(3, [
-			["asking", 100],
-			["asking-wave-1", 100],
-			["asking-wave-2", 200],
-			["asking-wave-1", 100],
-		]),
-		["asking", 3000],
-	],
-	done: [
-		...BREATH_MS.map(
-			(ms, i): Frame => [i === 0 ? "done" : `done-breath-${i}`, ms],
-		),
-		["done", Infinity],
-	],
-	working: [
+/** What she does: cell pictures, or a motion (art/motion.md) of hub/web/assets/fox/motion/. */
+export type Act =
+	/** One round, played over and over. The pose rests on the first: all there is under reduced motion. */
+	| { cells: Frame[] }
+	/** The way she looks when she `sits`: her shadow lies under all of her then (FOX-337). */
+	| { motion: string; sits?: "left" | "right" };
+
+/** What she does in a pose; the times are the owner's (art/characters/brom-fox/setting.md). */
+export const POSES: Record<Exclude<Pose, "working">, Act> = {
+	blocked: { motion: "blocked" },
+	asking: {
+		cells: [
+			...times(3, [
+				["asking", 100],
+				["asking-wave-1", 100],
+				["asking-wave-2", 200],
+				["asking-wave-1", 100],
+			]),
+			["asking", 3000],
+		],
+	},
+	done: { motion: "done" },
+	idle: {
+		cells: [
+			["idle-rest", 9000],
+			["idle-mid", 220],
+			["idle", 1500],
+			["idle-mid", 220],
+		],
+	},
+};
+
+/** Typing on her feet: also how she stands still while a ticket runs. */
+export const TYPING: Act = {
+	cells: [
 		...times(20, [
 			["working", 120],
 			["working-type-1", 120],
@@ -107,97 +91,15 @@ export const ROUNDS: Record<Pose, Frame[]> = {
 		]),
 		["working-look", 1500],
 	],
-	idle: [
-		["idle-rest", 9000],
-		["idle-mid", 220],
-		["idle", 1500],
-		["idle-mid", 220],
-	],
 };
 
-/** One thing she does while a ticket runs (FOX-324). */
-export interface Act {
-	/** Played over and over for about ACT_MS. */
-	round: Frame[];
-	/** Played once before it: she sits down. */
-	down?: Frame[];
-	/** Played once after it, and before anything else she is to do: she stands up. */
-	up?: Frame[];
-	/** The way she looks when she sits: her shadow lies under all of her then (FOX-337). */
-	sits?: "left" | "right";
-}
-
-/** About how long an act goes on: it ends with a round. */
-const ACT_MS = 60_000;
-
-const THINK_TYPING: Frame[] = [
-	["working-think-type-1", 120],
-	["working-think-type-3", 110],
-	["working-think-type-2", 90],
-	["working-think-type-1", 130],
-	["working-think-type-2", 90],
-	["working-think-type-3", 110],
-];
-
-/** Reads for `ms`, turns the sheet over and lets it float away. */
-const leaf = (ms: number): Frame[] => [
-	["working-papers", ms],
-	...[130, 170, 130, 130, 140, 140, 150, 160].map(
-		(ms, i): Frame => [`working-papers-${i + 1}`, ms],
-	),
-];
-
-/** Sits on the floor and types: `typing` over and over, and a sway of the tail. */
-const sit = (name: string, sits: Act["sits"], typing: Frame[]): Act => ({
-	sits,
-	down: [
-		[`${name}-down-1`, 200],
-		[`${name}-down-2`, 200],
-	],
-	round: [
-		...times(5, typing),
-		[name, 500],
-		...sway(name, 3),
-		[name, 500],
-		...times(3, typing),
-		[name, 300],
-	],
-	up: [
-		[`${name}-down-2`, 150],
-		[`${name}-down-1`, 150],
-	],
-});
-
-/** What she does while a ticket runs, one after the other in any order. */
+/** What she does while a ticket runs, one after the other in any order (FOX-324). */
 export const ACTS: Act[] = [
-	{ round: ROUNDS.working },
-	{
-		round: [
-			["working-think", 900],
-			...sway("working-think", 4),
-			["working-think", 500],
-			...sway("working-think", 4),
-			["working-think", 600],
-			["working-think-half", 140],
-			...times(6, THINK_TYPING),
-			["working-think-half", 140],
-		],
-	},
-	{ round: [2200, 1500, 2700].flatMap(leaf) },
-	sit("working-sitl", "left", [
-		["working-sitl", 120],
-		["working-sitl-type-2", 110],
-		["working-sitl-type-1", 90],
-		["working-sitl", 130],
-		["working-sitl-type-1", 90],
-		["working-sitl-type-2", 110],
-	]),
-	sit("working-sitr", "right", [
-		["working-sitr", 90],
-		["working-sitr-type-1", 120],
-		["working-sitr", 80],
-		["working-sitr-type-2", 120],
-	]),
+	TYPING,
+	{ motion: "working-think" },
+	{ motion: "working-papers" },
+	{ motion: "working-sitl", sits: "left" },
+	{ motion: "working-sitr", sits: "right" },
 ];
 
 /** Any act but `last`, each as likely as the others. */
@@ -206,11 +108,9 @@ export function nextAct(last: Act | undefined, random: () => number): Act {
 	return others[Math.floor(random() * others.length)];
 }
 
-/** How long `frames` take together. */
-export const lasts = (frames: Frame[]) =>
-	frames.reduce((sum, [, ms]) => sum + ms, 0);
+/** How long cells or a motion's keys take together. */
+export const lasts = (all: (Frame | { ms: number })[]) =>
+	all.reduce((sum, one) => sum + ("ms" in one ? one.ms : one[1]), 0);
 
-/** An act from its start until she may stand up: whole rounds, as near to ACT_MS as they come. */
-export function actFrames({ down = [], round }: Act): Frame[] {
-	return [...down, ...times(Math.round(ACT_MS / lasts(round)), round)];
-}
+/** How many rounds of `ms` an act has while a ticket runs: as near to a minute as they come. */
+export const roundsOf = (ms: number) => Math.round(60_000 / ms);

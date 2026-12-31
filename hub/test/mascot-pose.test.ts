@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
-import type { ManualStep, TicketStatus } from "../../shared/src/index.ts";
+import {
+	type ManualStep,
+	parseMotion,
+	type TicketStatus,
+} from "../../shared/src/index.ts";
 import {
 	ACTS,
-	actFrames,
 	DONE_MS,
-	type Frame,
+	lasts,
 	nextAct,
-	ROUNDS,
+	POSES,
+	roundsOf,
 	TicketWatch,
 } from "../web/src/mascot-pose.ts";
 
@@ -67,32 +71,41 @@ test("TicketWatch: she waves for a ticket in review or with manual steps left, u
 	assert.equal(pose([withStep("ready", {})]), "idle", "not done yet");
 });
 
-test("the done pose breathes once, about 3 s, from the done picture and back to it for good", () => {
-	const round = ROUNDS.done;
-	assert.equal(round[0][0], "done");
-	assert.deepEqual(round.at(-1), ["done", Infinity]);
-	const ms = round.slice(0, -1).reduce((sum, [, ms]) => sum + ms, 0);
+const assets = new URL("../web/assets/fox/", import.meta.url);
+const motion = async (name: string) =>
+	parseMotion(await readFile(new URL(`motion/${name}.json`, assets), "utf8"));
+
+test("the done pose breathes once, about 3 s, and is back at the done picture for good", async () => {
+	const { keys, loop } = await motion("done");
+	assert.equal(loop, undefined);
+	assert.equal(keys[0].frame, "done");
+	assert.equal(keys.at(-1)?.frame, "done");
+	const ms = lasts(keys.slice(0, -1));
 	assert.ok(ms > 2500 && ms < 3500, `${ms} ms`);
 });
 
-const total = (frames: Frame[]) => frames.reduce((sum, [, ms]) => sum + ms, 0);
-
-test("the blocked pose stares about 8 s, sighs, and is back at the stare", () => {
-	const round = ROUNDS.blocked;
-	assert.deepEqual(round[0], ["blocked", 8000]);
-	assert.equal(round.at(-1)?.[0], "blocked");
-	assert.equal(total(round), 11_780);
+test("the blocked pose stares about 8 s, sighs, and is back at the stare", async () => {
+	const { keys, loop } = await motion("blocked");
+	assert.deepEqual(loop, [0, keys.length]);
+	assert.equal(keys[0].frame, "blocked");
+	assert.equal(keys[0].ms, 8000);
+	assert.equal(keys.at(-1)?.frame, "blocked");
+	assert.equal(lasts(keys), 11_780);
 });
 
-test("each working act plays whole rounds for about a minute", () => {
+test("each working act plays whole rounds for about a minute", async () => {
 	assert.equal(ACTS.length, 5);
 	for (const act of ACTS) {
-		const frames = actFrames(act);
-		const down = act.down?.length ?? 0;
-		assert.equal((frames.length - down) % act.round.length, 0);
-		const ms = total(frames);
-		assert.ok(ms > 54_000 && ms < 66_000, `${act.round[0][0]}: ${ms} ms`);
-		if (act.up) assert.equal(total(act.up), 300);
+		const { keys, loop } =
+			"motion" in act
+				? await motion(act.motion)
+				: { keys: act.cells, loop: undefined };
+		const [from, to] = loop ?? [0, keys.length];
+		const round = lasts(keys.slice(from, to));
+		const ms = lasts(keys.slice(0, from)) + round * roundsOf(round);
+		assert.ok(ms > 54_000 && ms < 66_000, `${JSON.stringify(act)}: ${ms} ms`);
+		const sits = "motion" in act && act.sits !== undefined;
+		assert.equal(lasts(keys.slice(to)), sits ? 300 : 0, "standing up");
 	}
 });
 
@@ -106,13 +119,13 @@ test("the next act is any but the last, each as likely", () => {
 	}
 });
 
-test("every picture a pose plays is in the assets", async () => {
-	const files = await readdir(new URL("../web/assets/fox/", import.meta.url));
-	const acts = ACTS.flatMap(({ down = [], round, up = [] }) => [
-		...down,
-		...round,
-		...up,
-	]);
-	for (const [name] of [...Object.values(ROUNDS).flat(), ...acts])
-		assert.ok(files.includes(`${name}.webp`), name);
+test("everything a pose plays is in the assets", async () => {
+	const files = await readdir(assets, { recursive: true });
+	for (const act of [...Object.values(POSES), ...ACTS])
+		if ("motion" in act)
+			for (const piece of Object.keys((await motion(act.motion)).pictures))
+				assert.ok(files.includes(`motion/${piece}`), piece);
+		else
+			for (const [name] of act.cells)
+				assert.ok(files.includes(`${name}.webp`), name);
 });

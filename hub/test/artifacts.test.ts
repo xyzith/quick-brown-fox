@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { MAX_ARTIFACTS, specHash, type Ticket } from "@fox/shared";
+import { MAX_ARTIFACTS, MOTION_TYPE, specHash, type Ticket } from "@fox/shared";
 import { TEST_REPOS } from "../../shared/test/fixtures/repos.ts";
 import { TicketStore } from "../src/tickets.ts";
 import { loaded } from "./fixtures/pictures.ts";
@@ -76,6 +76,39 @@ describe("artifacts (FOX-323)", () => {
 		assert.throws(() => record(s, id, x), /the limit/);
 		record(s, id, { title: "t0", path: "again" });
 		assert.equal(shown(s, id)[0], "again");
+	});
+
+	test("a motion that cannot be played is refused with the reason, on a blocker too; a good one is kept whole", () => {
+		const s = store();
+		const id = withArtifacts(s);
+		const motion = (keys: object[]) => ({
+			motion: {
+				mediaType: MOTION_TYPE,
+				data: Buffer.from(
+					JSON.stringify({
+						width: 9,
+						height: 9,
+						pictures: { "arm.png": {} },
+						frames: { a: [{ picture: "arm.png" }] },
+						keys,
+					}),
+				).toString("base64"),
+			},
+			pictures: { "arm.png": image("iVBORw0KGgoAAAAA") },
+		});
+		const x = { title: "x", path: "x" };
+		const bad = { images: [motion([])] };
+		assert.throws(() => record(s, id, { ...x, ...bad }), /Bad motion: .*keys/);
+		assert.deepEqual(shown(s, id), []);
+		assert.throws(
+			() => s.sessionOp(id, S, "blocker", { where: "w", need: "n", ...bad }),
+			/Bad motion: .*keys/,
+		);
+		assert.equal(get(s, id).status, "running");
+		const good = motion([{ frame: "a", ms: 100 }]);
+		record(s, id, { ...x, images: [good] });
+		const [kept] = s.shownArtifacts(get(s, id));
+		assert.deepEqual(loaded(s, id, kept.images), [good]);
 	});
 
 	test("one can be taken off; a cancelled ticket started over has none left", () => {

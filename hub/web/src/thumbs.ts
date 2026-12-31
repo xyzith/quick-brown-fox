@@ -7,15 +7,22 @@
  * with its index. With `numbered`, each shows its number, from `first` (1): "Image"
  * for pictures the owner picks from by it (FOX-176), "Comparison" for ones only
  * to compare with, which say so on the thumbnail (FOX-218). An animation
- * (FOX-293) plays in its thumbnail, and big with controls (<fox-animation>).
+ * (FOX-293) or a motion plays in its thumbnail, and big with controls (<fox-animation>).
  */
 
-import type { Animation } from "../../../shared/src/index.ts";
-import { imageSrc, type PagePicture } from "./animation.ts";
+import { imageSrc, type MovingImage, type PagePicture } from "./animation.ts";
 import { el, icon, reconcile } from "./dom.ts";
 import type { ChatImage } from "./view.ts";
 
-type Shown = ChatImage | PagePicture | Animation<PagePicture>;
+/** What a ticket shows: a picture, or one that moves. */
+type Picture = PagePicture | MovingImage;
+type Shown = ChatImage | Picture;
+
+/** The element that shows `img`: `big`, or as a thumbnail. */
+const viewOf = (img: Picture, big = false) =>
+	"cells" in img || "motion" in img
+		? Object.assign(el("fox-animation"), { image: img, controls: big })
+		: el(big ? "img" : "img.thumb", { src: imageSrc(img), alt: "Image" });
 
 export class FoxThumbs extends HTMLElement {
 	#images: Shown[] = [];
@@ -65,10 +72,7 @@ export class FoxThumbs extends HTMLElement {
 
 	#build(img: Shown): HTMLElement {
 		if ("omitted" in img) return el("span.thumb-omitted", {}, "Image left out");
-		const thumb =
-			"cells" in img
-				? Object.assign(el("fox-animation"), { cells: img.cells })
-				: el("img.thumb", { src: imageSrc(img), alt: "Image" });
+		const thumb = viewOf(img);
 		thumb.onclick = () => this.#show(img);
 		if (this.#numbered) {
 			const n = this.#images.indexOf(img) + this.#first;
@@ -104,17 +108,8 @@ export class FoxThumbs extends HTMLElement {
 		return el("span.thumb-box", {}, thumb, remove);
 	}
 
-	#show(img: PagePicture | Animation<PagePicture>) {
-		const dialog = el(
-			"dialog.lightbox",
-			{},
-			"cells" in img
-				? Object.assign(el("fox-animation"), {
-						cells: img.cells,
-						controls: true,
-					})
-				: el("img", { src: imageSrc(img), alt: "Image" }),
-		);
+	#show(img: Picture) {
+		const dialog = el("dialog.lightbox", {}, viewOf(img, true));
 		dialog.onclick = () => dialog.close();
 		dialog.onclose = () => dialog.remove();
 		document.body.append(dialog);

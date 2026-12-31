@@ -4,7 +4,6 @@ import {
 	ANIMATION_MAX_BYTES,
 	BLOCKER_IMAGE_MAX_COUNT,
 	blockerImagesProblem,
-	CELL_MAX_MS,
 	cellTimesProblem,
 	decodedSize,
 	IMAGE_MAX_BYTES,
@@ -15,6 +14,7 @@ import {
 	sniffImage,
 	unpackImage,
 } from "../src/images.ts";
+import { CELL_MAX_MS } from "../src/motion.ts";
 import {
 	parseCommandBody,
 	SLASH_WITH_IMAGES,

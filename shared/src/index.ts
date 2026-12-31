@@ -17,6 +17,7 @@ export * from "./frames.ts";
 export * from "./images.ts";
 export * from "./keepalive.ts";
 export * from "./keys.ts";
+export * from "./motion.ts";
 export * from "./pair.ts";
 export * from "./protocol.ts";
 export * from "./reassign.ts";

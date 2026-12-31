@@ -35,6 +35,24 @@ describe("shrinkImages refuses (FOX-176)", () => {
 		);
 	});
 
+	test("a motion that is none, or lacks a piece, by name", async () => {
+		const file = join(dir, "wave.json");
+		await writeFile(file, "{}");
+		await assert.rejects(shrinkImages([file]), /wave\.json: Bad motion: /);
+		const data = {
+			width: 9,
+			height: 9,
+			pictures: { "arm.webp": {} },
+			frames: { a: [{ picture: "arm.webp" }] },
+			keys: [{ frame: "a", ms: 100 }],
+		};
+		await writeFile(file, JSON.stringify(data));
+		await assert.rejects(
+			shrinkImages([file]),
+			/wave\.json: cannot read image .*arm\.webp/,
+		);
+	});
+
 	test("more images than a blocker takes", async () => {
 		await assert.rejects(
 			shrinkImages(Array(BLOCKER_IMAGE_MAX_COUNT + 1).fill("/x.png")),

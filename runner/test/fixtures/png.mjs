@@ -1,16 +1,31 @@
 // Test PNGs (FOX-15), for fake-claude.mjs and the tests.
 import { crc32, deflateSync } from "node:zlib";
 
+const chunk = (type, data) => {
+	const head = Buffer.alloc(4);
+	head.writeUInt32BE(data.length);
+	const body = Buffer.concat([Buffer.from(type), data]);
+	const crc = Buffer.alloc(4);
+	crc.writeUInt32BE(crc32(body));
+	return Buffer.concat([head, body, crc]);
+};
+
+/** A w×h PNG of 8 bits a channel, of PNG colour type `type` (2: RGB, 6: RGBA); `raw`: its rows, each after a filter byte. */
+export function pngOf(w, h, type, raw) {
+	const ihdr = Buffer.alloc(13);
+	ihdr.writeUInt32BE(w, 0);
+	ihdr.writeUInt32BE(h, 4);
+	ihdr.set([8, type, 0, 0, 0], 8);
+	return Buffer.concat([
+		Buffer.from("89504e470d0a1a0a", "hex"),
+		chunk("IHDR", ihdr),
+		chunk("IDAT", deflateSync(raw)),
+		chunk("IEND", Buffer.alloc(0)),
+	]);
+}
+
 /** A 1×1 PNG, padded with a private ancillary chunk to `size` bytes when bigger. */
 export function png(size) {
-	const chunk = (type, data) => {
-		const head = Buffer.alloc(4);
-		head.writeUInt32BE(data.length);
-		const body = Buffer.concat([Buffer.from(type), data]);
-		const crc = Buffer.alloc(4);
-		crc.writeUInt32BE(crc32(body));
-		return Buffer.concat([head, body, crc]);
-	};
 	const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
 	const idat = deflateSync(Buffer.from([0, 255, 0, 0]));
 	const parts = [Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", ihdr), chunk("IDAT", idat)];
@@ -48,22 +63,5 @@ export function noisyPng(w, h, noise, seed = 1, color = undefined) {
 				raw[o++] = noise >= 256 ? n : Math.min(255, (base[c] & 0xf0) + n);
 			}
 	}
-	const chunk = (type, data) => {
-		const head = Buffer.alloc(4);
-		head.writeUInt32BE(data.length);
-		const body = Buffer.concat([Buffer.from(type), data]);
-		const crc = Buffer.alloc(4);
-		crc.writeUInt32BE(crc32(body));
-		return Buffer.concat([head, body, crc]);
-	};
-	const ihdr = Buffer.alloc(13);
-	ihdr.writeUInt32BE(w, 0);
-	ihdr.writeUInt32BE(h, 4);
-	ihdr.set([8, 2, 0, 0, 0], 8);
-	return Buffer.concat([
-		Buffer.from("89504e470d0a1a0a", "hex"),
-		chunk("IHDR", ihdr),
-		chunk("IDAT", deflateSync(raw)),
-		chunk("IEND", Buffer.alloc(0)),
-	]);
+	return pngOf(w, h, 2, raw);
 }

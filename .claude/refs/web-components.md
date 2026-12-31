@@ -65,8 +65,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/animation.ts`
 - DOM：light（通用 widget 的例外：裡面的原生按鈕要用 app.css 的按鈕區塊，同 `fox-confirm`）
-- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放；所有圖都載入後才開始走（FOX-340）。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
-- 介面：property `cells: AnimationCell<PagePicture>[]`（圖是資料或 hub 上的網址）、`alt: string`、`controls: boolean`，都在放進頁面前設好。
+- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放；所有圖都載入後才開始走（FOX-340）。也播動作資料（FOX-341，`art/motion.md`）：用 `MotionPlayer` 畫在 canvas 上，上一格／下一格是一次一個時間點。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
+- 介面：property `image: MovingImage`（逐格動畫 `Animation<PagePicture>`，圖是資料或 hub 上的網址；或動作 `MotionImage<PictureLink>`，都是網址）、`alt: string`、`controls: boolean`，都在放進頁面前設好。
 
 ### `fox-app`
 
@@ -156,7 +156,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/mascot.ts`
 - DOM：light
-- 用途：看板娘（FOX-288），兩種主題都可以有，由頁首的 logo 開關、預設隱藏（FOX-318）：蓋在頁面上、不接點擊的一層，畫面上永遠只有一隻。寬螢幕從右下角開始，站著時依狀態換姿勢（工單 blocked > 對話在等回答 > 剛完成 30 秒 > 工作中 > 有工單 In review 或標著 Manual steps，揮手（FOX-326）> 待命）；工作中有五種動作，每種約 1 分鐘，隨機輪流，坐著時要做別的事先花 0.3 秒站起來（FOX-324）；換成剛完成的姿勢時深呼吸一次（12 格、約 2.8 秒），之後靜止（FOX-310）。手機完全不顯示她；隱藏時是空的，不下載圖也不讀工單。姿勢判斷與每格時間在 `mascot-pose.ts`，走法在 `mascot-moves.ts`（都是純函式）。
+- 用途：看板娘（FOX-288），兩種主題都可以有，由頁首的 logo 開關、預設隱藏（FOX-318）：蓋在頁面上、不接點擊的一層，畫面上永遠只有一隻。寬螢幕從右下角開始，站著時依狀態換姿勢（工單 blocked > 對話在等回答 > 剛完成 30 秒 > 工作中 > 有工單 In review 或標著 Manual steps，揮手（FOX-326）> 待命）；工作中有五種動作，每種約 1 分鐘，隨機輪流，坐著時要做別的事先花 0.3 秒站起來（FOX-324）；換成剛完成的姿勢時深呼吸一次（約 2.8 秒），之後靜止（FOX-310）。完成、blocked 和打字以外的工作動作由 `MotionPlayer` 播 `hub/web/assets/fox/motion/` 的動作資料（FOX-341），其餘是逐格圖；頁面在背景或她隱藏時不畫；減少動態效果或沒有 WebGL 時只畫停留的那一張。手機完全不顯示她；隱藏時是空的，不下載圖也不讀工單。姿勢判斷與逐格圖的時間在 `mascot-pose.ts`，走法在 `mascot-moves.ts`（都是純函式）。
 - 移動（FOX-313）：每站 1～3 分鐘自己走到畫面上隨機一處；滑鼠離她的框 100 px 以內就離開，優先往滑鼠的另一邊（跑不下就用走的，都不行才穿過滑鼠），滑鼠來得突然（最近 200 ms 內超過 3 px/ms）而且跑得下時用跑的，否則用走的；停下後滑鼠還在附近就再走。停下的地方整個人在畫面裡，擋到什麼不管。只能停在走路整輪（180 單位）或跑步整輪加剎車走得到的位置；上下最多是左右的一半，太陡時先往旁邊走再走回來。換格時才前進（上下也是），播放順序與距離照 `art/characters/brom-fox/setting.md`。
 - 開工（FOX-302）：工單變成 Running 時從她當時的位置往右跑出畫面、再從左邊跑回原位剎車、站定 500 ms（FOX-308）；走動途中開工，停下後才跑；跑一圈的途中又開工不重跑。移動中狀態改變，停下後才換姿勢。
 - 位置是 `.mascot` 的 `--right`、`--bottom`（CSS 會夾在畫面內），移動時裡面放 `.mascot-run`，從終點往回算每格的位移。減少動態效果時固定在右下角、身體一半在畫面外，不走不跑，每個狀態只有一張靜止圖。重新載入頁面會回到右下角。
@@ -286,8 +286,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/thumbs.ts`
 - DOM：light
-- 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。逐格動畫（FOX-293）在縮圖裡就循環播放，大圖多一列控制（`fox-animation`）。
-- 介面：property `images: (ChatImage | PagePicture | Animation<PagePicture>)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
+- 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。逐格動畫（FOX-293）和動作資料（FOX-341）在縮圖裡就循環播放，大圖多一列控制（`fox-animation`）。
+- 介面：property `images: (ChatImage | PagePicture | MovingImage)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
 
 ### `fox-ticket-detail`
 

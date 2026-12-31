@@ -335,3 +335,15 @@
 - 檔案：`hub/web/src/hub-value.ts`
 - 簽名：`new HubValue(box: HTMLInputElement)`；`value: string`、`follow(hubs: string): void`、`changed: boolean`
 - 用途：顯示 hub 或 runner 的值、又能編輯的輸入框（FOX-303）：沒改過的框跟著新值走，改過的保留打的字；`changed` 是有東西要存（停用的框永遠沒有）。勾選框的值是 "true"／"false"。
+
+### `loadMotion`
+
+- 檔案：`hub/web/src/motion-player.ts`
+- 簽名：`loadMotion(url: string, src: (name: string) => string): Promise<LoadedMotion>`
+- 用途：從 `url` 載入一個動作（FOX-341，格式見 `art/motion.md`）的資料，再載入零件圖，交給 `MotionPlayer`；看板娘與工單圖片共用。
+
+### `MotionPlayer`
+
+- 檔案：`hub/web/src/motion-player.ts`
+- 簽名：`new MotionPlayer(loaded: LoadedMotion, options?: PlayerOptions)`；`canvas`、`start()`、`stop()`、`finish(): {ms, over}`、`step(by: 1 | -1)`、`paused: boolean`、`rate: number`（設定）、`key: number`
+- 用途：把一個動作畫在自己的 canvas 上，不認得任何角色。canvas 放進頁面後呼叫 `start()`，拿掉前呼叫 `stop()`；頁面在背景或 canvas 沒有大小時不畫；`finish()` 離開循環、播完後面的時間點。沒有 WebGL 時停在停留的那一張。

@@ -118,6 +118,33 @@ One finished picture, a fine grid (2 px) over it, and small shifts of the grid p
 
 For typing and the like: the finished picture, a hand turned over it around the wrist (3 to 7 degrees is enough to see), and pieces behind it such as a tail; a mesh warp may be added. When the figure or a piece is moved, move the wrist's coordinates with it, or a gap shows. A tail has to come out of the lower back, not beside the knee.
 
+## Motion data
+
+Where the ticket page (and a page whose repo has such a player) should play a movement smoothly, hand it over as a motion instead of cells: one JSON file with its piece pictures beside it. A player that knows no character draws it, so the file holds pictures and numbers only, no formula and no code. The repo's own program works the numbers out and writes the file. Done with a breath, a sigh, a swaying tail, papers and typing while sitting.
+
+```json
+{
+  "width": 560, "height": 800,
+  "pictures": { "body.webp": {}, "arm.webp": { "points": [10, 0, 50, 0, 12, 60, 52, 62], "triangles": [0, 1, 2, 1, 3, 2] } },
+  "frames": {
+    "rest": [{ "picture": "body.webp" }, { "picture": "arm.webp", "to": [210, 300, 250, 300, 212, 360, 252, 362] }],
+    "up": [{ "picture": "body.webp" }, { "picture": "arm.webp", "to": [210, 300, 250, 300, 240, 350, 280, 340], "alpha": 0.8 }]
+  },
+  "keys": [{ "frame": "rest", "ms": 1500, "tween": 200 }, { "frame": "up", "ms": 400, "tween": 400, "fps": 12 }]
+}
+```
+
+- `points` are the mesh's points on the picture (x, y in px, y down), `triangles` their numbers in threes. The mesh follows the shape: a grid over a body, a bent band along a limb. Without both it is the picture's four corners.
+- `frames`: layers from back to front. `to` is where each point is in the frame (left out: where it is on the picture), `alpha` 0 to 1.
+- `keys`: the points in time, in order; `ms` until the next one. The rhythm is set per key:
+  - Hold: no `tween`. It stands still for `ms`, then cuts.
+  - Tween: `tween` = the last ms of the key, in which it moves smoothly into the next. `tween` equal to `ms` moves all the time. A long hold keeps a short `tween` (`"ms": 8000, "tween": 160`), or it drifts for 8 seconds.
+  - `fps`: at most so many drawings a second while it tweens: 24 (on ones), 12 (on twos), 8 (on threes). Left out: as often as the screen.
+- Only the same picture in both frames tweens. Another picture (a drawn hand, closed eyes) always cuts; do not cross-fade it with `alpha`, both would show.
+- `"loop": [from, to]` (key numbers, `to` not included) repeats that part in a page's player; the keys before it play once, those after it at the end. The ticket page plays all keys over and over.
+- JSON and pieces together at most 3 MB, and never scaled down, since the numbers belong to the pixels: save the pieces as WebP.
+- Show it with `--image FILE.json` (`ticket blocker`, also with `--compare`; `ticket artifact`). Wrong data is refused with the reason.
+
 ## Check it before you show it
 
 Measure first; the owner sees nothing that fails.
