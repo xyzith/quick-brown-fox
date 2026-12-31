@@ -4,6 +4,7 @@ import {
 	type Envelope,
 	importPublicKey,
 	keyId,
+	PAIR_TIMEOUT_MS,
 	pairCode,
 	pairCodeMatches,
 	parseCommandBody,
@@ -21,6 +22,8 @@ interface PendingPair {
 	kid: string;
 	name: string;
 	code: string;
+	/** Runs out PAIR_TIMEOUT_MS after the request came. */
+	timer: NodeJS.Timeout;
 }
 
 /** A `fox-runner pair` process on the control socket. */
@@ -104,7 +107,12 @@ export class Control {
 			return this.#r.sendTo(conn, "pair.error", {
 				reason: "another device is pairing; try again after it finishes",
 			});
-		win.pending = { conn, pub, kid, name, code };
+		// Timed here too: the page may be gone, and its code never changes.
+		const timer = setTimeout(() => {
+			void this.#r.sendTo(conn, "pair.error", { reason: "timed out" });
+			this.#closePair(win, "timed out waiting for the code");
+		}, PAIR_TIMEOUT_MS);
+		win.pending = { conn, pub, kid, name, code, timer };
 		this.#controlSend(win, { t: "request", name, kid });
 	}
 
@@ -124,6 +132,7 @@ export class Control {
 		const p = win.pending;
 		if (!p) return;
 		if (pairCodeMatches(typed, p.code)) {
+			clearTimeout(p.timer);
 			await this.#r.devices.add(p.pub, p.name);
 			this.#r.log(`paired device ${p.name} (${p.kid})`);
 			await this.#r.sendTo(p.conn, "pair.ok", {
@@ -142,6 +151,9 @@ export class Control {
 
 	#closePair(win: PairWindow, reason: string) {
 		if (this.#pair === win) this.#pair = undefined;
+		clearTimeout(win.pending?.timer);
+		// A code still on its way pairs nothing.
+		win.pending = undefined;
 		this.#controlSend(win, { t: "closed", reason });
 		win.sock.end();
 	}
@@ -199,7 +211,7 @@ export class Control {
 			}
 		});
 		sock.on("close", () => {
-			if (win && this.#pair === win) this.#pair = undefined;
+			if (win) this.#closePair(win, "terminal closed");
 		});
 	}
 

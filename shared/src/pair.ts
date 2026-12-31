@@ -3,6 +3,9 @@ import { fromBase64Url } from "./b64.ts";
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const DOMAIN = new TextEncoder().encode("fox-pair-v1");
 
+/** How long a pairing request waits for its code; the page and the runner each time it. */
+export const PAIR_TIMEOUT_MS = 600_000;
+
 /**
  * Short comparison code for pairing: SHA-256 over both public keys, first
  * 40 bits as 8 base32 chars. The browser shows it; the user types it on

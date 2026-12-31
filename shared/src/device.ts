@@ -15,7 +15,7 @@ import {
 	type RunnerView,
 } from "./frames.ts";
 import { importPublicKey, keyId, type SigningKey } from "./keys.ts";
-import { pairCode } from "./pair.ts";
+import { PAIR_TIMEOUT_MS, pairCode } from "./pair.ts";
 import type {
 	CommandBodies,
 	CommandType,
@@ -498,7 +498,7 @@ export class DeviceConn {
 		signal?.throwIfAborted();
 		const reply = this.next(
 			(m) => m.type === "pair.ok" || m.type === "pair.error",
-			600_000,
+			PAIR_TIMEOUT_MS,
 			signal,
 		);
 		this.#pairing = { runner, pub: offered };
