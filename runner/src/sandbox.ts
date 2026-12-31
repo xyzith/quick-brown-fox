@@ -63,8 +63,47 @@ const BROWSERS = ".cache/ms-playwright";
  */
 const CLAUDE_STATE =
 	/^(\.credentials\.json|\.claude\.json|sessions|session-env|shell-snapshots|todos|tasks|teams|jobs|plans|history\.jsonl|file-history|paste-cache|image-cache|uploads|debug|cache|downloads|telemetry|statsig|stats-cache\.json|backups|\.last-.*|.*\.lock)$/;
-const GROK_DIRS = ["hooks", "skills", "commands", "rules", "plugins"];
-const GROK_FILES = { "config.toml": "", "AGENTS.md": "" };
+/**
+ * What Grok runs or obeys in its home, made when missing: what its own
+ * sandbox closes (its docs, user-guide/18-sandbox.md), and its workflows,
+ * personas and plugins.
+ */
+const GROK_DIRS = [
+	"hooks",
+	"skills",
+	"commands",
+	"rules",
+	"plugins",
+	"installed-plugins",
+	"marketplace-cache",
+	"extensions",
+	"agents",
+	"roles",
+	"personas",
+	"workflows",
+	"bundled",
+	"bundles",
+	"docs",
+	"vendor",
+	".claude",
+];
+const GROK_FILES = {
+	"config.toml": "",
+	"managed_config.toml": "",
+	"requirements.toml": "",
+	"sandbox.toml": "",
+	"trusted_folders.toml": "",
+	"pager.toml": "",
+	"keybindings.toml": "",
+	"workspaced.toml": "",
+	"hooks-paths": "",
+	"mcp.json": "{}\n",
+	"lsp.json": "{}\n",
+	"AGENTS.md": "",
+	"CLAUDE.md": "",
+};
+/** Its notes for later sessions, the owner's chats too: each run gets its own. */
+const GROK_MEMORY = ["memory", "memory-v2"];
 /** All a session of another Grok home needs of `~/.grok`: the program. */
 const GROK_PROGRAM = ["bin", "downloads"];
 
@@ -326,6 +365,7 @@ export class Sandbox {
 		// would be gone, and the new one would show.
 		m.push("--tmpfs", home);
 		sealed.push(home);
+		const secrets: string[] = [];
 		for (const e of readdirSync(home, { withFileTypes: true })) {
 			const p = join(home, e.name);
 			// `.claude.json` (MCP servers, with their tokens) and other accounts'
@@ -336,8 +376,10 @@ export class Sandbox {
 					!(box.claudeDir && real(box.claudeDir) === real(p)));
 			if (e.isSymbolicLink()) m.push("--symlink", readlinkSync(p), p);
 			else if (!secret) bind("--ro-bind-try", p);
-			if (secret) hide(p);
+			if (secret) secrets.push(p);
 		}
+		// Last: one that is a link may lead into another entry.
+		for (const p of secrets) hide(p);
 		for (const d of HIDDEN_DIRS) hide(join(home, d));
 		// Other runners of this machine keep theirs beside these (FOX-107).
 		for (const d of [".config", ".local/state"])
@@ -359,7 +401,7 @@ export class Sandbox {
 		// Made when missing: a session could else put its own there.
 		const browsers = join(home, BROWSERS);
 		tryMake(() => mkdirSync(browsers));
-		bind("--ro-bind", browsers);
+		bind("--ro-bind", real(browsers));
 
 		await this.#agentDirs(box, hide, bind, m);
 
@@ -437,10 +479,24 @@ export class Sandbox {
 		if (grokDir) {
 			const kept = [...GROK_DIRS, ...Object.keys(GROK_FILES)];
 			fill(grokDir, GROK_DIRS, GROK_FILES);
-			refuseLinks(grokDir, kept);
+			refuseLinks(grokDir, [...kept, ...GROK_MEMORY]);
 			bind("--bind", grokDir);
-			for (const e of kept)
-				if (existsSync(join(grokDir, e))) bind("--ro-bind", join(grokDir, e));
+			for (const e of kept) {
+				const p = join(grokDir, e);
+				if (!existsSync(p)) continue;
+				// Grok unpacks its rg and built-in skills into its home at its
+				// first run, which it cannot here: lend it the machine's.
+				const own = join(grok, e);
+				const lend =
+					["vendor", "bundled"].includes(e) &&
+					readdirSync(p).length === 0 &&
+					existsSync(own);
+				bind("--ro-bind", lend ? real(own) : p, p);
+			}
+			for (const e of GROK_MEMORY) {
+				tryMake(() => mkdirSync(join(grokDir, e)));
+				m.push("--tmpfs", join(grokDir, e));
+			}
 		}
 	}
 

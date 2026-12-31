@@ -168,7 +168,7 @@ What protects it:
 - The service token only lets a runner knock. Which runner it is comes from its own key, which you approve by hand.
 - Commands to a runner are signed by a paired browser and checked by the runner. The hub only passes them on: it cannot make up or change one.
 - Ticket sessions, the weekly check's session and the repos' `.fox/` scripts run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox. Nobody watches these while they work.
-  - They can write their own git worktree, a temporary directory, the package caches (`~/.npm`, `~/.cache`, `~/.cargo`) and the agent CLI's own state. In the repo's `.git` they can commit, but not change `config` or `hooks`. The rest of the home directory is read-only, the agent CLI's global settings included. The weekly check cannot write the repo at all.
+  - They can write their own git worktree, a temporary directory, the package caches (`~/.npm`, `~/.cache` except Playwright's browsers, and `registry` and `git` in `~/.cargo`) and the agent CLI's own state. In the repo's `.git` they can commit, but not change `config` or `hooks`. The rest of the home directory is read-only, the agent CLI's global settings included. The weekly check cannot write the repo at all.
   - They do not see `~/.ssh`, the `gh` login, the hub's and the runner's settings, keys and pairing data, the tickets' database and its snapshots, or other Claude accounts' config directories named `~/.claude-…`. The `.fox/` scripts see no Claude login and no `~/.claude.json` at all.
   - They cannot use `sudo` or the systemd user bus, nor reach a process outside the sandbox.
   - If the sandbox cannot be created, nothing runs; there is no fallback without it.

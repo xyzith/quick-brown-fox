@@ -172,7 +172,7 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
 - service token 只能讓 runner 連得到 hub，不代表已獲核准。它是哪一個 runner，由它自己的金鑰決定，而那把金鑰要由你親手核准。
 - 給 runner 的指令由已配對的瀏覽器簽章，並由 runner 驗證。hub 只負責轉送，無法捏造或竄改指令。
 - 工單 session、每週檢查的 session 和 repo 的 `.fox/` 腳本都在 [bubblewrap](https://github.com/containers/bubblewrap) 沙箱裡執行。它們工作時沒有人在旁邊看著。
-  - 它們可以寫自己的 git worktree、一個暫存目錄、套件快取（`~/.npm`、`~/.cache`、`~/.cargo`）和 agent CLI 自己的狀態。在 repo 的 `.git` 裡可以 commit，但不能改 `config` 和 `hooks`。家目錄的其他部分是唯讀的，包括 agent CLI 的全域設定。每週檢查完全不能寫 repo。
+  - 它們可以寫自己的 git worktree、一個暫存目錄、套件快取（`~/.npm`、`~/.cache`（Playwright 的瀏覽器除外）、`~/.cargo` 裡的 `registry` 和 `git`）和 agent CLI 自己的狀態。在 repo 的 `.git` 裡可以 commit，但不能改 `config` 和 `hooks`。家目錄的其他部分是唯讀的，包括 agent CLI 的全域設定。每週檢查完全不能寫 repo。
   - 它們看不到 `~/.ssh`、`gh` 的登入、hub 和 runner 的設定、金鑰與配對資料、工單的資料庫和它的快照，以及其他 Claude 帳號的設定目錄（名稱是 `~/.claude-…` 的）。`.fox/` 腳本完全看不到 Claude 的登入和 `~/.claude.json`。
   - 它們不能用 `sudo` 和 systemd user bus，也碰不到沙箱外的程序。
   - 沙箱建不起來時什麼都不會執行，不會改成不用沙箱執行。

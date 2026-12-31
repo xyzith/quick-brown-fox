@@ -46,7 +46,9 @@
 #                                         output-styles, keybindings.json of
 #                                         ~/.claude into it (a plain file there
 #                                         of one of those names is kept, with
-#                                         a log line). User-scope MCP servers
+#                                         a log line; one that takes the place
+#                                         of a link is moved aside to
+#                                         *.replaced-<time>). User-scope MCP servers
 #                                         (~/.claude.json) are not shared.
 #        RUNNER_REPO_ROOT=~/runner-b      its own clones: each listed repo at
 #                                         its list path under this dir.

@@ -276,6 +276,65 @@ describe("sandbox (FOX-316)", () => {
 		rmSync(json);
 	});
 
+	test("logins that are links into dotfiles, and a linked cache, work and stay hidden", async () => {
+		const base = mkdtempSync(join(dir, "dotfiles-"));
+		const dots = join(base, "dots");
+		mkdirSync(join(dots, "claude-b"), { recursive: true });
+		mkdirSync(join(dots, "cache"));
+		writeFileSync(join(dots, "claude.json"), "secret");
+		writeFileSync(join(dots, "claude-b/.credentials.json"), "secret");
+		symlinkSync("dots/claude.json", join(base, ".claude.json"));
+		symlinkSync(join(dots, "claude-b"), join(base, ".claude-b"));
+		symlinkSync(join(dots, "cache"), join(base, ".cache"));
+		const box = new Sandbox({
+			home: base,
+			configDir: join(base, "c"),
+			stateDir: join(base, "s"),
+		});
+		const r = await run(
+			`cat ${base}/.claude.json ${base}/.claude-b/.credentials.json ${dots}/claude.json; touch ${base}/.cache/x && echo ran`,
+			{},
+			{},
+			box,
+		);
+		assert.match(r.out, /ran/);
+		assert.doesNotMatch(r.out, /secret/);
+	});
+
+	test("nothing Grok obeys later can be written in its home, its state can", async () => {
+		const grokDir = join(home, ".grok-agent");
+		mkdirSync(grokDir);
+		for (const f of [
+			"config.toml",
+			"managed_config.toml",
+			"requirements.toml",
+			"mcp.json",
+			"hooks/a.json",
+			"agents/a.md",
+			"bundled/a",
+			"vendor/rg",
+		]) {
+			const r = await run(`echo x > ${grokDir}/${f}`, { grokDir });
+			assert.equal(r.ok, false, f);
+		}
+		const r = await run(
+			`cd ${grokDir} && echo x > memory-v2/a && mkdir -p sessions && echo x > t && mv t auth.json`,
+			{ grokDir },
+		);
+		assert.ok(r.ok, r.out);
+		assert.deepEqual(readdirSync(join(grokDir, "memory-v2")), []);
+		assert.equal(readFileSync(join(grokDir, "auth.json"), "utf8"), "x\n");
+	});
+
+	test("a new Grok home gets the machine's rg", async () => {
+		const grokDir = join(home, ".grok-new");
+		mkdirSync(grokDir);
+		mkdirSync(join(home, ".grok/vendor"), { recursive: true });
+		writeFileSync(join(home, ".grok/vendor/rg"), "the rg");
+		const r = await run(`cat ${grokDir}/vendor/rg`, { grokDir });
+		assert.match(r.out, /the rg/);
+	});
+
 	test("browsers cannot be planted where there are none yet", async () => {
 		const at = join(home, ".cache/ms-playwright");
 		rmSync(at, { recursive: true, force: true });
