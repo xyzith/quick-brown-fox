@@ -25,6 +25,7 @@ export * from "./repo-config.ts";
 export * from "./repos.ts";
 export * from "./reservation.ts";
 export * from "./runner-auth.ts";
+export * from "./runner-env.ts";
 export * from "./runner-id.ts";
 export * from "./tickets.ts";
 export * from "./time-text.ts";

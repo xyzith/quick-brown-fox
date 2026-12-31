@@ -67,6 +67,7 @@ import {
 } from "./fixtures/tickets-ui.ts";
 import {
 	gitRepo,
+	homeIn,
 	runnerCli,
 	sleep,
 	tamperTicket,
@@ -120,6 +121,7 @@ before(async () => {
 	const runnerKey = await loadOrCreateRunnerKey(paths.configDir);
 	runners.add(runnerKey.pub, "NOVA", "nova");
 	runner = new Runner({
+		home: homeIn(tmp),
 		paths,
 		hubUrl: `${hub.base}/runner/ws`,
 		hubHeaders: async () => ({

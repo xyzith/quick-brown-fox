@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
@@ -45,11 +45,13 @@ describe("taking back a pairing request", () => {
 		control = new Control({
 			key: runnerKey,
 			o: { paths },
+			sandbox: { socketDir: join(dir, "box") },
 			log: () => {},
 			devices: { add: async (pub: string) => void paired.push(pub) },
 			sendTo: async (_conn: string, type: string, body: unknown) =>
 				void sent.push({ type, body }),
 		} as unknown as Runner);
+		await mkdir(join(dir, "box"));
 		await control.listenControl(0);
 		cli = pair(controlSocket(paths), {
 			ask: () =>
@@ -62,7 +64,7 @@ describe("taking back a pairing request", () => {
 		await control.onPairRequest("c1", await request(device));
 		await waitFor(() => said.length === 2, "the request is shown");
 	});
-	afterEach(() => control.server?.close());
+	afterEach(() => control.close());
 	after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true }))));
 
 	test("by its own device: the window closes and its code pairs nothing", async () => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { SessionManager } from "../src/sessions.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 
 let tmp = "";
 after(() => rm(tmp, { recursive: true, force: true }));
@@ -19,10 +20,15 @@ test("specNeeded: the spec goes again only once it changed or the session was co
 	const line = (e: unknown) => appendFile(out, `${JSON.stringify(e)}\n`);
 	await mkdir(dir, { recursive: true });
 	await line({ type: "system", subtype: "init" });
-	const sm = new SessionManager(tmp, () => ({ bin: "false" }), {
-		event: () => {},
-		exit: () => {},
-	});
+	const sm = new SessionManager(
+		tmp,
+		() => ({ bin: "false" }),
+		{
+			event: () => {},
+			exit: () => {},
+		},
+		{ sandbox: emptyHomeSandbox() },
+	);
 	const why = async (hash: string) => (await sm.specNeeded(id, hash))?.why;
 
 	// Its setup was interrupted: no output, and the start says so itself.

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
+import { gitArgs } from "./git-hooks.ts";
 import { BIN_REF } from "./manager.ts";
 import { isAncestor, isBranchName } from "./worktree.ts";
 
@@ -23,7 +24,7 @@ async function git(
 	timeout = 30_000,
 ): Promise<string> {
 	try {
-		const { stdout } = await run("git", ["-C", cwd, ...args], {
+		const { stdout } = await run("git", await gitArgs(cwd, args), {
 			maxBuffer: 10_000_000,
 			timeout,
 			// Never wait on a password or host-key prompt.

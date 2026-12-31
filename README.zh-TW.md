@@ -40,6 +40,7 @@ runner 可以和 hub 放在同一台機器。runner 不開任何 port，而是�
 - hub 的機器和每台 runner 的機器都要是有 systemd 的 Linux。
 - 每台機器都要有 Node 22 和 npm。預設使用 nvm 的 22.23.4；要用其他 Node 22 可以另外設定（見下文）。
 - git，以及一個這些機器都連得到的 git remote，例如放著你自己那份本專案的 GitHub repo。runner 會把完成的工作 push 到它所處理的 repo 的 remote，所以它的金鑰需要那些 remote 的寫入權限。
+- 每台 runner 的機器上都要有 bubblewrap（`sudo apt install bubblewrap`），而且一般使用者要能用它建立 user namespace。工單 session 和 repo 的 `.fox/` 腳本都在它的沙箱裡執行。沒有它，runner 不接工單，也不跑測試和每週檢查，Tickets 分頁上那台 runner 的那一行會寫出原因（有些系統會擋下這種 namespace，例如採用預設 AppArmor 設定的 Ubuntu 24.04，要先替 `bwrap` 開放）。`~/.claude` 裡的項目（例如 `settings.json`）如果是 symlink，那一行也會說明：session 可能換掉連結，所以那裡要放真正的檔案或目錄。
 - 每台 runner 的機器上都要有 `claude` CLI 和一個 Claude 帳號。（`grok` CLI 可裝可不裝，給 Grok agent 用。）
 - 一個放在 Cloudflare 上的網域，以及一條通到 hub 機器的 Cloudflare Tunnel。Cloudflare Access 是必要的：hub 只接受帶有有效 Access token 的請求，沒有其他登入方式。
 - 瀏覽網頁要用最新版 Chrome，不支援其他瀏覽器。
@@ -170,10 +171,20 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
 - hub 只在 loopback 上監聽，並且自己檢查每個請求的 Access token（簽章、issuer、audience、期限），再用 `OWNER_EMAILS` 核對 email。
 - service token 只能讓 runner 連得到 hub，不代表已獲核准。它是哪一個 runner，由它自己的金鑰決定，而那把金鑰要由你親手核准。
 - 給 runner 的指令由已配對的瀏覽器簽章，並由 runner 驗證。hub 只負責轉送，無法捏造或竄改指令。
+- 工單 session、每週檢查的 session 和 repo 的 `.fox/` 腳本都在 [bubblewrap](https://github.com/containers/bubblewrap) 沙箱裡執行。它們工作時沒有人在旁邊看著。
+  - 它們可以寫自己的 git worktree、一個暫存目錄、套件快取（`~/.npm`、`~/.cache`（Playwright 的瀏覽器除外）、`~/.cargo` 裡的 `registry` 和 `git`）和 agent CLI 自己的狀態。在 repo 的 `.git` 裡可以 commit，但不能改 `config` 和 `hooks`。家目錄的其他部分是唯讀的，包括 agent CLI 的全域設定。每週檢查完全不能寫 repo。
+  - 它們看不到 `~/.ssh`、`gh` 的登入、hub 和 runner 的設定、金鑰與配對資料、工單的資料庫和它的快照，以及其他 Claude 帳號的設定目錄（名稱是 `~/.claude-…` 的）。`.fox/` 腳本完全看不到 Claude 的登入和 `~/.claude.json`。
+  - 它們不能用 `sudo` 和 systemd user bus，也碰不到沙箱外的程序。
+  - 沙箱建不起來時什麼都不會執行，不會改成不用沙箱執行。
+  - 工單 session 執行期間，如果你改了 agent CLI 的設定（例如 `~/.claude/settings.json`），runner 會停掉那個 session，再用新的沙箱接續。
+  - 同一台 runner 上的其他 Claude 帳號用的是 `~/.claude` 裡設定、skill 和外掛的複本。要改請改 `~/.claude`：在那個帳號的聊天裡改的，只維持到它下一個 session 開始。
 
 有哪些無法防範：
 
-- **session 擁有 runner 使用者帳號的完整權限。** 權限確認提示會被略過，也沒有 sandbox：該帳號能讀取、修改和刪除的東西，session 都可以，包括帳號的 ssh 金鑰和各種登入憑證，而且 session 可以使用網路。如果你無法接受，請使用專用的帳號或機器。
+- **你自己在網頁上開啟的對話，擁有 runner 使用者帳號的完整權限**：聊天、規劃和其他對話都沒有沙箱，也沒有權限確認提示，該帳號能讀取、修改和刪除的東西它們都可以，包括帳號的 ssh 金鑰和各種登入憑證。如果你無法接受，請使用專用的帳號或機器。
+- **deploy script 也在沙箱外執行**：你按下 Accept 之後，它以該帳號的完整權限執行。它是你在 Repos 分頁簽章過的那一份，但它通常會執行 repo 裡的程式碼，包括剛驗收的工單所寫的。
+- 沙箱不限制網路，而沙箱裡的 session 讀得到 agent CLI 自己的登入憑證、repo，以及家目錄裡上面沒有列出的所有檔案。被誤導的 session 仍然可能把這些內容送到外面。
+- 沙箱裡的工作留在套件快取裡的東西，之後的執行會用到；如果你自己也用同一份快取，你也會用到。
 - 系統會要求 session 不要 `git push`，直接下這個指令也會被拒絕。但這只是減速丘，不是一道牆。
 - session 會讀取 repo、網頁和工具的輸出，其中的文字可能試圖左右它的行為。只加入你信任的 repo，並在按下 Accept 之前看過改動。
 - 負責簽章的網頁程式碼也是由 hub 提供的。如果有人控制了 hub 或它的 Cloudflare 帳號，就能送出被竄改的網頁，而你下次打開時，那個網頁就可能簽署指令。

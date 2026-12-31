@@ -45,7 +45,7 @@ import { buildWeb, closeBrowser, webDirs } from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
 import { namedRepos } from "./fixtures/repos.ts";
 import { pairedPage } from "./fixtures/tickets-ui.ts";
-import { runnerCli, waitFor } from "./fixtures/util.ts";
+import { homeIn, runnerCli, waitFor } from "./fixtures/util.ts";
 
 const named = namedRepos();
 const REPOS = named.repos;
@@ -73,6 +73,7 @@ let web: Awaited<ReturnType<typeof webDirs>>;
 
 function makeRunner(role: RunnerId) {
 	return new Runner({
+		home: homeIn(tmp),
 		paths: role === "rho" ? rhoPaths : novaPaths,
 		repos,
 		hubUrl: `${http.replace(/^http:/, "ws:")}/runner/ws`,

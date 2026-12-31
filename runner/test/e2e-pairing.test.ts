@@ -45,7 +45,7 @@ import {
 	webDirs,
 } from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
-import { git, gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { git, gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 /** The old per-runner CNs, still in the hub env (they must do nothing). */
 const OLD_NOVA_CN = "nova-runner.access";
@@ -103,6 +103,7 @@ function makeRunner(
 ) {
 	const log: string[] = [];
 	const r = new Runner({
+		home: homeIn(tmp),
 		paths: o.paths ?? (o.role === "rho" ? rhoPaths : novaPaths),
 		repos,
 		hubUrl: `${base}/runner/ws`,

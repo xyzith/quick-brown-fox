@@ -13,6 +13,7 @@ import {
 	ticketBrief,
 } from "../src/ticket-run.ts";
 import { parseRepoArgs, parseTicketArgs } from "../src/worker-cli.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 
 const stdin = async () => "from stdin";
 let tmp: string | undefined;
@@ -492,6 +493,8 @@ describe("parseTicketArgs: draft", () => {
 });
 
 describe("runTests", () => {
+	const box = emptyHomeSandbox();
+
 	test("runs .fox/test-<kind> from the repo top and counts its output", async () => {
 		tmp = await mkdtemp(join(tmpdir(), "fox-tests-"));
 		await mkdir(join(tmp, ".fox"));
@@ -503,7 +506,7 @@ describe("runTests", () => {
 		);
 		process.env.FOX_SESSION_TOKEN = "leak";
 		try {
-			const r = await runTests(join(tmp, "sub"), "unit", 3);
+			const r = await runTests(box, join(tmp, "sub"), "unit", 3);
 			assert.deepEqual(
 				{ pass: r.pass, fail: r.fail, ok: r.ok },
 				{ pass: 4, fail: 0, ok: true },
@@ -512,7 +515,7 @@ describe("runTests", () => {
 		} finally {
 			delete process.env.FOX_SESSION_TOKEN;
 		}
-		await assert.rejects(runTests(tmp, "e2e", 3), /no .fox\/test-e2e/);
+		await assert.rejects(runTests(box, tmp, "e2e", 3), /no .fox\/test-e2e/);
 	});
 
 	test("files: checked against the script's --list, then passed to it (FOX-72)", async () => {
@@ -526,33 +529,33 @@ describe("runTests", () => {
 			join(dir, ".fox", "test-e2e"),
 			'if [ "$1" = --list ]; then printf "t/a.test.ts\\nt/b.test.ts\\n"; exit 0; fi\necho "ran:$*"\necho "# pass $#"\n',
 		);
-		const r = await runTests(dir, "e2e", 3, {
+		const r = await runTests(box, dir, "e2e", 3, {
 			files: ["./t/a.test.ts", "t/a.test.ts", "t/b.test.ts"],
 		});
 		assert.deepEqual(r.files, ["t/a.test.ts", "t/b.test.ts"]);
 		assert.match(r.tail, /ran:t\/a.test.ts t\/b.test.ts\n/);
 		assert.equal(r.pass, 2);
-		assert.equal((await runTests(dir, "e2e", 3)).files, undefined);
+		assert.equal((await runTests(box, dir, "e2e", 3)).files, undefined);
 		await assert.rejects(
-			runTests(dir, "e2e", 3, { files: ["t/nope.ts"] }),
+			runTests(box, dir, "e2e", 3, { files: ["t/nope.ts"] }),
 			/--file t\/nope.ts: does not exist/,
 		);
 		await assert.rejects(
-			runTests(dir, "e2e", 3, { files: ["t/a.test.ts", "t/off.ts"] }),
+			runTests(box, dir, "e2e", 3, { files: ["t/a.test.ts", "t/off.ts"] }),
 			/--file t\/off.ts: not on the e2e list/,
 		);
 		await assert.rejects(
-			runTests(dir, "e2e", 3, { files: ["../x"] }),
+			runTests(box, dir, "e2e", 3, { files: ["../x"] }),
 			/relative to the repo root/,
 		);
 		await assert.rejects(
-			runTests(dir, "unit", 3, { files: ["t/a.test.ts"] }),
+			runTests(box, dir, "unit", 3, { files: ["t/a.test.ts"] }),
 			/only e2e/,
 		);
 		// A script that does not know --list is refused, not read as a list.
 		await writeFile(join(dir, ".fox", "test-e2e"), "echo '# pass 9'\nexit 1\n");
 		await assert.rejects(
-			runTests(dir, "e2e", 3, { files: ["t/a.test.ts"] }),
+			runTests(box, dir, "e2e", 3, { files: ["t/a.test.ts"] }),
 			/--list failed.*file arguments/,
 		);
 		await rm(dir, { recursive: true, force: true });

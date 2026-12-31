@@ -41,7 +41,7 @@ import {
 } from "./fixtures/hub.ts";
 import { namedRepos } from "./fixtures/repos.ts";
 import { pairedPage } from "./fixtures/tickets-ui.ts";
-import { gitRepo, tamperTicket, waitFor } from "./fixtures/util.ts";
+import { gitRepo, homeIn, tamperTicket, waitFor } from "./fixtures/util.ts";
 
 const CN = "runner.access";
 const NO_SESSION = "00000000-0000-4000-8000-000000000000";
@@ -138,6 +138,7 @@ async function startPlanner(repo: string) {
 /** A runner on the shared paths and hub (the first one, and restarts); `extra` overrides its options. */
 function makeRunner(extra: Partial<RunnerOptions> = {}) {
 	return new Runner({
+		home: homeIn(tmp),
 		paths,
 		hubUrl: `${base}/runner/ws`,
 		hubHeaders: async () => ({

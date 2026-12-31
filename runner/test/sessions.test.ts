@@ -10,6 +10,7 @@ import {
 	rename,
 	rm,
 	stat,
+	symlink,
 	utimes,
 	writeFile,
 } from "node:fs/promises";
@@ -29,6 +30,7 @@ import {
 	SessionManager,
 	summarizeInput,
 } from "../src/sessions.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 import { tk } from "./fixtures/usage.ts";
 import { sleep, waitFor } from "./fixtures/util.ts";
 
@@ -61,7 +63,7 @@ before(async () => {
 				live.push({ id, seq, event: event as { type: string } }),
 			exit: (id) => exits.push(id),
 		},
-		{ maxLineBytes: 3000, historyBytes: 4000 },
+		{ maxLineBytes: 3200, historyBytes: 4000, sandbox: emptyHomeSandbox() },
 	);
 });
 
@@ -408,6 +410,7 @@ describe("SessionManager", () => {
 					event: (_id, _seq, e) => evs.push(e as (typeof evs)[number]),
 					exit: () => {},
 				},
+				{ sandbox: emptyHomeSandbox() },
 			);
 		const results = () => evs.filter((e) => e.type === "result");
 		const m1 = m();
@@ -475,7 +478,7 @@ describe("SessionManager", () => {
 });
 
 /** A second SessionManager on the same state dir: the runner after a restart. */
-function manager(maxLineBytes = 3000) {
+function manager(maxLineBytes = 3200) {
 	const events: { id: string; seq: number; event: { type: string } }[] = [];
 	const m = new SessionManager(
 		tmp,
@@ -485,7 +488,7 @@ function manager(maxLineBytes = 3000) {
 				events.push({ id, seq, event: event as { type: string } }),
 			exit: () => {},
 		},
-		{ maxLineBytes, historyBytes: 4000 },
+		{ maxLineBytes, historyBytes: 4000, sandbox: emptyHomeSandbox() },
 	);
 	return { sm: m, live: events };
 }
@@ -729,7 +732,7 @@ describe("questions (can_use_tool)", () => {
 	});
 
 	test("only a ticket's own session compacts against a 200k window (FOX-115)", async () => {
-		// The init line carries argv, a ticket's prompt included: past 3000 bytes.
+		// The init line carries argv, a ticket's prompt included: past the default cap.
 		const { sm: q, live: evs } = manager(200_000);
 		const all = evs as unknown as Ev[];
 		const envOf = (sid: string) => {
@@ -773,6 +776,17 @@ describe("questions (can_use_tool)", () => {
 			await q.saveReferences(art, [img("three", "jpeg")]);
 			assert.deepEqual((await readdir(dir)).sort(), ["1.jpeg", "subject.png"]);
 			assert.equal(await readFile(join(dir, "1.jpeg"), "utf8"), "three");
+			// A link the session made there is dropped, not followed (FOX-316).
+			const elsewhere = await mkdtemp(join(tmp, "elsewhere-"));
+			await writeFile(join(elsewhere, "1.png"), "the owner's");
+			await rm(dir, { recursive: true });
+			await symlink(elsewhere, dir);
+			await q.saveReferences(art, [img("four", "png")]);
+			assert.equal(
+				await readFile(join(elsewhere, "1.png"), "utf8"),
+				"the owner's",
+			);
+			assert.equal(await readFile(join(dir, "1.png"), "utf8"), "four");
 		} finally {
 			await q.closeAll();
 		}
@@ -835,6 +849,7 @@ describe("questions (can_use_tool)", () => {
 				exit: () => {},
 				state: () => log.push("state"),
 			},
+			{ sandbox: emptyHomeSandbox() },
 		);
 		try {
 			const sid = await q.create(tmp, "SELF 300");
@@ -994,6 +1009,22 @@ describe("worktree sessions and close", () => {
 			assert.equal(await m.leftOf(41), true, "not archived yet");
 			await m.setArchived(id, new Date().toISOString());
 			assert.equal(await m.leftOf(41), false);
+		} finally {
+			await m.closeAll();
+		}
+	});
+
+	test("slash commands of a sandboxed session are read in the clone, a chat's in its cwd (FOX-316)", async () => {
+		const { sm: m, live: evs } = manager();
+		try {
+			const ticket = await m.create(repo, "hi", { worktree: {}, ticket: 41 });
+			const chat = await m.create(repo, "hi", { worktree: {} });
+			await until(() => resultsOf(evs, ticket) === 1);
+			await until(() => resultsOf(evs, chat) === 1);
+			assert.equal(await m.commandsDir(ticket), repo);
+			assert.equal(await m.commandsDir(chat), await m.cwdOf(chat));
+			assert.notEqual(await m.commandsDir(chat), repo);
+			assert.equal(await m.commandsDir("../x"), undefined);
 		} finally {
 			await m.closeAll();
 		}
@@ -1538,6 +1569,7 @@ describe("session cost", () => {
 			dir,
 			{ bin: process.execPath, prefixArgs: [FAKE] },
 			{ event: () => {}, exit: () => {} },
+			{ sandbox: emptyHomeSandbox() },
 		);
 		const ids = [
 			"11111111-1111-4111-8111-111111111111",

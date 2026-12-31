@@ -83,6 +83,7 @@ export class TestJobs {
 			const r = cloud
 				? await runDailyCloud(dir, repo, cloud, last)
 				: await runDaily(
+						this.#r.sandbox,
 						dir,
 						repo,
 						o.paths.stateDir,
@@ -193,7 +194,13 @@ export class TestJobs {
 					const o = this.#r.o;
 					const done: TestRunResult & { cloud?: DailyCloudRun } = cloud
 						? await runTestJobInCloud(top, cloud, f)
-						: await runTestJob(top, o.paths.stateDir, f, o.ticketTestTimeoutMs);
+						: await runTestJob(
+								this.#r.sandbox,
+								top,
+								o.paths.stateDir,
+								f,
+								o.ticketTestTimeoutMs,
+							);
 					const { tail, cloud: ranIn, ...run } = done;
 					answer = {
 						result: run.ok ? run : { ...run, tail },
@@ -277,7 +284,7 @@ export class TestJobs {
 		red?: boolean,
 	) {
 		const job = crypto.randomUUID();
-		const commit = await snapshot(top, job);
+		const commit = await snapshot(this.#r.sandbox, top, job);
 		await pushTestRef(top, commit, job);
 		try {
 			await this.#r.ticketCall(s.ticket, s.id, "test.job", {

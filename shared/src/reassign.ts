@@ -1,5 +1,6 @@
 import { CONFLICT_AUTH_TYPE } from "./authorization.ts";
 import { handlesRepo, type RunnerState, repoOffText } from "./capacity.ts";
+import { runnerProblem } from "./runner-env.ts";
 import type { RunnerId } from "./runner-id.ts";
 import { type Handover, type Ticket, ticketRef } from "./tickets.ts";
 
@@ -31,7 +32,7 @@ export function reassignBlock(
 		return `${name(from)} is online: wait for it to hand in or deal with it; it cannot be reassigned`;
 	const target = runner(to);
 	if (!target.online) return `${name(to)} is offline`;
-	const why = target.env?.claude ?? target.env?.repos?.[t.repo];
+	const why = runnerProblem(target.env) ?? target.env?.repos?.[t.repo];
 	if (why?.includes("fox-sync"))
 		return "This repo has no fox-sync, so the code cannot be carried over";
 	if (why) return `${name(to)} cannot run this ticket (${why})`;

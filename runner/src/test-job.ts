@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, stat, utimes } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { TestKind } from "@fox/shared";
 import { dropWorktree, setupProblem } from "./daily.ts";
+import { gitArgs } from "./git-hooks.ts";
+import { type Sandbox, withTmp } from "./sandbox.ts";
 import { commitOf, SYNC_REMOTE } from "./sync.ts";
 import { runTests, type TestRunResult } from "./ticket-run.ts";
 
@@ -26,7 +27,7 @@ async function git(
 	timeout = 120_000,
 ): Promise<string> {
 	try {
-		const { stdout } = await run("git", ["-C", cwd, ...args], {
+		const { stdout } = await run("git", await gitArgs(cwd, args), {
 			maxBuffer: 10_000_000,
 			timeout,
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
@@ -47,28 +48,36 @@ export const topOf = (cwd: string) =>
  * tracked change (staged or not) and untracked file that is not ignored.
  * Like `git stash create`, but nothing in the worktree, its index or its
  * refs changes: the tree is built in a copy of the index. The message
- * names the job, so two jobs of the same state are two commits.
+ * names the job, so two jobs of the same state are two commits. Copying and
+ * adding are done in the sandbox: a session may have made the index a link to
+ * a secret, or a nested repo whose config names what git runs.
  */
-export async function snapshot(top: string, job: string): Promise<string> {
+export async function snapshot(
+	sandbox: Sandbox,
+	top: string,
+	job: string,
+): Promise<string> {
 	const index = await git(top, [
 		"rev-parse",
 		"--path-format=absolute",
 		"--git-path",
 		"index",
 	]);
-	const dir = await mkdtemp(join(tmpdir(), "fox-test-index-"));
-	try {
+	return withTmp(async (dir) => {
 		const tmpIndex = join(dir, "index");
-		// The copy keeps the index's mtime: git trusts an entry's stat data
+		// The copy keeps the index's mtime (-p): git trusts an entry's stat data
 		// only for files older than the index, so a fresh mtime would hide a
 		// same-size edit made in the index's second (racy git).
-		const st = await stat(index).catch(() => undefined);
-		if (st) {
-			await copyFile(index, tmpIndex);
-			await utimes(tmpIndex, st.atime, st.mtime);
-		}
 		const env = { GIT_INDEX_FILE: tmpIndex };
-		await git(top, ["add", "-A"], env);
+		const add =
+			'set -e; if [ -e "$1" ]; then cp -p "$1" "$TMPDIR/index"; fi; GIT_INDEX_FILE="$TMPDIR/index" git add -A';
+		const b = await sandbox.script(
+			top,
+			["-c", add, "add", index],
+			{ ...process.env },
+			dir,
+		);
+		await run(b.bin, b.args, { cwd: top, env: b.env, timeout: 120_000 });
 		const tree = await git(top, ["write-tree"], env);
 		return await git(
 			top,
@@ -80,9 +89,7 @@ export async function snapshot(top: string, job: string): Promise<string> {
 				GIT_COMMITTER_EMAIL: "fox@invalid",
 			},
 		);
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
+	});
 }
 
 /** Pushes `commit` to fox-sync as the job's ref. */
@@ -145,6 +152,7 @@ export async function withTestRef<T>(
  * job's commit) when the tests could not run.
  */
 export async function runTestJob(
+	sandbox: Sandbox,
 	top: string,
 	stateDir: string,
 	j: TestJobSpec,
@@ -156,9 +164,9 @@ export async function runTestJob(
 		try {
 			await mkdir(dir, { recursive: true, mode: 0o700 });
 			await git(top, ["worktree", "add", "--detach", path, j.commit]);
-			const why = await setupProblem(top, path, j.commit, 2000);
+			const why = await setupProblem(sandbox, top, path, j.commit, 2000);
 			if (why) throw new Error(why);
-			return await runTests(path, j.kind, j.ticket, {
+			return await runTests(sandbox, path, j.kind, j.ticket, {
 				files: j.files,
 				timeoutMs,
 			});

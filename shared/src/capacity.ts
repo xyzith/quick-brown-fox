@@ -7,6 +7,7 @@ import type {
 	RunnerStandby,
 } from "./frames.ts";
 import type { Repo } from "./repos.ts";
+import { runnerProblem } from "./runner-env.ts";
 import { isRunnerId, type RunnerId } from "./runner-id.ts";
 import { kindOf, type Ticket, waitsForTest } from "./tickets.ts";
 import { resetText } from "./time-text.ts";
@@ -343,7 +344,7 @@ export function runsTicket(
 	r: RunnerState,
 	_repos: readonly Repo[],
 ): boolean {
-	if (r.env?.claude) return false;
+	if (runnerProblem(r.env)) return false;
 	if (!t.ranOn && !takesTicket(r, t)) return false;
 	// A ticket that ran there keeps waiting for it (FOX-149).
 	if (!t.ranOn && !handlesRepo(r, t.repo)) return false;
@@ -459,7 +460,7 @@ export function standbyFor(
 ): RunnerStandby | undefined {
 	const me = runner(id);
 	// It would take nothing when the grace ends: promise nothing.
-	if (!takesWork(me, now) || me.env?.claude || !takesAnyTicket(me))
+	if (!takesWork(me, now) || runnerProblem(me.env) || !takesAnyTicket(me))
 		return undefined;
 	for (const { runner: other, agent } of order) {
 		const r = runner(other, agent);

@@ -8,8 +8,16 @@ import {
 	TICKET_TRAILER,
 	trailerValue,
 } from "@fox/shared";
+import { gitArgs } from "./git-hooks.ts";
+import { type Sandbox, withTmp } from "./sandbox.ts";
 
 const run = promisify(execFile);
+
+/**
+ * `git status` of a checkout a sandboxed session wrote in: never looks into a
+ * nested repo, whose config could name a command that git would run out here.
+ */
+export const STATUS = ["status", "--porcelain", "--ignore-submodules=dirty"];
 
 /** A session's own git worktree, recorded in its meta.json. */
 export interface Worktree {
@@ -31,7 +39,7 @@ export type RemoveResult =
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
 	try {
-		const { stdout } = await run("git", ["-C", cwd, ...args], {
+		const { stdout } = await run("git", await gitArgs(cwd, args), {
 			maxBuffer: 10_000_000,
 		});
 		return stdout.trim();
@@ -277,7 +285,7 @@ export async function removeWorktree(
 	if (wt.removed) return { removed: true };
 	if (!(await stat(wt.path).catch(() => undefined)))
 		return { removed: false, reason: `worktree is gone: ${wt.path}` };
-	const dirty = await git(wt.path, "status", "--porcelain");
+	const dirty = await git(wt.path, ...STATUS);
 	if (dirty)
 		return {
 			removed: false,
@@ -338,7 +346,7 @@ export async function worktreeStatus(
 	if (wt.removed) return { dirty: [], ahead: 0 };
 	if (!(await stat(wt.path).catch(() => undefined)))
 		return { dirty: [], ahead: 0, missing: true };
-	const porcelain = await git(wt.path, "status", "--porcelain");
+	const porcelain = await git(wt.path, ...STATUS);
 	const base = (await effectiveBase(wt.repo, wt.base)) ?? wt.base;
 	// Commits squashed in by 驗收 would not be lost.
 	const ahead = await outside(wt.repo, wt.branch, base, squashes);
@@ -358,9 +366,11 @@ export type SetupResult =
 
 /**
  * Runs `<worktree>/.fox/worktree-setup` with bash, if the repo has one
- * (e.g. `npm ci`, `cp "$FOX_MAIN_REPO/.env" .`). Output goes to `logPath`.
+ * (e.g. `npm ci`, `cp "$FOX_MAIN_REPO/.env" .`), in the sandbox. Output
+ * goes to `logPath`.
  */
 export async function runSetup(
+	sandbox: Sandbox,
 	wt: Worktree,
 	logPath: string,
 	timeoutMs = SETUP_TIMEOUT_MS,
@@ -377,10 +387,11 @@ export async function runSetup(
 		FOX_BASE: wt.base,
 	});
 	const log = await open(logPath, "a", 0o600);
-	try {
-		const child = spawn("bash", [script], {
+	const run = async (tmp: string): Promise<SetupResult> => {
+		const boxed = await sandbox.script(wt.path, [script], env, tmp);
+		const child = spawn(boxed.bin, boxed.args, {
 			cwd: wt.path,
-			env,
+			env: boxed.env,
 			detached: true,
 			stdio: ["ignore", log.fd, log.fd],
 		});
@@ -397,6 +408,9 @@ export async function runSetup(
 		});
 		clearTimeout(timer);
 		return { ran: true, code, timedOut };
+	};
+	try {
+		return await withTmp(run);
 	} finally {
 		await log.close();
 	}

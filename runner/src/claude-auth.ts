@@ -23,6 +23,7 @@ export interface ClaudeAuthPlace {
 }
 
 function authEnv(p: ClaudeAuthPlace): NodeJS.ProcessEnv {
+	p.claude.guard?.();
 	// BROWSER: never open a browser on the runner's machine; the page shows the URL.
 	return { ...process.env, BROWSER: "true", ...p.claude.env };
 }

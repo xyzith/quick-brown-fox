@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +40,7 @@ beforeEach(async () => {
 	control = new Control({
 		key: runnerKey,
 		o: { paths },
+		sandbox: { socketDir: join(dir, "box") },
 		log: () => {},
 		devices: {
 			add: async (pub: string) => {
@@ -50,6 +51,7 @@ beforeEach(async () => {
 		sendTo: async (_conn: string, type: string, body: unknown) =>
 			void sent.push({ type, body }),
 	} as unknown as Runner);
+	await mkdir(join(dir, "box"));
 	await control.listenControl(0);
 	// Half open: it can still write after the runner ended its side.
 	const sock = createConnection({
@@ -76,7 +78,7 @@ beforeEach(async () => {
 afterEach(async () => {
 	mock.timers.reset();
 	hangUp();
-	control.server?.close();
+	control.close();
 	await rm(dir, { recursive: true });
 });
 

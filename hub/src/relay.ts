@@ -997,15 +997,20 @@ export class Relay {
 		};
 	}
 
-	/** Online and not about to be shut down (FOX-262): it may get test jobs. */
-	takesTests(id: RunnerId): boolean {
+	/** Online and not about to be shut down (FOX-262). */
+	#staysUp(id: RunnerId): boolean {
 		const c = this.#live.get(id);
 		return c !== undefined && !c.shutdown;
 	}
 
+	/** It may get test jobs: it stays up and can sandbox them (FOX-316). */
+	takesTests(id: RunnerId): boolean {
+		return this.#staysUp(id) && !this.#live.get(id)?.env?.sandbox;
+	}
+
 	/** It may get test jobs and has a Claude cloud task to send them to (FOX-278, FOX-322). */
 	sendsToCloud(id: RunnerId): boolean {
-		return this.takesTests(id) && this.#live.get(id)?.dailyCloud === true;
+		return this.#staysUp(id) && this.#live.get(id)?.dailyCloud === true;
 	}
 
 	/**

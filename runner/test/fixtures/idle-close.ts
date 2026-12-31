@@ -1,7 +1,7 @@
 /**
  * FOX-173 helpers (a waiting ticket session's claude closed after its turn,
  * resumed when woken), on the FOX-161 world (`test-yield.ts`): the claude
- * processes a session had (fake claude's init lines carry pid and
+ * processes a session had (fake claude's init lines carry run and
  * resumed), the session as session.list gives it, a ticket session whose
  * turn is over, a machine going down (runner and claudes killed),
  * and fake claude's own transcript under a runner's claude config dir.
@@ -22,7 +22,8 @@ import { waitFor } from "./util.ts";
 
 export interface ClaudeInit {
 	session_id: string;
-	pid: number;
+	/** One per process: its pid is that of its own sandbox. */
+	run: string;
 	resumed: boolean;
 }
 
@@ -44,7 +45,7 @@ export async function claudeInits(
 		if (o.type === "system" && o.subtype === "init")
 			inits.push({
 				session_id: String(o.session_id),
-				pid: Number(o.pid),
+				run: String(o.run),
 				resumed: Boolean(o.resumed),
 			});
 	}
@@ -120,7 +121,8 @@ export async function killClaudes(w: FinishWorld, role: RunnerId) {
 		const pid = await claudePid(w, role, sid).catch(() => undefined);
 		if (!pid || !processAlive(pid) || !isFake(pid)) continue;
 		try {
-			process.kill(pid, "SIGKILL");
+			// The group: bwrap's pid alone would leave the claude inside it.
+			process.kill(-pid, "SIGKILL");
 		} catch {}
 		await waitFor(() => !processAlive(pid), `claude ${pid} of ${sid} gone`);
 	}

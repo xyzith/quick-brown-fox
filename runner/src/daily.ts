@@ -8,6 +8,8 @@ import {
 	type DailyResult,
 	noteTail,
 } from "@fox/shared";
+import { gitArgs } from "./git-hooks.ts";
+import type { Sandbox } from "./sandbox.ts";
 import {
 	checkedOut,
 	commitOf,
@@ -22,7 +24,7 @@ const run = promisify(execFile);
 /** Its large buffer is for a cloud suite's whole output (daily-cloud.ts). */
 export const git = async (cwd: string, ...args: string[]) =>
 	(
-		await run("git", ["-C", cwd, ...args], {
+		await run("git", await gitArgs(cwd, args), {
 			maxBuffer: 200_000_000,
 			timeout: 120_000,
 		})
@@ -126,6 +128,7 @@ export async function dailyCommit(
  * Each suite may run `timeoutMs` (FOX-124), longer than a ticket's test.
  */
 export async function runDaily(
+	sandbox: Sandbox,
 	repoDir: string,
 	name: string,
 	stateDir: string,
@@ -150,11 +153,13 @@ export async function runDaily(
 		return brokenRun(name, commit, why);
 	}
 	try {
-		const why = await setupProblem(top, path, commit);
+		const why = await setupProblem(sandbox, top, path, commit);
 		if (why) return brokenRun(name, commit, why);
 		const suite = async (kind: "unit" | "e2e"): Promise<DailyPart> => {
 			try {
-				return dailyPart(await runTests(path, kind, undefined, { timeoutMs }));
+				return dailyPart(
+					await runTests(sandbox, path, kind, undefined, { timeoutMs }),
+				);
 			} catch (e) {
 				return broken((e as Error).message);
 			}
@@ -172,6 +177,7 @@ export async function runDaily(
  * why it failed (with the last `tail` chars of its log), if it did.
  */
 export async function setupProblem(
+	sandbox: Sandbox,
 	top: string,
 	path: string,
 	commit: string,
@@ -179,6 +185,7 @@ export async function setupProblem(
 ): Promise<string | undefined> {
 	const log = `${path}.setup.log`;
 	const setup = await runSetup(
+		sandbox,
 		{ repo: top, path, branch: "", base: commit },
 		log,
 	);

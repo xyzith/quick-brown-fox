@@ -15,6 +15,7 @@ import { after, before, describe, mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { outgoingText } from "@fox/shared";
 import { SessionManager } from "../src/sessions.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
@@ -52,7 +53,7 @@ before(async () => {
 			state: (id) =>
 				hints.push({ id, state: sm.state(id), results: results(id) }),
 		},
-		{ maxLineBytes: 3000, historyBytes: 4000 },
+		{ maxLineBytes: 3000, historyBytes: 4000, sandbox: emptyHomeSandbox() },
 	);
 });
 

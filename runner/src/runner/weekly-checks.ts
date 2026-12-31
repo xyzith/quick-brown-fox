@@ -3,6 +3,7 @@ import { checkWeeklyConfig, repoByName } from "@fox/shared";
 import { WEEKLY_PROMPT, WEEKLY_TITLE } from "../manager.ts";
 import type { Runner } from "../runner.ts";
 import { readJson, writePrivate } from "../store.ts";
+import { fetchSync, hasSyncRemote } from "../sync.ts";
 import { RESTARTING } from "./common.ts";
 
 /**
@@ -77,7 +78,11 @@ export class WeeklyChecks {
 			await this.#save();
 			const clone = await r.repos.cloneProblem(repo);
 			if (clone) throw new Error(clone);
+			const sandbox = await r.sandbox.problem();
+			if (sandbox) throw new Error(sandbox);
 			const cwd = r.repos.dir(repo);
+			// The session cannot write in the clone (FOX-316), so not fetch.
+			if (await hasSyncRemote(cwd)) await fetchSync(cwd);
 			const session = await r.sessions.create(cwd, WEEKLY_PROMPT, {
 				title: WEEKLY_TITLE,
 				planner: true,

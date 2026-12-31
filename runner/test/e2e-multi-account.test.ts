@@ -20,7 +20,6 @@ import {
 	mkdtemp,
 	readdir,
 	readFile,
-	readlink,
 	rm,
 	writeFile,
 } from "node:fs/promises";
@@ -536,7 +535,7 @@ describe("several runners on one machine, one Claude account each (FOX-107)", ()
 		);
 	});
 
-	test("~/.claude with settings.json, CLAUDE.md and a plugin, Beta's own dir already holding a plain CLAUDE.md: after Beta starts, settings.json and plugins there are symlinks into ~/.claude, its CLAUDE.md is untouched (a log warning), and its session saw the shared settings and plugin [FOX-107 AC4]", async () => {
+	test("~/.claude with settings.json, CLAUDE.md and a plugin, Beta's own dir already holding a plain CLAUDE.md: after Beta starts, settings.json and plugins there are copies of ~/.claude's, its CLAUDE.md is untouched (a log warning), and its session saw the shared settings and plugin [FOX-107 AC4]", async () => {
 		const w = await multiWorld();
 		const shared = join(w.homes.b, ".claude");
 		await mkdir(join(shared, "plugins", "demo-plugin"), { recursive: true });
@@ -553,8 +552,7 @@ describe("several runners on one machine, one Claude account each (FOX-107)", ()
 		await bring(w, "b", { claudeConfigDir: bDir });
 		for (const name of ["settings.json", "plugins"]) {
 			const st = await lstat(join(bDir, name)).catch(() => undefined);
-			assert.ok(st?.isSymbolicLink(), `${name} in Beta's dir is a symlink`);
-			assert.equal(await readlink(join(bDir, name)), join(shared, name));
+			assert.ok(st && !st.isSymbolicLink(), `${name} in Beta's dir is no link`);
 		}
 		const md = await lstat(join(bDir, "CLAUDE.md"));
 		assert.equal(md.isSymbolicLink(), false, "CLAUDE.md not replaced");
@@ -571,10 +569,10 @@ describe("several runners on one machine, one Claude account each (FOX-107)", ()
 			false,
 			"the login stays Beta's own",
 		);
-		assert.equal(
-			await lstat(join(bDir, "skills")).catch(() => undefined),
-			undefined,
-			"nothing made for what ~/.claude does not have",
+		assert.deepEqual(
+			await readdir(join(bDir, "skills")),
+			[],
+			"what ~/.claude does not have is made there empty, and shared",
 		);
 		const d = await deviceFor(w);
 		const sid = await turnOn(d, "b", "with shared settings");

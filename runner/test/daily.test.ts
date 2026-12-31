@@ -10,6 +10,7 @@ import {
 	DAILY_TEST_TIMEOUT_MS,
 	TICKET_TEST_TIMEOUT_MS,
 } from "../src/ticket-run.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 
 const git = (cwd: string, ...args: string[]) =>
 	execFileSync(
@@ -52,7 +53,7 @@ test("runDaily removes what an earlier run killed with the runner left behind, t
 	// Another repo's entry is not this run's to remove.
 	await mkdir(join(daily, "other-repo-1"));
 
-	const r = await runDaily(clone, "fox", state);
+	const r = await runDaily(emptyHomeSandbox(), clone, "fox", state);
 	assert.equal(r.ran, true);
 	assert.ok(r.ran && r.result.unit.ok && r.result.unit.pass === 1);
 	assert.ok(!existsSync(stale));
@@ -61,6 +62,7 @@ test("runDaily removes what an earlier run killed with the runner left behind, t
 
 	// Unchanged main with that commit as `last`: nothing runs.
 	const again = await runDaily(
+		emptyHomeSandbox(),
 		clone,
 		"fox",
 		state,

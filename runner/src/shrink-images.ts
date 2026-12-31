@@ -18,6 +18,9 @@ import {
 /** A picture file, a motion's JSON file (`art/motion.md`), or the cells of an animation in playing order (FOX-293). */
 export type ImageFiles = string | { file: string; ms: number }[];
 
+/** The path to read for a file a session names; throws for one it may not show. */
+type Place = (path: string) => Promise<string>;
+
 async function read(path: string): Promise<Buffer> {
 	try {
 		return await readFile(path);
@@ -30,14 +33,15 @@ async function read(path: string): Promise<Buffer> {
  * A motion and its pieces from the same folder, as they are: its numbers are in
  * the pictures' own pixels, so a smaller copy would not fit them.
  */
-async function readMotion(path: string): Promise<MotionImage> {
-	const json = await read(path);
+async function readMotion(path: string, place: Place): Promise<MotionImage> {
+	const at = await place(path);
+	const json = await read(at);
 	try {
 		const pictures: Record<string, ImageAttachment> = {};
 		for (const name of Object.keys(
 			parseMotion(json.toString("utf8")).pictures,
 		)) {
-			const bytes = await read(join(dirname(path), name));
+			const bytes = await read(await place(join(dirname(at), name)));
 			pictures[name] = {
 				mediaType: sniffImage(bytes) ?? "",
 				data: bytes.toString("base64"),
@@ -59,8 +63,8 @@ const isMotionFile = (img: ImageFiles): img is string =>
 	typeof img === "string" && img.endsWith(".json");
 
 /** The picture as a data URL, or an error that names the file. */
-async function dataUrl(path: string): Promise<string> {
-	const bytes = await read(path);
+async function dataUrl(path: string, place: Place): Promise<string> {
+	const bytes = await read(await place(path));
 	const type =
 		sniffImage(bytes) ??
 		(/<svg[\s>]/.test(bytes.toString("utf8")) ? "image/svg+xml" : undefined);
@@ -71,18 +75,20 @@ async function dataUrl(path: string): Promise<string> {
 
 /**
  * What a blocker shows of these files, in order: motions as they are, small
- * copies of the rest.
+ * copies of the rest. Every file goes through `place`, a motion's pieces too:
+ * the session writes the names in its JSON (FOX-316).
  */
 export async function shrinkImages(
 	images: ImageFiles[],
+	place: Place = async (path) => path,
 ): Promise<BlockerImage[]> {
 	const problem = imageCountProblem(images.length, 0, "blocker");
 	if (problem) throw new Error(problem);
 	const motions: MotionImage[] = [];
 	for (const file of images.filter(isMotionFile))
-		motions.push(await readMotion(file));
+		motions.push(await readMotion(file, place));
 	const rest = images.filter((img) => !isMotionFile(img));
-	const small = rest.length ? await shrinkPictures(rest) : [];
+	const small = rest.length ? await shrinkPictures(rest, place) : [];
 	return images.map(
 		(img) => (isMotionFile(img) ? motions : small).shift() as BlockerImage,
 	);
@@ -93,12 +99,15 @@ export async function shrinkImages(
  * fits its size cap by itself (FOX-312): IMAGE_MAX_BYTES, or for an animation
  * ANIMATION_MAX_BYTES, its different cells together (FOX-340). Chromium draws them (the one the browser tests use): it reads every format, SVG too, and no machine is sure to have another image tool.
  */
-async function shrinkPictures(images: ImageFiles[]): Promise<BlockerImage[]> {
+async function shrinkPictures(
+	images: ImageFiles[],
+	place: Place,
+): Promise<BlockerImage[]> {
 	const groups: { img: ImageFiles; paths: string[]; urls: string[] }[] = [];
 	for (const img of images) {
 		const paths = typeof img === "string" ? [img] : img.map((c) => c.file);
 		const urls: string[] = [];
-		for (const p of paths) urls.push(await dataUrl(p));
+		for (const p of paths) urls.push(await dataUrl(p, place));
 		groups.push({ img, paths, urls });
 	}
 	const { chromium } = await import("playwright");

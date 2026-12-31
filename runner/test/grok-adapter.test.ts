@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -29,6 +29,14 @@ before(async () => {
 after(async () => {
 	for (const c of children) c.kill("SIGKILL");
 	await rm(tmp, { recursive: true, force: true });
+});
+
+test("opening its home again writes the same config.toml, whose mount in a sandbox a new file would lose (FOX-316)", async () => {
+	const ino = async () => (await stat(join(tmp, "config.toml"))).ino;
+	await openGrok(FAKE, tmp);
+	const before = await ino();
+	await openGrok(FAKE, tmp);
+	assert.equal(await ino(), before);
 });
 
 async function session(id = randomUUID(), flag = "--session-id") {

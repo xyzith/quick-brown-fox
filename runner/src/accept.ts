@@ -3,12 +3,15 @@ import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { type ArtifactPaths, MAX_MERGE_FILES, type Squash } from "@fox/shared";
+import { gitArgs } from "./git-hooks.ts";
+import type { Boxed } from "./sandbox.ts";
 import { fetchSync, hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
 import {
 	commitOnBase,
 	inBase,
 	isBranchName,
 	ownCommits,
+	STATUS,
 	squashMessage,
 } from "./worktree.ts";
 
@@ -25,7 +28,7 @@ async function gitExit(
 	input?: string,
 ) {
 	try {
-		const p = run("git", ["-C", cwd, ...args], {
+		const p = run("git", await gitArgs(cwd, args), {
 			maxBuffer: 10_000_000,
 			timeout,
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
@@ -92,7 +95,7 @@ export async function deliveryHead(repo: string, branch: string) {
 
 /** `git status --porcelain` of a worktree (first lines), "" when clean. */
 export async function worktreeDirty(path: string): Promise<string> {
-	const out = await git(path, ["status", "--porcelain"]);
+	const out = await git(path, STATUS);
 	return out.split("\n").filter(Boolean).slice(0, 10).join("\n");
 }
 
@@ -463,15 +466,7 @@ export async function mergeTicket(a: AcceptInput): Promise<AcceptResult> {
 			squashMessage(a.title, commits),
 		);
 		await a.record(merged);
-		// No hooks: the branch was tested.
-		await git(top, [
-			"-c",
-			"core.hooksPath=/dev/null",
-			"merge",
-			"-q",
-			"--ff-only",
-			merged,
-		]);
+		await git(top, ["merge", "-q", "--ff-only", merged]);
 		return { ok: true, merged, already: false, base };
 	} catch (e) {
 		return fail(`squash into ${base} failed, cancelled: ${firstLines(e)}`);
@@ -604,9 +599,11 @@ export async function runDeploy(
 	const file = join(logDir, `ticket-${ticket}.sh`);
 	await writeFile(file, script, { mode: 0o600 });
 	const log = join(logDir, `ticket-${ticket}.log`);
-	const { code, out } = await runLogged(file, {
+	const { code, out } = await runLogged({
 		what: "deploy",
 		cwd: top,
+		bin: "bash",
+		args: [file],
 		env: {
 			...process.env,
 			FOX_TICKET: String(ticket),
@@ -622,26 +619,24 @@ export async function runDeploy(
 }
 
 /**
- * Runs the script `file` with bash in a process group of its own, its
+ * Runs a script (`bin args`) in a process group of its own, its
  * output in `log`: the exit code (null = killed at `timeoutMs`, or never
  * started) and the last of the output.
  */
 export async function runLogged(
-	file: string,
-	o: {
+	o: Boxed & {
 		/** Names it in the timeout line. */
 		what: string;
 		cwd: string;
-		env: NodeJS.ProcessEnv;
 		log: string;
 		timeoutMs: number;
 	},
 ): Promise<{ code: number | null; out: string }> {
-	const { what, cwd, env, log, timeoutMs } = o;
+	const { what, cwd, bin, args, env, log, timeoutMs } = o;
 	const fh = await open(log, "w", 0o600);
 	let out = "";
 	const code = await new Promise<number | null>((resolve) => {
-		const child = spawn("bash", [file], {
+		const child = spawn(bin, args, {
 			cwd,
 			env,
 			stdio: ["ignore", "pipe", "pipe"],

@@ -24,7 +24,7 @@ import {
 	LoginFlow,
 	loginProblem,
 } from "../claude-auth.ts";
-import { linkSharedConfig } from "../claude-config.ts";
+import { shareConfig } from "../claude-config.ts";
 import {
 	grokLogin,
 	grokLoginCommand,
@@ -93,10 +93,11 @@ export class AgentLogins {
 		}
 		const configDir = join(dir, "claude");
 		await ensurePrivateDir(configDir);
-		await linkSharedConfig(
+		const guard = await shareConfig(
 			configDir,
 			join(this.#r.home, ".claude"),
 			this.#r.log,
+			join(dir, "claude-copies.json"),
 		);
 		return {
 			...r,
@@ -104,6 +105,7 @@ export class AgentLogins {
 			claude: {
 				...this.#r.o.claude,
 				env: { ...this.#r.o.claude.env, CLAUDE_CONFIG_DIR: configDir },
+				guard,
 			},
 			quota: await QuotaStore.open(dir, thresholds),
 			login: {},
@@ -321,6 +323,8 @@ export class AgentLogins {
 		for (const [repo, why] of this.#r.repos.missing)
 			if (await this.#r.repos.here(repo)) this.#r.repos.missing.delete(repo);
 			else env.repos = { ...env.repos, [repo]: why };
+		const sandbox = await this.#r.sandbox.problem();
+		if (sandbox) env.sandbox = sandbox;
 		if (this.#r.migrationFailed) env.migration = this.#r.migrationFailed;
 		// Logged in (FOX-105): only once its CLI runs at all; each agent its
 		// own login (FOX-177). The runner's own problem only when no agent

@@ -43,7 +43,7 @@ import {
 import { connectDevice, startHub, type TestHub } from "./fixtures/hub.ts";
 import { png } from "./fixtures/png.mjs";
 import { button, ticketNew, ticketsTab } from "./fixtures/tickets-ui.ts";
-import { gitRepo, sleep, waitFor } from "./fixtures/util.ts";
+import { gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -159,6 +159,7 @@ before(async () => {
 	const runnerKey = await loadOrCreateRunnerKey(paths.configDir);
 	runnerStore.add(runnerKey.pub, "NOVA", "nova");
 	runner = new Runner({
+		home: homeIn(tmp),
 		paths,
 		hubUrl: `${base}/runner/ws`,
 		hubHeaders: runnerHeaders,

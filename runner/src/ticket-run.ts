@@ -1,6 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { stat } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -34,6 +33,7 @@ import {
 	MAX_REVIEW_FIXES,
 	reviewEffort,
 } from "./manager.ts";
+import { type Sandbox, withTmp } from "./sandbox.ts";
 
 /**
  * How long a ticket session's `ticket test` may run (FOX-124): under the 30
@@ -85,8 +85,8 @@ const LIST_TIMEOUT_MS = 60_000;
  */
 async function checkFiles(
 	top: string,
-	script: string,
 	files: string[],
+	list: () => Promise<string[]>,
 ): Promise<string[]> {
 	const out: string[] = [];
 	for (const f of files) {
@@ -101,13 +101,13 @@ async function checkFiles(
 			);
 		if (!out.includes(n)) out.push(n);
 	}
-	const list = await e2eList(top, script).catch((e: Error) => {
+	const listed = await list().catch((e: Error) => {
 		throw new Error(
 			`--file needs the e2e list, but .fox/test-e2e --list failed (${e.message.split("\n")[0]}); this repo's script must take --list and file arguments (what it must do: the skill fox-ticket:onboarding); no tests were run`,
 		);
 	});
 	for (const n of out)
-		if (!list.includes(n))
+		if (!listed.includes(n))
 			throw new Error(
 				`--file ${n}: not on the e2e list (.fox/test-e2e --list prints it); name an e2e test file from that list; no tests were run`,
 			);
@@ -115,12 +115,18 @@ async function checkFiles(
 }
 
 /** The files `<script> --list` prints, normalized; throws when it fails. */
-async function e2eList(top: string, script: string): Promise<string[]> {
+async function e2eList(
+	top: string,
+	script: string,
+	sandbox: Sandbox,
+	tmp: string,
+): Promise<string[]> {
 	// A script without --list (another repo's) could run its whole suite
 	// here: time-boxed, bounded, and refused rather than read as a list.
-	const { stdout } = await execFileP("bash", [script, "--list"], {
+	const run = await sandbox.script(top, [script, "--list"], scriptEnv(), tmp);
+	const { stdout } = await execFileP(run.bin, run.args, {
 		cwd: top,
-		env: scriptEnv(),
+		env: run.env,
 		timeout: LIST_TIMEOUT_MS,
 		maxBuffer: 1_000_000,
 	});
@@ -170,10 +176,11 @@ export const testResult = (
  * checked first (`checkFiles`) and the result carries them as checked.
  * `timeoutMs` (default `TICKET_TEST_TIMEOUT_MS`) kills it, marked timedOut:
  * the counts are then of the tests that ran, `unfinished` those of `files` left.
- * The run gets a TMPDIR of its own, removed when it ends however it ends
- * (FOX-299): tests that do not clean up, or were killed, leave nothing behind.
+ * It runs in the sandbox, with a temp dir of its own (`withTmp`): tests that
+ * do not clean up, or were killed, leave nothing behind.
  */
 export async function runTests(
+	sandbox: Sandbox,
 	cwd: string,
 	kind: "unit" | "e2e",
 	ticket?: number,
@@ -195,46 +202,48 @@ export async function runTests(
 			`no .fox/test-${kind} in ${top}: this repo has no Quick Brown Fox ${kind} test script, so the runner cannot run its tests. Report a ticket blocker (need: a committed .fox/test-${kind}, bash, TAP output, e2e names tagged [${ticket === undefined ? "FOX-N" : ticketRef(ticket)} AC1]) unless the ticket itself asks you to add one. What the script must do: the skill fox-ticket:onboarding`,
 		);
 	}
-	const files = opts.files?.length
-		? await checkFiles(top, script, opts.files)
-		: undefined;
-	// A short name: tests open unix sockets in there, whose paths are limited.
-	const tmp = await mkdtemp(join(tmpdir(), "fxt-"));
-	const env = { ...scriptEnv(), TMPDIR: tmp };
-	const result = await new Promise<TestRunResult>((resolve) => {
-		const child = spawn("bash", [script, ...(files ?? [])], {
-			cwd: top,
-			env,
-			detached: true,
-			stdio: ["ignore", "pipe", "pipe"],
+	return withTmp(async (tmp) => {
+		const files = opts.files?.length
+			? await checkFiles(top, opts.files, () =>
+					e2eList(top, script, sandbox, tmp),
+				)
+			: undefined;
+		const run = await sandbox.script(
+			top,
+			[script, ...(files ?? [])],
+			scriptEnv(),
+			tmp,
+		);
+		return new Promise<TestRunResult>((resolve) => {
+			const child = spawn(run.bin, run.args, {
+				cwd: top,
+				env: run.env,
+				detached: true,
+				stdio: ["ignore", "pipe", "pipe"],
+			});
+			let out = "";
+			const take = (c: Buffer) => {
+				out += c.toString("utf8");
+				// Keep memory bounded on chatty suites; summaries come last.
+				if (out.length > 5_000_000) out = out.slice(-2_000_000);
+			};
+			child.stdout.on("data", take);
+			child.stderr.on("data", take);
+			let timedOut = false;
+			const timer = setTimeout(() => {
+				timedOut = true;
+				try {
+					if (child.pid) process.kill(-child.pid, "SIGKILL");
+				} catch {}
+			}, timeoutMs);
+			const done = (code: number | null) => {
+				clearTimeout(timer);
+				resolve(testResult(out, code, ticket, timedOut, files));
+			};
+			child.on("error", () => done(null));
+			child.on("close", done);
 		});
-		let out = "";
-		const take = (c: Buffer) => {
-			out += c.toString("utf8");
-			// Keep memory bounded on chatty suites; summaries come last.
-			if (out.length > 5_000_000) out = out.slice(-2_000_000);
-		};
-		child.stdout.on("data", take);
-		child.stderr.on("data", take);
-		let timedOut = false;
-		const timer = setTimeout(() => {
-			timedOut = true;
-			try {
-				if (child.pid) process.kill(-child.pid, "SIGKILL");
-			} catch {}
-		}, timeoutMs);
-		const done = (code: number | null) => {
-			clearTimeout(timer);
-			resolve(testResult(out, code, ticket, timedOut, files));
-		};
-		child.on("error", () => done(null));
-		child.on("close", done);
 	});
-	// A failed removal must not cost the run its result.
-	await rm(tmp, { recursive: true, force: true, maxRetries: 5 }).catch((e) =>
-		console.error(`could not remove the test run's temp dir ${tmp}:`, e),
-	);
-	return result;
 }
 
 /** The first prompt when the owner gave none (the 開工 button sends it too). */

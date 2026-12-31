@@ -16,7 +16,7 @@ import type { MainCtx } from "../fixtures/e2e-main.ts";
 import { sessionInit } from "../fixtures/hub.ts";
 import { ticketPromptOf } from "../fixtures/phase-docs.ts";
 import { detailSub, openTicket } from "../fixtures/tickets-ui.ts";
-import { waitFor } from "../fixtures/util.ts";
+import { homeIn, waitFor } from "../fixtures/util.ts";
 
 export function register(ctx: MainCtx) {
 	const {
@@ -156,6 +156,7 @@ export function register(ctx: MainCtx) {
 			// A runner reconnect re-sends the same total: nothing counted twice.
 			tickets.setCost(ticketId, 0, "nova");
 			const again = new Runner({
+				home: homeIn(ctx.tmp),
 				paths: ctx.paths,
 				hubUrl: `${ctx.base}/runner/ws`,
 				hubHeaders: async () => ({

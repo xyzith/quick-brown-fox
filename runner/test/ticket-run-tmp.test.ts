@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { runTests } from "../src/ticket-run.ts";
+import { emptyHomeSandbox } from "./fixtures/box.ts";
 import { gitRepo, waitFor } from "./fixtures/util.ts";
 
 type Kind = "unit" | "e2e";
@@ -74,14 +75,15 @@ let repo: string;
 
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "fox299-"));
-	ctl = join(root, "ctl");
+	// The script can only write in its own checkout.
+	ctl = join(root, "repo", "ctl");
 	shared = join(root, "shared");
-	mkdirSync(ctl);
 	mkdirSync(shared);
 	repo = gitRepo(join(root, "repo"), {
 		".fox/test-unit": script(ctl),
 		".fox/test-e2e": script(ctl),
 	});
+	mkdirSync(ctl);
 	process.env.TMPDIR = shared;
 });
 afterEach(() => {
@@ -94,7 +96,9 @@ const setMode = (mode: Mode) => writeFileSync(join(ctl, "mode"), mode);
 
 /** The runner's run of `.fox/test-<kind>`, the parts of its result that matter here. */
 async function runKind(kind: Kind, timeoutMs = 60_000) {
-	const r = await runTests(repo, kind, undefined, { timeoutMs });
+	const r = await runTests(emptyHomeSandbox(), repo, kind, undefined, {
+		timeoutMs,
+	});
 	const { pass, fail, ok, timedOut } = r;
 	return { pass, fail, ok, timedOut };
 }

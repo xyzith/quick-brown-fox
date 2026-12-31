@@ -1,4 +1,4 @@
-import { access, constants } from "node:fs/promises";
+import { access, constants, writeFile } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentLogin, LoginCommand } from "../claude-auth.ts";
@@ -50,9 +50,12 @@ export async function openGrok(
 ): Promise<ClaudeCommand> {
 	await ensurePrivateDir(home);
 	await ensurePrivateDir(join(home, "hooks"));
-	await writePrivate(
+	// In place: a rename takes the read-only mount off it in the sandbox of a
+	// session that outlived the last runner (FOX-316).
+	await writeFile(
 		join(home, "config.toml"),
 		`[toolset.bash]\ntimeout_secs = ${SHELL_TIMEOUT_S}\nmax_timeout_secs = ${SHELL_TIMEOUT_S}\n`,
+		{ mode: 0o600 },
 	);
 	const command = [process.execPath, ...NODE_ARGS, script("ask-hook")]
 		.map(shellQuote)

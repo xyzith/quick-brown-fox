@@ -367,6 +367,8 @@ export class FoxTicketList extends HTMLElement {
 			quotaPaused(r.quota),
 			r.env?.claude &&
 				el("span.sub.bad", {}, `${who}: incomplete setup (${r.env.claude})`),
+			r.env?.sandbox &&
+				el("span.sub.bad", {}, `${who}: takes no tickets (${r.env.sandbox})`),
 			...Object.entries(r.env?.repos ?? {}).map(([name, why]) =>
 				el("span.sub.bad", {}, `${who}: ${name} unavailable (${why})`),
 			),
