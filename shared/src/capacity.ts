@@ -293,8 +293,8 @@ export function firstHoldEnd(
 /**
  * A running ticket that holds no slot on its runner, shown as Pending
  * (FOX-170): today only one whose test job waits (FOX-161, `waitsForTest`).
- * The list, the detail and the runner line use this, `runningOn` and
- * `startBlock` its complement.
+ * The list, the detail and the runner line use this, `runningOn` its
+ * complement.
  */
 export const isPending = (t: Ticket): boolean => waitsForTest(t);
 
@@ -616,6 +616,9 @@ function fiveHourUse(q: QuotaReport | undefined, now: number): number {
 	return w && w.resetsAt > now ? w.utilization : 0;
 }
 
+/** A running ticket reserves at least this part of its booking: most go on past it (FOX-350). */
+const MIN_RESERVED_PART = 0.5;
+
 /**
  * What `t`'s booking still needs after `spent` USD, as a share of the
  * account's 5-hour total. The whole booking counts as at most half the
@@ -630,7 +633,8 @@ function bookedShare(
 ): number {
 	const booking = t && bookingUsd(t);
 	if (booking === undefined || !total) return TICKET_QUOTA_SHARE;
-	return Math.max(0, Math.min(booking / total, threshold / 2) - spent / total);
+	const share = Math.min(booking / total, threshold / 2);
+	return Math.max(share * MIN_RESERVED_PART, share - spent / total);
 }
 
 /** The shares add up to `threshold`; in ten-thousandths, so 0 + 4 × 0.2 is exactly 0.8. */
@@ -652,14 +656,16 @@ export const mayFitThisWindow = (
  * Whether ticket `self` may start on runner `on` now, and why not: (a) it
  * runs `limit` tickets already; (b) its quota gate is shut by use (a gate
  * shut only for a pending resume does not count); (c) the 5-hour estimate
- * — its reported use, plus the unspent part of the booking of each running
- * ticket on a runner of its account (`sameAccount`, FOX-107; default every
- * runner), plus this one's booking (`bookedShare`, FOX-196) — reaches its 5-hour threshold. A ticket holding a place (heldUntil, FOX-73) counts as running
+ * — its reported use, plus what each running ticket on a runner of its
+ * account (`sameAccount`, FOX-107; default every runner) still reserves,
+ * plus this one's booking (`bookedShare`, FOX-196) — reaches its 5-hour
+ * threshold. A ticket holding a place (heldUntil, FOX-73) counts as running
  * on its runner in (a) and (c); `self` starting on the place it holds is
  * not counted against itself, and skips (c): its share is in already.
- * A pending ticket (`isPending`: its test job waits, FOX-161) counts in
- * neither. A 續工 on its runner (`resumesWork`, FOX-120) skips (b) and (c) and is
- * held only by a rejected window.
+ * A pending ticket (`isPending`: its test job waits, FOX-161) counts only in
+ * (c): it goes on once the tests end (FOX-350). A 續工 on its runner
+ * (`resumesWork`, FOX-120) skips (b) and (c) and is held only by a rejected
+ * window.
  */
 export function startBlock(
 	on: RunnerId,
@@ -703,7 +709,7 @@ export function startBlock(
 		};
 	const ours = (t: Ticket) => !t.ranOn || sameAccount(t.ranOn, t.agent);
 	const running = [
-		...others.filter((t) => t.status === "running" && !isPending(t)),
+		...others.filter((t) => t.status === "running"),
 		...held,
 	].filter(ours);
 	const utilization = fiveHourUse(quota, now);

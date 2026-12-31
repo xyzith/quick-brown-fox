@@ -151,28 +151,28 @@ describe("runner limits and the start check (#54)", () => {
 			others: Ticket[],
 			self: Ticket,
 		) => startBlock("nova", quota, 5, others, 0, self);
-		// 50 + (20 - 15) + 20 = 75; with 5 spent: 85.
-		assert.equal(start(at(0.5), [running(20, 15)], booked(20)), undefined);
+		// 49 + 10 (half of 20, not 20 - 12) + 20 = 79; 50 + 15 + 20 = 85.
+		assert.equal(start(at(0.49), [running(20, 12)], booked(20)), undefined);
 		const b = start(at(0.5), [running(20, 5)], booked(20));
 		assert.equal(b?.kind, "estimate");
 		assert.match(
 			startBlockText(b as never, NAME, time),
 			/5h at 50%, 1 running still reserve 15%, this ticket needs 20%/,
 		);
-		// More spent than booked reserves nothing, and gives nothing back.
-		assert.equal(start(at(0.59), [running(20, 90)], booked(20)), undefined);
+		// More spent than booked still reserves half the booking (FOX-350).
+		assert.equal(start(at(0.49), [running(20, 90)], booked(20)), undefined);
 		assert.equal(
-			start(at(0.6), [running(20, 90)], booked(20))?.kind,
+			start(at(0.5), [running(20, 90)], booked(20))?.kind,
 			"estimate",
 		);
 		// One ticket counts at most half the threshold.
 		assert.equal(start(at(0), [], booked(500)), undefined);
 		assert.equal(start(at(0.4), [], booked(500))?.kind, "estimate");
-		// Also once it runs: 40% less the 30 it spent.
+		// Also once it runs: 40% less the 30 it spent, at least half of the 40%.
 		const big = start(at(0.6), [running(200, 30)], booked(20));
 		assert.match(
 			startBlockText(big as never, NAME, time),
-			/1 running still reserve 10%/,
+			/1 running still reserve 20%/,
 		);
 		// No total, or no booking: 20%.
 		assert.equal(start(q(0.5), [], booked(500)), undefined);
@@ -187,6 +187,40 @@ describe("runner limits and the start check (#54)", () => {
 			),
 			undefined,
 		);
+	});
+
+	test("a running ticket reserves at least half its booking, also while its test job waits (FOX-350)", () => {
+		const booked = (id: number, o: Partial<Ticket>) =>
+			T(id, { booking: { usd: 20, by: "owner" }, ...o });
+		const spent = (costUsd: number, o: Partial<Ticket> = {}) =>
+			booked(1, { status: "running", ranOn: "nova", costUsd, ...o });
+		const waitingTest = {
+			job: "j",
+			kind: "e2e" as const,
+			runners: ["rho"],
+			since: "2026-12-20T00:00:00Z",
+		};
+		const start = (use: number, limit: number, running: Ticket) =>
+			startBlock(
+				"nova",
+				q(use, { fiveHourTotal: 100, thresholds: { five_hour: 0.9 } }),
+				limit,
+				[running],
+				0,
+				booked(9, {}),
+			);
+		const text = (b: ReturnType<typeof start>) =>
+			b && startBlockText(b, NAME, time);
+		assert.match(
+			text(start(0.65, 3, spent(30))) ?? "",
+			/5h at 65%, 1 running still reserve 10%, this ticket needs 20%/,
+		);
+		assert.match(
+			text(start(0.65, 3, spent(2, { waitingTest }))) ?? "",
+			/5h at 65%, 1 running still reserve 18%, this ticket needs 20%/,
+		);
+		assert.equal(start(0.1, 1, spent(2))?.kind, "full");
+		assert.equal(start(0.1, 1, spent(2, { waitingTest })), undefined);
 	});
 
 	test("estimate: 5h use + 20% per running ticket (both runners) + 20% reaching the threshold", () => {
@@ -820,7 +854,7 @@ describe("repos a runner does not handle (FOX-149)", () => {
 });
 
 describe("a ticket waiting for its test job (FOX-161)", () => {
-	test("does not count on its runner until the job ended (due)", () => {
+	test("does not count on its runner until the job ended (due), but in the estimate (FOX-350)", () => {
 		const w = {
 			job: "j",
 			kind: "e2e" as const,
@@ -836,7 +870,8 @@ describe("a ticket waiting for its test job (FOX-161)", () => {
 			runningOn(list, "rho").map((t) => t.id),
 			[1, 3],
 		);
-		assert.equal(startBlock("rho", undefined, 3, list, 0), undefined);
+		assert.equal(startBlock("rho", undefined, 3, list, 0)?.kind, "estimate");
+		assert.equal(startBlock("rho", undefined, 3, list.slice(1), 0), undefined);
 	});
 
 	test("is pending on its runner until the job ended (FOX-170)", () => {

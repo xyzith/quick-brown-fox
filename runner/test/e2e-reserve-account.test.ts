@@ -128,8 +128,8 @@ describe("a big ticket waiting for the estimate keeps its account (FOX-204)", ()
 		const { w, d, a, running, sid, big } = await bigWaits();
 		const small = await bookedReady(w, d, "Small", 5);
 		await heldBack(w, small, a);
-		// 55 + 35 + 5 holds the small one too, until the running one has spent 30.
-		await bookingUse(d, "nova", a.id, 0.55);
+		// 52 + 35 + 5 holds the small one too, until the running one has spent 30.
+		await bookingUse(d, "nova", a.id, 0.52);
 		await bookingSpend(w, d, running, sid, 30);
 		await runningOn(w, small, "nova");
 		assert.equal(finishTicket(w, big).status, "ready");

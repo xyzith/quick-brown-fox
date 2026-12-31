@@ -70,8 +70,8 @@ describe("starting tickets by their booking (FOX-196)", () => {
 		await gateRunsOn(w, await bookedReady(w, d, "One", 30), "nova", a);
 	});
 
-	test("at 50%, a running ticket booked 20% that used only 5%: another booked 20% waits (50 + 15 + 20), and starts by itself once the running one has used 15% [FOX-196 AC7]", async () => {
-		const { w, d, id, sid } = await oneRunning(20, 5, 0.5);
+	test("at 45%, a running ticket booked 20% that used only 5%: another booked 20% waits (45 + 15 + 20), and starts by itself once the running one has used 15% [FOX-196 AC7]", async () => {
+		const { w, d, id, sid } = await oneRunning(20, 5, 0.45);
 		const next = await bookedReady(w, d, "Two", 20);
 		await staysReady(w, next);
 		await bookingSpend(w, d, id, sid, 15);

@@ -86,7 +86,7 @@ describe("an account reserved for a higher-priority ticket (FOX-204)", () => {
 	test("not once use + its booking reach the threshold", () => {
 		const at = (use: number) =>
 			next([{ ...running, costUsd: 30 }, big, small], { a: agent("a", use) });
-		// 49 + 5 + 30 holds the big one, 49 + 30 would fit; 50 + 30 would not.
+		// 49 + 17.5 + 30 holds the big one, 49 + 30 would fit; 50 + 30 would not.
 		assert.equal(at(0.49), undefined);
 		assert.equal(at(0.5)?.id, 2);
 	});
