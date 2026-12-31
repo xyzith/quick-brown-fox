@@ -143,6 +143,8 @@ After that a runner updates itself: when the hub is on a newer commit, it follow
 
 In the Repos tab press Add repo and give a name, the Git URL and a path; runners clone it when they first need it. The repo needs the scripts `.fox/test-unit` and `.fox/test-e2e`: see [`runner/prompts/ticket/onboarding.md`](runner/prompts/ticket/onboarding.md).
 
+If Accept should deploy something, write the Deploy script on the repo's page. It runs on the runner the ticket ran on. When only one machine can deploy the repo, pick its runner in Deploy on: every Accept then has that runner deploy the newest base branch, whichever runner did the ticket. If that runner is offline, the work is still merged and pushed and the ticket stays in review; press Accept again once it is online.
+
 ### Run a repo's tests in the Claude cloud (optional)
 
 A repo's daily full test and its tickets' end-to-end tests can run in a Claude cloud task instead of on a runner. One task serves every repo.
@@ -167,6 +169,7 @@ What protects it:
 - The hub listens on loopback only and checks the Access token of every request itself (signature, issuer, audience, expiry), then the email against `OWNER_EMAILS`.
 - The service token only lets a runner knock. Which runner it is comes from its own key, which you approve by hand.
 - Commands to a runner are signed by a paired browser and checked by the runner. The hub only passes them on: it cannot make up or change one.
+- A repo's deploy script and its Deploy on runner are signed the same way. The runner that deploys checks that signature itself, that it names this runner when Deploy on is set, and, when another runner asks it to deploy, that the commit is already on the base branch.
 - Ticket sessions, the weekly check's session and the repos' `.fox/` scripts run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox. Nobody watches these while they work.
   - They can write their own git worktree, a temporary directory, the package caches (`~/.npm`, `~/.cache` except Playwright's browsers, and `registry` and `git` in `~/.cargo`) and the agent CLI's own state. In the repo's `.git` they can commit, but not change `config` or `hooks`. The rest of the home directory is read-only, the agent CLI's global settings included. The weekly check cannot write the repo at all.
   - They do not see `~/.ssh`, the `gh` login, the hub's and the runner's settings, keys and pairing data, the tickets' database and its snapshots, or other Claude accounts' config directories named `~/.claude-…`. The `.fox/` scripts see no Claude login and no `~/.claude.json` at all.
@@ -184,6 +187,7 @@ What it does not protect against:
 - Sessions are told not to `git push`, and the plain command is denied. That is a speed bump, not a wall.
 - A session reads the repo, web pages and tool output, and text in them can try to steer it. Only add repos you trust, and read the changes before you press Accept.
 - The hub also serves the page whose code does the signing. Someone who takes over the hub or its Cloudflare account can serve a changed page, and that page could sign commands the next time you open it.
+- A runner chosen in Deploy on does not check that you pressed Accept. Someone who takes over the hub can make it deploy the newest base branch again, but not another script, an older version or work you have not accepted. It also refuses repo settings older than ones it has already seen.
 - The hub sees what it relays: tickets are stored there and session content passes through it, readable by anyone who controls its machine. Cloudflare terminates TLS, so the traffic is readable to Cloudflare too.
 - A paired browser holds the power to run commands. Whoever controls that browser profile, and your Access login, controls your runners. To cut a browser off, delete its entry from `~/.config/fox-runner/devices.json` on each runner and restart it.
 

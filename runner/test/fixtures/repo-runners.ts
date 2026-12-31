@@ -27,6 +27,7 @@ import {
 	signAuthorization,
 	signRepoConfig,
 	type Ticket,
+	type TicketOpFrame,
 } from "@fox/shared";
 import type { Page } from "playwright";
 import { DailyStore } from "../../../hub/src/daily.ts";
@@ -49,7 +50,7 @@ import {
 } from "./browser.ts";
 import { startHub } from "./hub.ts";
 import { button } from "./tickets-ui.ts";
-import { git, waitFor } from "./util.ts";
+import { git, sleep, waitFor } from "./util.ts";
 
 const FAKE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
 
@@ -92,6 +93,12 @@ export interface RrWorld {
 	marker: string;
 	/** How far the hub clock is ahead of the real one. */
 	skew: number;
+	/** Ticket ops the hub got from runners, in order (kept over rrReboot). */
+	ops: {
+		op: string;
+		from: RunnerId;
+		args: Record<string, unknown>;
+	}[];
 	device?: DeviceClient;
 	close(): Promise<void>;
 }
@@ -147,18 +154,30 @@ async function canonical(dir: string, repo: string, marker: string) {
 	return up;
 }
 
-async function bootHub(w: RrWorld) {
-	const hub = await startHub({
-		...(web && { web }),
-		tickets: w.tickets,
-		runners: w.runners,
-		repos: w.repos,
-		daily: w.daily,
-		scheduleMs: 100,
-		dailyMs: 100,
-		offlineGraceMs: 0,
-		now: () => Date.now() + w.skew,
-	} as Parameters<typeof startHub>[0]);
+async function bootHub(w: RrWorld, port = 0) {
+	const hub = await startHub(
+		{
+			...(web && { web }),
+			tickets: w.tickets,
+			runners: w.runners,
+			repos: w.repos,
+			daily: w.daily,
+			scheduleMs: 100,
+			dailyMs: 100,
+			offlineGraceMs: 0,
+			now: () => Date.now() + w.skew,
+		} as Parameters<typeof startHub>[0],
+		port,
+	);
+	const onTicket = hub.relay.onTicket;
+	hub.relay.onTicket = (f: TicketOpFrame, from: RunnerId) => {
+		w.ops.push({
+			op: f.op,
+			from,
+			args: f.args as Record<string, unknown>,
+		});
+		return onTicket?.(f, from);
+	};
 	const sockets = new Set<Socket>();
 	hub.server.on("connection", (s: Socket) => {
 		sockets.add(s);
@@ -182,6 +201,31 @@ function openStores(w: RrWorld) {
 		w.repos as unknown as readonly Repo[],
 	);
 	w.daily = new DailyStore(w.db);
+}
+
+/**
+ * A real hub restart: every socket cut, the stores reopened on the same
+ * hub.db, a new hub on the same port; runners and pages dial in again by
+ * themselves. `down` runs while it is away.
+ */
+export async function rrReboot(w: RrWorld, down?: () => Promise<void>) {
+	const port = Number(new URL(w.http).port);
+	hubStops.get(w)?.();
+	w.tickets.close();
+	w.runners.close();
+	w.daily.close();
+	w.repos.close();
+	await down?.();
+	openStores(w);
+	for (let i = 0; ; i++)
+		try {
+			await bootHub(w, port);
+			return;
+		} catch (e) {
+			// The old listener may hold the port a moment longer.
+			if (i > 20) throw e;
+			await sleep(100);
+		}
 }
 
 /** The admin API as the owner: status and JSON body. */
@@ -228,6 +272,7 @@ export async function rrWorld(
 		homes: {},
 		live: {},
 		logs: {},
+		ops: [],
 	} as unknown as RrWorld;
 	openStores(w);
 	for (const [id, name] of [
@@ -310,6 +355,7 @@ export async function rrRunner(
 		},
 		selfCheckIntervalMs: 150,
 		quotaProbeIdleMs: 3_600_000,
+		deployAwayMs: 8000,
 		...o,
 	} as unknown as ConstructorParameters<typeof Runner>[0]);
 	await r.start();

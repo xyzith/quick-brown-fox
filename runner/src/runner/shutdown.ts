@@ -23,7 +23,8 @@ export class Shutdown {
 			(this.#r.starts.starting ? 1 : 0) +
 			this.#r.accepts.accepting.size +
 			this.#r.testJobs.dailyQueued.size +
-			this.#r.testJobs.running.size
+			this.#r.testJobs.running.size +
+			this.#r.deploys.running
 		);
 	}
 

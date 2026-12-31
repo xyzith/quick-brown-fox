@@ -13,6 +13,7 @@ import {
 	checkMerge,
 	conflictBackText,
 	dropSquash,
+	git,
 	mergedText,
 	mergeTicket,
 	oneAtATime,
@@ -38,6 +39,16 @@ export class Accepts {
 
 	constructor(r: Runner) {
 		this.#r = r;
+	}
+
+	/** One process may run several runners (tests): each its own queues. */
+	get #key() {
+		return `accept:${this.#r.o.paths.stateDir}`;
+	}
+
+	/** `f` in `repo`'s accept queue here: nothing else squashes or deploys in its checkout meanwhile. */
+	inTurn<T>(repo: string, f: () => Promise<T>): Promise<T> {
+		return oneAtATime(`${this.#key}:${repo}`, f);
 	}
 
 	/**
@@ -76,11 +87,9 @@ export class Accepts {
 		const status = () => {
 			if (!this.#r.stopped) this.#r.sendStatus();
 		};
-		// One process may run several runners (tests): each its own queues.
-		const key = `accept:${this.#r.o.paths.stateDir}`;
 		const until = Date.now() + HUB_WAIT_MS;
 		try {
-			const { turn } = await oneAtATime(key, async () => {
+			const { turn } = await oneAtATime(this.#key, async () => {
 				const { repo, delivery } = (
 					await this.#r.whenHub(() => this.#r.show(ticket), until)
 				).ticket;
@@ -88,7 +97,7 @@ export class Accepts {
 				status();
 				// Wrapped: the reads of later presses do not wait for the turn.
 				return {
-					turn: oneAtATime(`${key}:${repo}`, async () => {
+					turn: this.inTurn(repo, async () => {
 						// Nothing begins on a runner that is going away.
 						if (this.#r.stopped) return;
 						// The page signs the head it showed; without a grant, what the
@@ -220,7 +229,7 @@ export class Accepts {
 			const pushed = `${merged}${pub.pushed ? `, pushed to ${SYNC_REMOTE}` : ""}${pub.note ? ` (${pub.note})` : ""}`;
 			// FOX-128: the deploy script is the hub's, signed by the owner. A
 			// repo off the hub's list (an old ticket's absolute path) has none.
-			const set = await this.#r.repos.repoSettings(t.repo, true);
+			const set = await this.#r.deploys.settings(t.repo, true);
 			if (!set.ok && set.reason === "missing") {
 				await say(
 					"done",
@@ -238,6 +247,22 @@ export class Accepts {
 					"done",
 					`${pushed}; ${set.ok ? "the repo has no deploy script" : "the repo settings are not signed"}, nothing deployed`,
 				);
+				return void (await this.#closeTicketSessions(id));
+			}
+			const on = set.settings.deployOn;
+			if (on && on.pub !== this.#r.pub) {
+				const dep = await this.#r.deploys.ask(
+					{
+						to: on.id,
+						ticket: id,
+						// Not known for an old squash: the base just pushed has it.
+						commit: commit ?? (await git(dir, ["rev-parse", "HEAD"])),
+					},
+					() => say("note", `${pushed}, deploying on runner (${on.id})`),
+				);
+				if (!dep.ok)
+					return void (await say("failed", `${pushed}, but ${dep.text}`));
+				await say("done", `${pushed}, deployed on runner (${on.id})`);
 				return void (await this.#closeTicketSessions(id));
 			}
 			await say("note", `${pushed}, deploying`);

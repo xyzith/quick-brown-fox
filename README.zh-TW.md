@@ -147,6 +147,8 @@ hub 的 log 用 `journalctl --user -u fox` 看。資料庫是 `~/.local/state/fo
 
 在 Repos 分頁按 Add repo，填入名稱、Git URL 和路徑；runner 第一次需要它時會自己 clone。該 repo 必須有 `.fox/test-unit` 和 `.fox/test-e2e` 這兩支腳本：見 [`runner/prompts/ticket/onboarding.md`](runner/prompts/ticket/onboarding.md)。
 
+如果 Accept 之後要部署，就在該 repo 的頁面填 Deploy script。它會在執行工單的那台 runner 上執行。如果只有一台機器能部署這個 repo，就在 Deploy on 選那台的 runner：之後不論工單由哪台 runner 執行，每次 Accept 都由它部署 base branch 的最新版。那台 runner 離線時，成果仍會合併並 push，工單留在 In review；等它上線後再按一次 Accept。
+
 ### 在 Claude 雲端跑 repo 的測試（選用）
 
 repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任務裡跑，不佔用 runner。所有 repo 共用一個任務。
@@ -171,6 +173,7 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
 - hub 只在 loopback 上監聽，並且自己檢查每個請求的 Access token（簽章、issuer、audience、期限），再用 `OWNER_EMAILS` 核對 email。
 - service token 只能讓 runner 連得到 hub，不代表已獲核准。它是哪一個 runner，由它自己的金鑰決定，而那把金鑰要由你親手核准。
 - 給 runner 的指令由已配對的瀏覽器簽章，並由 runner 驗證。hub 只負責轉送，無法捏造或竄改指令。
+- repo 的 deploy script 和 Deploy on 指定的 runner 也用同樣的方式簽章。負責部署的 runner 會自己驗證這個簽章；有設定 Deploy on 時，還會確認指定的就是它自己；由另一台 runner 請它部署時，也會確認那個 commit 已經在 base branch 上。
 - 工單 session、每週檢查的 session 和 repo 的 `.fox/` 腳本都在 [bubblewrap](https://github.com/containers/bubblewrap) 沙箱裡執行。它們工作時沒有人在旁邊看著。
   - 它們可以寫自己的 git worktree、一個暫存目錄、套件快取（`~/.npm`、`~/.cache`（Playwright 的瀏覽器除外）、`~/.cargo` 裡的 `registry` 和 `git`）和 agent CLI 自己的狀態。在 repo 的 `.git` 裡可以 commit，但不能改 `config` 和 `hooks`。家目錄的其他部分是唯讀的，包括 agent CLI 的全域設定。每週檢查完全不能寫 repo。
   - 它們看不到 `~/.ssh`、`gh` 的登入、hub 和 runner 的設定、金鑰與配對資料、工單的資料庫和它的快照，以及其他 Claude 帳號的設定目錄（名稱是 `~/.claude-…` 的）。`.fox/` 腳本完全看不到 Claude 的登入和 `~/.claude.json`。
@@ -188,6 +191,7 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
 - 系統會要求 session 不要 `git push`，直接下這個指令也會被拒絕。但這只是減速丘，不是一道牆。
 - session 會讀取 repo、網頁和工具的輸出，其中的文字可能試圖左右它的行為。只加入你信任的 repo，並在按下 Accept 之前看過改動。
 - 負責簽章的網頁程式碼也是由 hub 提供的。如果有人控制了 hub 或它的 Cloudflare 帳號，就能送出被竄改的網頁，而你下次打開時，那個網頁就可能簽署指令。
+- Deploy on 指定的 runner 不會驗證你是否按過 Accept。控制了 hub 的人可以讓它重新部署 base branch 的最新版，但不能換成別的 script、舊版本或你還沒接受的成果。比它看過的更舊的 repo 設定，它也會拒絕。
 - hub 看得到它轉送的內容：工單存在 hub 上，session 的內容也會經過它，控制那台機器的人都讀得到。TLS 在 Cloudflare 終止，所以 Cloudflare 也讀得到這些流量。
 - 已配對的瀏覽器握有執行指令的權力。誰控制了那個瀏覽器的 profile 和你的 Access 登入，就控制了你的 runner。要取消某個瀏覽器的權限，請到每台 runner 的 `~/.config/fox-runner/devices.json` 刪除它的項目，並重新啟動 runner。
 

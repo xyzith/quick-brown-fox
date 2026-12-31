@@ -382,7 +382,7 @@ export async function repoAdded(
  * UPDATE of the `repos` table (the hub reads it on every use).
  */
 export function repoTamper(
-	w: RepoWorld,
+	w: Pick<RepoWorld, "db">,
 	name: string,
 	set: Partial<Record<"url" | "path" | "deploy" | "config", string | null>>,
 ) {

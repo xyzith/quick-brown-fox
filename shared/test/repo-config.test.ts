@@ -36,6 +36,7 @@ describe("repo settings (FOX-128)", () => {
 		assert.ok(isRepoConfig(config));
 		assert.deepEqual(await checkRepoConfig({ ...S, config }, lookup), {
 			ok: true,
+			signedAt: config.ts,
 			settings: S,
 		});
 		const changed = await checkRepoConfig(
@@ -56,6 +57,36 @@ describe("repo settings (FOX-128)", () => {
 			lookup,
 		);
 		assert.ok(!forged.ok && /bad signature/.test(forged.error));
+	});
+
+	test("Deploy on is part of what is signed; settings without it stay as before (FOX-347)", async () => {
+		const key = await generateSigningKey();
+		const pub = await importPublicKey(key.pub);
+		const lookup = () => pub;
+		assert.match(badRepoSettings({ ...S, deployOn: "rho" }) ?? "", /Deploy on/);
+		const rho = { id: "rho", pub: "rho-key" };
+		const plain = await signRepoConfig(key, S);
+		assert.equal("deployOn" in plain.body, false);
+		const config = await signRepoConfig(key, { ...S, deployOn: rho });
+		assert.ok(isRepoConfig(config));
+		assert.deepEqual(await checkRepoConfig({ ...S, config }, lookup), {
+			ok: true,
+			signedAt: config.ts,
+			settings: { ...S, deployOn: rho },
+		});
+		const { deployOn: _, ...without } = config.body;
+		for (const body of [
+			{ ...config.body, deployOn: { ...rho, pub: "nova-key" } },
+			{ ...config.body, deployOn: "rho" },
+			{ ...plain.body, deployOn: 1 },
+			without,
+		]) {
+			const r = await checkRepoConfig(
+				{ ...S, config: { ...config, body } as typeof config },
+				lookup,
+			);
+			assert.ok(!r.ok && r.reason === "signature", JSON.stringify(body));
+		}
 	});
 
 	test("no config is unsigned; a malformed one fails the signature check", async () => {

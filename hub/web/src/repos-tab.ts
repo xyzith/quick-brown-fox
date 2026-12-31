@@ -4,6 +4,7 @@ import {
 	deployScriptPrompt,
 	handlesRepo,
 	type RepoSettings,
+	type RunnerId,
 	runnersInOrder,
 	type SigningKey,
 	signRepoConfig,
@@ -23,7 +24,7 @@ import {
 	newRepoSettings,
 } from "./repos.ts";
 import { navigate, routeHash } from "./router.ts";
-import { fillRunnerSelect } from "./runner-select.ts";
+import { fillRunnerSelect, runnerLabel } from "./runner-select.ts";
 import { emit } from "./ticket-util.ts";
 import { ToastFeed } from "./toast-feed.ts";
 import { textDiff } from "./tool-diff.ts";
@@ -33,6 +34,8 @@ interface RepoEntry extends ListedRepo {
 	url: string;
 	deploy: string;
 	signed: boolean;
+	/** The runner that deploys it; none = the one the ticket ran on (FOX-347). */
+	deployOn?: RunnerId;
 	/** An agent's deploy script waiting for the owner (FOX-131). */
 	proposal?: DeployProposal;
 }
@@ -104,6 +107,12 @@ export class FoxRepos extends HTMLElement {
 	readonly #lore = el("fox-lore");
 	readonly #url = el("input", { name: "url", required: true });
 	readonly #deploy = el("textarea.repo-deploy", { name: "deploy", rows: "12" });
+
+	readonly #deployOn = el(
+		"select",
+		{ name: "deployOn" },
+		el("option", { value: "" }, "The runner the ticket ran on"),
+	);
 
 	readonly #write = el(
 		"button",
@@ -208,17 +217,33 @@ export class FoxRepos extends HTMLElement {
 					{},
 					"Run with bash in the runner's clone after Accept merges and pushes (env FOX_TICKET). Empty: nothing is deployed.",
 				),
+				el("fox-field", { label: "Deploy on" }, this.#deployOn),
+				el(
+					"p.sub",
+					{},
+					"The runner chosen here deploys every ticket of this repo, whichever runner it ran on. While it is offline, Accept still merges and pushes; press Accept again once it is back.",
+				),
 			),
 			el("button.primary", { type: "submit" }, "Save"),
 		);
 		form.submit = (d) => {
 			const r = this.#shown();
 			if (!r) return;
+			const on = formText(d, "deployOn");
+			// Signed with the key this browser knows it by, not the hub's word.
+			const pub = on && this.conn?.pinnedKey(on);
+			if (on && !pub) {
+				this.#toasts.error(
+					`Deploy on: pair this browser with ${runnerLabel(this.conn?.runners ?? [], on)} first (Runners tab)`,
+				);
+				return;
+			}
 			return this.#save("PUT", `/${encodeURIComponent(r.name)}`, {
 				name: r.name,
 				path: r.path,
 				url: formText(d, "url"),
 				deploy: String(d.get("deploy") ?? ""),
+				deployOn: on && pub ? { id: on, pub } : undefined,
 			}).then(() => {});
 		};
 		this.#delete.addEventListener("fox-confirm", (e) =>
@@ -281,6 +306,24 @@ export class FoxRepos extends HTMLElement {
 				(r) => r.caps.chat && (repo === undefined || handlesRepo(r, repo)),
 			),
 		);
+	}
+
+	/** A runner came, went or was renamed: the open repo's choices follow. */
+	runnersChanged() {
+		if (this.#shown()) this.#fillDeployOn(this.#deployOn.value);
+	}
+
+	/** Every runner, online or not, with `id` chosen, even when it is gone. */
+	#fillDeployOn(id: RunnerId | "") {
+		const all = this.conn?.runners ?? [];
+		const runners: { id: RunnerId; name: string }[] = runnersInOrder(
+			all,
+			this.conn?.order ?? [],
+		);
+		if (id && !runners.some((r) => r.id === id))
+			runners.push({ id, name: runnerLabel(all, id) });
+		fillRunnerSelect(this.#deployOn, runners);
+		this.#deployOn.value = id;
 	}
 
 	async #startWriter() {
@@ -459,7 +502,8 @@ export class FoxRepos extends HTMLElement {
 			this.#filled = open.name;
 			this.#url.value = open.url;
 			this.#deploy.value = open.deploy;
-		}
+			this.#fillDeployOn(open.deployOn ?? "");
+		} else this.runnersChanged();
 		this.#drawProposal(open);
 		if (!this.#writer.hidden) this.#fillRunners();
 	}

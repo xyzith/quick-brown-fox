@@ -304,6 +304,8 @@ export function createApp({
 					"artifact.checked",
 					"repo",
 					"draw.agents",
+					"deploy",
+					"deploy.state",
 				].includes(f.op) &&
 				f.session !== "runner"
 			)
@@ -329,6 +331,18 @@ export function createApp({
 				if (!r) throw new TicketError(`no repo named ${String(name)}`);
 				return r;
 			}
+			// FOX-347: what runner `from` says of a deploy, to the one that asked.
+			if (f.op === "deploy.state") {
+				const { to, job, ok, text } = f.args as Record<string, unknown>;
+				const sent = relay.toRunner(String(to), {
+					t: "deploy.state",
+					job: String(job),
+					from,
+					...(typeof ok === "boolean" && { ok }),
+					...(typeof text === "string" && { text }),
+				});
+				return { sent };
+			}
 			// FOX-217: who may draw for that runner's art tickets.
 			if (f.op === "draw.agents") return { agents: relay.drawAgents(from) };
 			// FOX-109: a session reading the list; `ticket` is its own, if any.
@@ -342,6 +356,23 @@ export function createApp({
 				f.session !== "runner"
 			)
 				throw new TicketError(`${f.op} is the runner's own`);
+			// FOX-347: a deploy for the runner the repo's settings name. Only
+			// passed on: that runner checks it against the owner's signature.
+			if (f.op === "deploy") {
+				const t = tickets.get(f.ticket);
+				if (t?.status !== "review")
+					throw new TicketError(`${ticketRef(f.ticket)} is not in review`);
+				const { to, job, commit } = f.args as Record<string, unknown>;
+				const sent = relay.toRunner(String(to), {
+					t: "deploy.job",
+					job: String(job),
+					ticket: t.id,
+					repo: t.repo,
+					commit: String(commit),
+					from,
+				});
+				return { sent };
+			}
 			if (f.op === "start.check") {
 				gate.check(f.ticket, from, agentArg(f.args));
 				return {};
@@ -991,6 +1022,7 @@ function repoApi(
 				url: r.url ?? "",
 				deploy: r.deploy ?? "",
 				signed: r.config !== undefined,
+				deployOn: r.config?.body?.deployOn?.id,
 				proposal:
 					source instanceof RepoStore ? source.proposal(r.name) : undefined,
 				...(source instanceof RepoStore &&

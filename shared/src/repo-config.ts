@@ -7,22 +7,47 @@ import {
 } from "./envelope.ts";
 import type { SigningKey } from "./keys.ts";
 import type { Repo } from "./repos.ts";
+import { isRunnerId, type RunnerId } from "./runner-id.ts";
 
 /**
  * A repo's settings as the owner saved them (FOX-128): what a runner
  * clones (`url` into `path` under its repo root) and runs at 驗收
- * (`deploy`, bash; "" = no deploy). The owner's device signs them on Save;
+ * (`deploy`, bash; "" = no deploy) and on which runner (`deployOn`; none =
+ * the one the ticket ran on, as settings signed before it say). The
+ * owner's device signs them on Save;
  * the hub stores the envelope with the row and cannot change a value
  * without the runner noticing. A stored grant like a start authorization:
  * checked with the signing key only, never by the live Verifier.
  */
 export const REPO_CONFIG_TYPE = "repo.config";
 
+/**
+ * The runner that deploys a repo (FOX-347). `pub` is its key as the signing
+ * browser pinned it: which runner has which id is only the hub's word, so a
+ * runner knows itself by its key.
+ */
+export interface DeployOn {
+	id: RunnerId;
+	pub: string;
+}
+
+const isDeployOn = (v: unknown): v is DeployOn => {
+	const o = v as Record<string, unknown> | null;
+	return (
+		typeof o === "object" &&
+		o !== null &&
+		Object.keys(o).length === 2 &&
+		isRunnerId(o.id) &&
+		typeof o.pub === "string"
+	);
+};
+
 export interface RepoSettings {
 	name: string;
 	url: string;
 	path: string;
 	deploy: string;
+	deployOn?: DeployOn;
 }
 
 export interface RepoConfigBody extends RepoSettings {
@@ -80,6 +105,8 @@ export function badRepoSettings(s: unknown): string | undefined {
 	const o = s as Record<string, unknown>;
 	if (typeof o.deploy !== "string" || o.deploy.length > MAX_DEPLOY_SCRIPT)
 		return `Deploy script: at most ${MAX_DEPLOY_SCRIPT} characters`;
+	if (o.deployOn !== undefined && !isDeployOn(o.deployOn))
+		return "Deploy on: not a runner";
 	return badRepoName(o.name) ?? badRepoUrl(o.url) ?? badRepoPath(o.path);
 }
 
@@ -95,7 +122,8 @@ export function isRepoConfig(x: unknown): x is RepoConfig {
 		typeof b === "object" &&
 		b !== null &&
 		b.v === 1 &&
-		Object.keys(b).length === 5 &&
+		Object.keys(b).length === ("deployOn" in b ? 6 : 5) &&
+		(!("deployOn" in b) || isDeployOn(b.deployOn)) &&
 		(["name", "url", "path", "deploy"] as const).every(
 			(k) => typeof b[k] === "string",
 		)
@@ -113,12 +141,13 @@ export function signRepoConfig(
 		url: s.url,
 		path: s.path,
 		deploy: s.deploy,
+		...(s.deployOn && { deployOn: s.deployOn }),
 	};
 	return signEnvelope(key, REPO_CONFIG_TYPE, body);
 }
 
 export type RepoConfigCheck =
-	| { ok: true; settings: RepoSettings }
+	| { ok: true; settings: RepoSettings; signedAt: number }
 	| { ok: false; reason: "unsigned" | "signature"; error: string };
 
 /**
@@ -151,6 +180,14 @@ export async function checkRepoConfig(
 		if (b[k] !== (r[k] ?? "")) return bad(`${k} changed`);
 	return {
 		ok: true,
-		settings: { name: b.name, url: b.url, path: b.path, deploy: b.deploy },
+		signedAt: c.ts,
+		settings: {
+			name: b.name,
+			url: b.url,
+			path: b.path,
+			deploy: b.deploy,
+			// Only the signed body has it: the row has no copy to compare.
+			...(b.deployOn && { deployOn: b.deployOn }),
+		},
 	};
 }

@@ -150,7 +150,10 @@ class FoxApp extends HTMLElement {
 				this.#tickets.changed(id);
 				this.#chat.ticketsChanged();
 			});
-			this.#conn.onRunners(() => this.#runners.changed());
+			this.#conn.onRunners(() => {
+				this.#runners.changed();
+				this.#panes.repos.runnersChanged();
+			});
 			// The hub's repo list changed (FOX-128): pickers drawn from now on, and the tab.
 			this.#conn.onRepos(() => {
 				void reloadRepos([
@@ -199,6 +202,7 @@ class FoxApp extends HTMLElement {
 		this.#tickets.runnerChanged();
 		this.#runners.statusChanged();
 		this.#panes.daily.statusChanged();
+		this.#panes.repos.runnersChanged();
 		this.#pair.statusChanged(this.#conn);
 	}
 

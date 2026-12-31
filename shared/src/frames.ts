@@ -662,6 +662,8 @@ export type HubToRunnerFrame =
 	| ThresholdsFrame
 	| GrantCheckFrame
 	| TestJobFrame
+	| DeployJobFrame
+	| DeployStateFrame
 	| ChallengeFrame
 	| AuthStateFrame
 	| Pong;
@@ -698,6 +700,31 @@ export type TestJobFrame = {
 	files?: string[];
 	cloud?: true;
 	authorization: unknown;
+};
+
+/**
+ * Runner `from` accepted `ticket` and asks this one, which the repo's signed
+ * settings name (`deployOn`), to deploy. The hub only passes it on: this
+ * runner checks the settings itself and that `commit` is on fox-sync's base,
+ * and deploys that base. Asked again with the same `job` until it is over.
+ * It answers with op `deploy.state`.
+ */
+export type DeployJobFrame = {
+	t: "deploy.job";
+	job: string;
+	ticket: number;
+	repo: string;
+	commit: string;
+	from: RunnerId;
+};
+
+/** What runner `from` says of deploy `job` this one asked for: running, or over (`ok`). */
+export type DeployStateFrame = {
+	t: "deploy.state";
+	job: string;
+	from: RunnerId;
+	ok?: boolean;
+	text?: string;
 };
 
 /** Sign this nonce to prove you hold the key from hello. */
@@ -897,6 +924,7 @@ const TICKETLESS_OPS = [
 	"daily.result",
 	"weekly.opened",
 	"weekly.ended",
+	"deploy.state",
 	"draw.agents",
 	"test.result",
 	"test.running",
@@ -1080,6 +1108,31 @@ export function parseHubToRunnerFrame(
 			...(f.files !== undefined && { files: f.files }),
 			...(f.cloud === true && { cloud: true as const }),
 			authorization: f.authorization,
+		};
+	if (
+		f?.t === "deploy.job" &&
+		isSessionId(f.job) &&
+		Number.isSafeInteger(f.ticket) &&
+		(f.ticket as number) > 0 &&
+		isStr(f.repo) &&
+		isCommit(f.commit) &&
+		isRunnerId(f.from)
+	)
+		return {
+			t: "deploy.job",
+			job: f.job,
+			ticket: f.ticket as number,
+			repo: f.repo,
+			commit: f.commit,
+			from: f.from,
+		};
+	if (f?.t === "deploy.state" && isSessionId(f.job) && isRunnerId(f.from))
+		return {
+			t: "deploy.state",
+			job: f.job,
+			from: f.from,
+			...(typeof f.ok === "boolean" && { ok: f.ok }),
+			...(typeof f.text === "string" && { text: f.text }),
 		};
 	if (f?.t === "auth.state" && (f.state === "paired" || f.state === "pending"))
 		return {

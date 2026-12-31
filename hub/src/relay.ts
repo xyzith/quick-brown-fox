@@ -10,6 +10,8 @@ import {
 	type CmdTarget,
 	canonicalJson,
 	type DailyTestFrame,
+	type DeployJobFrame,
+	type DeployStateFrame,
 	DRAW_KINDS,
 	type HubToBrowserFrame,
 	type HubToRunnerFrame,
@@ -1098,7 +1100,9 @@ export class Relay {
 			| DailyTestFrame
 			| WeeklyCheckFrame
 			| CancelledTicketFrame
-			| TestJobFrame,
+			| TestJobFrame
+			| DeployJobFrame
+			| DeployStateFrame,
 	): boolean {
 		const s = this.#live.get(id);
 		if (!s) return false;

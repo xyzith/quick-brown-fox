@@ -1059,6 +1059,40 @@ describe("test.job frame (FOX-122)", () => {
 	});
 });
 
+describe("deploy frames (FOX-347)", () => {
+	const job = "0b5c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
+	const parse = (f: object) => parseHubToRunnerFrame(JSON.stringify(f));
+
+	test("deploy.job is checked; anything else dropped", () => {
+		const f = {
+			t: "deploy.job",
+			job,
+			ticket: 7,
+			repo: "fox",
+			commit: "b".repeat(40),
+			from: "nova",
+		};
+		assert.deepEqual(parse(f), f);
+		assert.deepEqual(parse({ ...f, script: "x" }), f);
+		for (const bad of [
+			{ job: "../x" },
+			{ ticket: 0 },
+			{ repo: undefined },
+			{ commit: "main" },
+			{ from: 1 },
+		])
+			assert.equal(parse({ ...f, ...bad }), undefined);
+	});
+
+	test("deploy.state: running without ok, over with it", () => {
+		const f = { t: "deploy.state", job, from: "rho" };
+		assert.deepEqual(parse(f), f);
+		const over = { ...f, ok: false, text: "exit 7" };
+		assert.deepEqual(parse(over), over);
+		assert.equal(parse({ ...over, job: "x" }), undefined);
+	});
+});
+
 test("session.allowTickets takes only a session id (FOX-145)", () => {
 	const sessionId = "0b4c7f0e-6a51-4d3c-9a43-0f6f4e0f8b21";
 	assert.deepEqual(parseCommandBody("session.allowTickets", { sessionId }), {

@@ -235,6 +235,12 @@ export class DeviceConn {
 		return Boolean(r?.runnerPub && pin && pin.pub === r.runnerPub);
 	}
 
+	/** The key pinned for runner `id`, whatever the hub reports now; none = never paired here. */
+	pinnedKey(id: RunnerId): string | undefined {
+		const r = this.runner(id);
+		return r && this.#pinFor(r)?.pub;
+	}
+
 	/** Online and its answers count: commands may go to it. */
 	usable(id: RunnerId): boolean {
 		return this.isOnline(id) && this.trusted(id);

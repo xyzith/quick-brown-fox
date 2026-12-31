@@ -73,6 +73,7 @@ import { Accepts } from "./runner/accepts.ts";
 import { AgentLogins } from "./runner/agent-logins.ts";
 import { HUB_WAIT_MS, HubAway, RESTARTING } from "./runner/common.ts";
 import { Control } from "./runner/control.ts";
+import { Deploys } from "./runner/deploys.ts";
 import { QuotaWatch } from "./runner/quota-watch.ts";
 import { Repos } from "./runner/repos.ts";
 import { SessionClosings } from "./runner/session-closings.ts";
@@ -186,6 +187,8 @@ export interface RunnerOptions {
 	dailyCloudPollMs?: number;
 	/** How long `ticket test` / `ticket test wait` waits for its job's result before it prints the job id (default `TEST_WAIT_MS`, 25 min; FOX-122). */
 	testWaitMs?: number;
+	/** How long the runner a repo names in Deploy on may be away before it counts as offline (default `DEPLOY_AWAY_MS`, 45s; FOX-347). */
+	deployAwayMs?: number;
 	/** How often the runner looks whether a session that ended its turn for a test job can be woken (default `RERUN_MS`; FOX-161). */
 	testWakeMs?: number;
 	/** This boot's id (FOX-262; default the kernel's), tests: another boot. */
@@ -221,6 +224,7 @@ export class Runner {
 	readonly repos = new Repos(this);
 	readonly starts = new TicketStarts(this);
 	readonly accepts = new Accepts(this);
+	readonly deploys = new Deploys(this);
 	readonly testJobs = new TestJobs(this);
 	readonly reports = new UsageReports(this);
 	readonly closings = new SessionClosings(this);
@@ -863,6 +867,8 @@ export class Runner {
 		if (f.t === "daily") return this.testJobs.daily(f.repo, f.last, f.cloud);
 		if (f.t === "weekly") return this.weekly.check(f.repo, f.config);
 		if (f.t === "test.job") return this.testJobs.testJob(f);
+		if (f.t === "deploy.job") return this.deploys.job(f);
+		if (f.t === "deploy.state") return this.deploys.state(f);
 		if (f.t === "thresholds") {
 			// At once: a `start` may be the next frame.
 			this.agents.thresholds = new Map(
@@ -872,6 +878,7 @@ export class Runner {
 		}
 		if (f.t === "repos") {
 			this.repos.hubRepos = f.repos;
+			void this.deploys.noteSettings();
 			return void this.agents.selfCheck();
 		}
 		if (f.t === "cancelled") return this.closings.cleanUpCancelled(f.ticket);
