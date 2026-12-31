@@ -40,6 +40,9 @@ const CLAUDE_DIRS = [
 	"hooks",
 	"output-styles",
 	"rules",
+	"workflows",
+	"themes",
+	"agent-memory",
 ];
 const CLAUDE_FILES = {
 	"settings.json": "{}\n",

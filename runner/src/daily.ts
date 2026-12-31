@@ -8,6 +8,7 @@ import {
 	type DailyResult,
 	noteTail,
 } from "@fox/shared";
+import { hookOptions } from "./git-hooks.ts";
 import type { Sandbox } from "./sandbox.ts";
 import {
 	checkedOut,
@@ -23,7 +24,7 @@ const run = promisify(execFile);
 /** Its large buffer is for a cloud suite's whole output (daily-cloud.ts). */
 export const git = async (cwd: string, ...args: string[]) =>
 	(
-		await run("git", ["-C", cwd, ...args], {
+		await run("git", ["-C", cwd, ...(await hookOptions(cwd)), ...args], {
 			maxBuffer: 200_000_000,
 			timeout: 120_000,
 		})

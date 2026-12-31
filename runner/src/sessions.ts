@@ -673,9 +673,13 @@ export class SessionManager {
 			await writeFile(join(dir, referenceFile(i, mediaType)), data, "base64");
 	}
 
-	/** A file a ticket session names → the same file for the runner. */
-	outside(id: string, path: string): string {
-		return this.#sandbox.outside(path, this.tmpDir(id));
+	/** A file ticket session `id` names → the same file for the runner to read. */
+	async readable(id: string, path: string): Promise<string> {
+		const cwd = (await this.#meta(id))?.worktree?.path;
+		return this.#sandbox.readable(path, this.tmpDir(id), [
+			this.artDir(id),
+			...(cwd ? [cwd] : []),
+		]);
 	}
 
 	/** A sandboxed session's `/tmp`, kept across its resumes. */

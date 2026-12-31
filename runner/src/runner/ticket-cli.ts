@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { access, copyFile, mkdir, realpath } from "node:fs/promises";
+import { copyFile, mkdir, realpath } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, relative, resolve, sep } from "node:path";
 import {
@@ -200,7 +200,9 @@ export class TicketCli {
 			throw new Error("ticket draw needs the picture's file name");
 		if (!Array.isArray(images) || !images.every((f) => typeof f === "string"))
 			throw new Error("the images must be files");
-		const files = images.map((f) => this.#r.sessions.outside(s.id, f));
+		const files = await Promise.all(
+			images.map((f) => this.#r.sessions.readable(s.id, f)),
+		);
 		const dir = this.#r.sessions.artDir(s.id);
 		const file = resolve(dir, out);
 		if (!file.startsWith(dir + sep))
@@ -208,10 +210,6 @@ export class TicketCli {
 		// Each round is kept: the owner may go back to an earlier picture.
 		if (existsSync(file))
 			throw new Error(`${out} already exists: give the picture another name`);
-		for (const [i, f] of files.entries())
-			await access(f).catch(() => {
-				throw new Error(`cannot read the image ${images[i]}`);
-			});
 		const { agents } = (await this.#r.ticketCall(
 			undefined,
 			"runner",
@@ -555,7 +553,7 @@ export class TicketCli {
 				// The full wait, whatever `testWaitMs` (a test's short first wait) says.
 				result = await this.#r.testJobs.awaitTestJob(s, args.job, TEST_WAIT_MS);
 			else {
-				const outside = (f: string) => this.#r.sessions.outside(s.id, f);
+				const readable = (f: string) => this.#r.sessions.readable(s.id, f);
 				// FOX-176: the session names files; the hub gets small copies,
 				// a frame each (FOX-312: together they outgrow MAX_FRAME).
 				if (
@@ -563,13 +561,20 @@ export class TicketCli {
 					args.images !== undefined
 				) {
 					const images = await shrinkImages(
-						(Array.isArray(args.images)
-							? (args.images as ImageFiles[])
-							: []
-						).map((img) =>
-							typeof img === "string"
-								? outside(img)
-								: img.map((c) => ({ ...c, file: outside(c.file) })),
+						await Promise.all(
+							(Array.isArray(args.images)
+								? (args.images as ImageFiles[])
+								: []
+							).map(async (img) =>
+								typeof img === "string"
+									? readable(img)
+									: Promise.all(
+											img.map(async (c) => ({
+												...c,
+												file: await readable(c.file),
+											})),
+										),
+							),
 						),
 					);
 					const upload = crypto.randomUUID();

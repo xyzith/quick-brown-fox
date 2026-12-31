@@ -3,6 +3,7 @@ import { mkdir, open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { type ArtifactPaths, MAX_MERGE_FILES, type Squash } from "@fox/shared";
+import { hookOptions } from "./git-hooks.ts";
 import type { Boxed } from "./sandbox.ts";
 import { fetchSync, hasSyncRemote, SYNC_REMOTE } from "./sync.ts";
 import {
@@ -27,7 +28,7 @@ async function gitExit(
 	input?: string,
 ) {
 	try {
-		const p = run("git", ["-C", cwd, ...args], {
+		const p = run("git", ["-C", cwd, ...(await hookOptions(cwd)), ...args], {
 			maxBuffer: 10_000_000,
 			timeout,
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },

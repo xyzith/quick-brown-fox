@@ -8,9 +8,9 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import { promisify } from "node:util";
 import {
 	fill,
@@ -214,9 +214,27 @@ export class Sandbox {
 
 	/** A path as a sandboxed session names it → the same file outside. */
 	outside(path: string, tmp: string): string {
-		return this.#sharesTmp || !inside("/tmp", path)
-			? path
-			: join(tmp, relative("/tmp", path));
+		const p = normalize(path);
+		return this.#sharesTmp || !inside("/tmp", p)
+			? p
+			: join(tmp, relative("/tmp", p));
+	}
+
+	/**
+	 * The real path of a file a session names for the runner to read. Links
+	 * are followed out here, where nothing is hidden: refused unless it ends
+	 * in the session's `/tmp` or one of its `dirs`.
+	 */
+	async readable(path: string, tmp: string, dirs: string[]): Promise<string> {
+		const at = await realpath(this.outside(path, tmp)).catch(() => {
+			throw new Error(`cannot read the image ${path}`);
+		});
+		const own = [this.#sharesTmp ? "/tmp" : tmp, ...dirs];
+		if (!own.some((d) => inside(real(d), at)))
+			throw new Error(
+				`${path} is not in your worktree, /tmp or $FOX_ART_DIR: copy it there first`,
+			);
+		return at;
 	}
 
 	/**
@@ -334,9 +352,10 @@ export class Sandbox {
 			bind("--ro-bind", dirname(own));
 			bind("--bind", own);
 			// Shell code each session sources: never another session's.
-			for (const e of ["shell-snapshots", "session-env"])
-				if (existsSync(join(claudeDir, e)))
-					m.push("--tmpfs", join(claudeDir, e));
+			for (const e of ["shell-snapshots", "session-env"]) {
+				mkdirSync(join(claudeDir, e), { recursive: true, mode: 0o700 });
+				m.push("--tmpfs", join(claudeDir, e));
+			}
 			// It names MCP servers, i.e. commands to run, and claude writes it
 			// all the time: each session gets a copy of its own.
 			if (box.claudeJson) {

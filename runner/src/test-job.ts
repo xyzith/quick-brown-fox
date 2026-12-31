@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import type { TestKind } from "@fox/shared";
 import { dropWorktree, setupProblem } from "./daily.ts";
+import { hookOptions } from "./git-hooks.ts";
 import { type Sandbox, withTmp } from "./sandbox.ts";
 import { commitOf, SYNC_REMOTE } from "./sync.ts";
 import { runTests, type TestRunResult } from "./ticket-run.ts";
@@ -26,11 +27,15 @@ async function git(
 	timeout = 120_000,
 ): Promise<string> {
 	try {
-		const { stdout } = await run("git", ["-C", cwd, ...args], {
-			maxBuffer: 10_000_000,
-			timeout,
-			env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
-		});
+		const { stdout } = await run(
+			"git",
+			["-C", cwd, ...(await hookOptions(cwd)), ...args],
+			{
+				maxBuffer: 10_000_000,
+				timeout,
+				env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
+			},
+		);
 		return stdout.trim();
 	} catch (e) {
 		const err = e as { stderr?: string; message: string };

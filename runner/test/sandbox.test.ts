@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type Box, removeTree, Sandbox } from "../src/sandbox.ts";
-import { snapshot } from "../src/test-job.ts";
+import { pushTestRef, snapshot } from "../src/test-job.ts";
 import { git, gitRepo } from "./fixtures/util.ts";
 
 /** Not under /tmp, where a runner's state never is: git-ignored, and writable. */
@@ -171,6 +171,54 @@ describe("sandbox (FOX-316)", () => {
 			rmSync(index);
 			writeFileSync(index, kept);
 		}
+	});
+
+	test("no hook of the worktree runs when the runner pushes a snapshot", async () => {
+		const repo = join(home, "work/fox");
+		const mark = join(dir, "hook-ran");
+		const remote = join(dir, "remote.git");
+		git(repo, "init", "-q", "--bare", remote);
+		git(repo, "remote", "add", "fox-sync", remote);
+		git(repo, "config", "core.hooksPath", ".husky/_");
+		mkdirSync(join(tree, ".husky/_"), { recursive: true });
+		for (const h of ["pre-push", "reference-transaction", "post-index-change"])
+			writeFileSync(join(tree, ".husky/_", h), `#!/bin/sh\ntouch ${mark}\n`, {
+				mode: 0o755,
+			});
+		try {
+			const head = git(tree, "rev-parse", "HEAD").trim();
+			await pushTestRef(tree, head, "job3");
+			assert.match(git(remote, "for-each-ref"), /refs\/fox\/test\/job3/);
+			assert.equal(existsSync(mark), false);
+		} finally {
+			git(repo, "config", "--unset", "core.hooksPath");
+			rmSync(join(tree, ".husky"), { recursive: true });
+		}
+	});
+
+	test("an image is read only from the session's own places, links followed", async () => {
+		writeFileSync(join(tmp, "own.png"), "x");
+		writeFileSync(join(tree, "own.png"), "x");
+		symlinkSync(join(state, "quota.json"), join(tmp, "link.png"));
+		const at = (p: string) => sandbox.readable(p, tmp, [tree]);
+		assert.equal(await at("/tmp/own.png"), join(tmp, "own.png"));
+		assert.equal(await at(join(tree, "own.png")), join(tree, "own.png"));
+		for (const p of [
+			"/tmp/link.png",
+			"/tmp/../etc/hostname",
+			join(home, "notes"),
+		])
+			await assert.rejects(at(p), /is not in your worktree/, p);
+		rmSync(join(tree, "own.png"));
+	});
+
+	test("in a new config dir the session's shell snapshots are its own too", async () => {
+		const claudeDir = join(home, ".claude-new");
+		const r = await run(`echo x > ${claudeDir}/shell-snapshots/s.sh`, {
+			claudeDir,
+		});
+		assert.ok(r.ok, r.out);
+		assert.deepEqual(readdirSync(join(claudeDir, "shell-snapshots")), []);
 	});
 
 	test("a tree with read-only dirs is removed", async () => {

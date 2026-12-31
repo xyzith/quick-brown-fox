@@ -8,6 +8,7 @@ import {
 	TICKET_TRAILER,
 	trailerValue,
 } from "@fox/shared";
+import { hookOptions } from "./git-hooks.ts";
 import { type Sandbox, withTmp } from "./sandbox.ts";
 
 const run = promisify(execFile);
@@ -38,9 +39,13 @@ export type RemoveResult =
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
 	try {
-		const { stdout } = await run("git", ["-C", cwd, ...args], {
-			maxBuffer: 10_000_000,
-		});
+		const { stdout } = await run(
+			"git",
+			["-C", cwd, ...(await hookOptions(cwd)), ...args],
+			{
+				maxBuffer: 10_000_000,
+			},
+		);
 		return stdout.trim();
 	} catch (e) {
 		const err = e as { stderr?: string; message: string };
