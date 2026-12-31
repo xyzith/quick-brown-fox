@@ -24,17 +24,18 @@ export interface PairedDetail {
  * the card picks among the online ones itself; the Runner tab sets `runner`,
  * `runnerName` and `online` for the one it was opened for. When the runner
  * confirms, it fires `fox-paired` ({pub, runner}) and returns to the form
- * for the next time.
+ * for the next time. `cancel()` takes back a pairing under way.
  *
  * The form is built once: an `online` change only flips the button and the
  * offline line, so the name being typed and the focus stay.
  */
 export class FoxPair extends HTMLElement {
-	pair?: (name: string) => Promise<PairStart>;
+	pair?: (name: string, signal: AbortSignal) => Promise<PairStart>;
 	#runner: RunnerId = "";
 	#runnerName = "";
 	#online = false;
 	#code?: string;
+	#attempt?: AbortController;
 	#error = "";
 	/** The name field's problem (formToast), shown where #error goes. */
 	readonly #formProblem = formToast(this, (fresh) => {
@@ -175,15 +176,16 @@ export class FoxPair extends HTMLElement {
 	}
 
 	async #pair(name: string) {
-		if (!this.pair || this.#code !== undefined) return;
+		if (!this.pair || this.#attempt) return;
+		const attempt = new AbortController();
+		this.#attempt = attempt;
 		this.#error = "";
 		try {
-			const { code, done } = await this.pair(name);
-			this.#code = code;
+			const { code, done } = await this.pair(name, attempt.signal);
+			if (this.#attempt === attempt) this.#code = code;
 			this.#render();
 			const pub = await done;
-			this.#code = undefined;
-			this.#render();
+			this.#reset();
 			this.dispatchEvent(
 				new CustomEvent<PairedDetail>("fox-paired", {
 					detail: { pub, runner: this.#runner },
@@ -191,10 +193,21 @@ export class FoxPair extends HTMLElement {
 				}),
 			);
 		} catch (e) {
-			this.#code = undefined;
-			this.#error = `Pairing failed: ${(e as Error).message}`;
-			this.#render();
+			if (this.#attempt !== attempt) return;
+			this.#reset(`Pairing failed: ${(e as Error).message}`);
 		}
+	}
+
+	cancel() {
+		this.#attempt?.abort();
+		this.#reset();
+	}
+
+	#reset(error = "") {
+		this.#attempt = undefined;
+		this.#code = undefined;
+		this.#error = error;
+		this.#render();
 	}
 
 	#render() {

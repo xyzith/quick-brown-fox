@@ -340,7 +340,7 @@ fox-thumbs[hidden] { display: none; }
 .thumb-number { position: absolute; top: 2px; left: 2px; min-width: 20px; padding: 0 5px; text-align: center; font-size: 13px; font-weight: 600; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; pointer-events: none; }
 .thumb-omitted { color: var(--muted); font-size: 13px; border: 1px dashed var(--line); border-radius: 6px; padding: 4px 8px; }
 dialog.lightbox { padding: 0; border: 0; background: none; max-width: 95vw; max-height: 95vh; cursor: zoom-out; }
-dialog.lightbox::backdrop, dialog.runner-dialog::backdrop { background: var(--shadow); backdrop-filter: blur(2px); }
+dialog.lightbox::backdrop, dialog.runner-dialog::backdrop, dialog.pair-dialog::backdrop { background: var(--shadow); backdrop-filter: blur(2px); }
 dialog.lightbox :is(img, canvas) { display: block; max-width: 95vw; max-height: 95vh; object-fit: contain; }
 /* An animation (FOX-293) or a motion: its thumbnail is an image like any other; big, a bar under it. */
 fox-animation { display: contents; }
@@ -557,8 +557,11 @@ fox-runner-card.dragging .grip, .agent-order .dragging .grip { cursor: grabbing;
 .agent-order li.dragging { border-color: var(--accent); background: var(--hover); }
 .runner-card:focus-visible, .agent-order li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The details dialog (FOX-165): everything else of the runner. */
-dialog.runner-dialog { width: min(640px, 95vw); max-height: 90vh; overflow-y: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
-dialog.runner-dialog[open] { display: grid; gap: 8px; }
+dialog.runner-dialog, dialog.pair-dialog { width: min(640px, 95vw); max-height: 90vh; overflow-y: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); }
+dialog.runner-dialog[open], dialog.pair-dialog[open] { display: grid; gap: 8px; }
+dialog.pair-dialog { width: min(480px, 95vw); }
+dialog.pair-dialog .card { max-width: none; margin: 0; padding: 0; border: 0; background: none; }
+dialog.pair-dialog > button { justify-self: end; }
 dialog.runner-dialog .runner-head > button.icon { margin-left: auto; }
 .runner-card .runner-head, .runner-card .runner-claude, .runner-card .runner-autostart, .runner-card .runner-actions, .repo-card .repo-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .runner-card .login-slot:empty { display: none; }

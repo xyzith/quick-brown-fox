@@ -338,6 +338,13 @@ describe("parseCommandBody", () => {
 		);
 	});
 
+	test("pair.cancel carries nothing", () => {
+		assert.deepEqual(parseCommandBody("pair.cancel", { pub: "p" }), {
+			ok: true,
+			body: {},
+		});
+	});
+
 	test("unknown type", () => {
 		assert.deepEqual(parseCommandBody("shell.exec", {}), {
 			ok: false,

@@ -12,6 +12,7 @@ import {
 	type HubToRunnerFrame,
 	type ImageAttachment,
 	outgoingText,
+	type PairingCommand,
 	type Pong,
 	PROTOCOL_VERSION,
 	parseCommandBody,
@@ -876,6 +877,8 @@ export class Runner {
 		try {
 			if (env.type === "pair.request")
 				return await this.control.onPairRequest(conn, env);
+			if (env.type === "pair.cancel")
+				return await this.control.onPairCancel(env);
 			const v = await this.#verifier.verify(env);
 			if (!v.ok) {
 				this.log(`refused ${env.type} from ${env.from}: ${v.reason}`);
@@ -904,7 +907,7 @@ export class Runner {
 					error: RESTARTING,
 				});
 			const result = await this.#dispatch(
-				env.type as Exclude<CommandType, "pair.request">,
+				env.type as Exclude<CommandType, PairingCommand>,
 				parsed.body,
 			);
 			await this.#ack(conn, env.id, { ok: true, result });
@@ -914,7 +917,7 @@ export class Runner {
 	}
 
 	async #dispatch(
-		type: Exclude<CommandType, "pair.request">,
+		type: Exclude<CommandType, PairingCommand>,
 		body: unknown,
 	): Promise<unknown> {
 		switch (type) {

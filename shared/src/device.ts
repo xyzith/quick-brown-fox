@@ -16,7 +16,12 @@ import {
 } from "./frames.ts";
 import { importPublicKey, keyId, type SigningKey } from "./keys.ts";
 import { pairCode } from "./pair.ts";
-import type { CommandBodies, CommandType, RunnerBodies } from "./protocol.ts";
+import type {
+	CommandBodies,
+	CommandType,
+	PairingCommand,
+	RunnerBodies,
+} from "./protocol.ts";
 import { type Repo, repoOfCwd } from "./repos.ts";
 import type { RunnerId } from "./runner-id.ts";
 import type { Ticket } from "./tickets.ts";
@@ -440,23 +445,33 @@ export class DeviceConn {
 		});
 	}
 
-	/** Next runner message matching `pred`. */
+	/** Next runner message matching `pred`; rejects once `signal` aborts. */
 	next(
 		pred: (m: RunnerMsg) => boolean,
 		timeoutMs = 30_000,
+		signal?: AbortSignal,
 	): Promise<RunnerMsg> {
 		return new Promise((resolve, reject) => {
-			const t = setTimeout(() => {
+			const stop = () => {
+				clearTimeout(t);
 				off();
+				signal?.removeEventListener("abort", aborted);
+			};
+			const aborted = () => {
+				stop();
+				reject(signal?.reason);
+			};
+			const t = setTimeout(() => {
+				stop();
 				reject(new Error("timed out waiting for runner message"));
 			}, timeoutMs);
 			unrefTimer(t);
 			const off = this.on((m) => {
 				if (!pred(m)) return;
-				clearTimeout(t);
-				off();
+				stop();
 				resolve(m);
 			});
+			signal?.addEventListener("abort", aborted);
 		});
 	}
 
@@ -464,25 +479,29 @@ export class DeviceConn {
 	 * Sends a pairing request to `runner` (FOX-59: any runner pairs alike).
 	 * Returns the code to type on that runner's machine and a promise that
 	 * settles when it answers; on success its key is pinned and returned.
+	 * Aborting `signal` takes the request back and rejects the promise.
 	 */
 	async pair(
 		name: string,
 		runner: RunnerId,
+		signal?: AbortSignal,
 	): Promise<{ code: string; done: Promise<string> }> {
 		const r = this.runner(runner);
 		const offered = r?.runnerPub;
 		if (!r?.online || !offered) throw new Error("runner offline");
 		if (!this.#send) throw new Error("not connected");
 		const code = await pairCode(this.key.pub, offered);
-		const reply = this.next(
-			(m) => m.type === "pair.ok" || m.type === "pair.error",
-			600_000,
-		);
-		this.#pairing = { runner, pub: offered };
 		const env = await signEnvelope(this.key, "pair.request", {
 			pub: this.key.pub,
 			name,
 		});
+		signal?.throwIfAborted();
+		const reply = this.next(
+			(m) => m.type === "pair.ok" || m.type === "pair.error",
+			600_000,
+			signal,
+		);
+		this.#pairing = { runner, pub: offered };
 		this.#send(JSON.stringify({ t: "cmd", env, to: runner }));
 		const done = reply
 			.then(async (m) => {
@@ -494,9 +513,15 @@ export class DeviceConn {
 				return offered;
 			})
 			.finally(() => {
+				if (signal?.aborted) void this.#cancelPair(runner);
 				if (this.#pairing?.pub === offered) this.#pairing = undefined;
 			});
 		return { code, done };
+	}
+
+	async #cancelPair(runner: RunnerId) {
+		const env = await signEnvelope(this.key, "pair.cancel", {});
+		this.#send?.(JSON.stringify({ t: "cmd", env, to: runner }));
 	}
 
 	/**
@@ -608,7 +633,7 @@ export class DeviceConn {
 	}
 
 	/** Sends a signed command and waits for its ack. `to`: see #target (absent = it picks). */
-	async command<K extends Exclude<CommandType, "pair.request">>(
+	async command<K extends Exclude<CommandType, PairingCommand>>(
 		type: K,
 		body: CommandBodies[K],
 		timeoutMs = 30_000,
@@ -667,7 +692,7 @@ export class DeviceConn {
 	}
 
 	/** command() that throws on a refused ack and returns its result. */
-	async request<T, K extends Exclude<CommandType, "pair.request">>(
+	async request<T, K extends Exclude<CommandType, PairingCommand>>(
 		type: K,
 		body: CommandBodies[K],
 		to?: CmdTarget,

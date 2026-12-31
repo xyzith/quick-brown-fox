@@ -571,7 +571,6 @@ export class FoxRunnerCard extends HTMLElement {
 	#pairButton(): HTMLElement {
 		const b = el("button.small", {}, "Pair with this browser");
 		b.onclick = () => {
-			// The pairing card shows over the cards, not behind the modal.
 			this.#dialog.close();
 			this.dispatchEvent(
 				new CustomEvent<RunnerId>("fox-runner-pair", {

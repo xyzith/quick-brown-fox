@@ -108,6 +108,18 @@ export class Control {
 		this.#controlSend(win, { t: "request", name, kid });
 	}
 
+	/** Only the device whose request waits may take it back; anything else is ignored. */
+	async onPairCancel(env: Envelope) {
+		const win = this.#pair;
+		const p = win?.pending;
+		if (!win || !p || env.from !== p.kid) return;
+		this.#offered.set(p.kid, p.pub);
+		const v = await this.#verifier.verify(env);
+		this.#offered.delete(p.kid);
+		if (v.ok && win.pending === p)
+			this.#closePair(win, "cancelled in the browser");
+	}
+
 	async #onPairCode(win: PairWindow, typed: string) {
 		const p = win.pending;
 		if (!p) return;

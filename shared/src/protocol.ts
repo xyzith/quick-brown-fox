@@ -509,6 +509,8 @@ export interface AgentLabel {
 
 export interface CommandBodies {
 	"pair.request": PairRequest;
+	/** Drops the sender's own request still waiting for its code. */
+	"pair.cancel": Record<string, never>;
 	"session.create": SessionCreate;
 	"session.send": SessionSend;
 	"session.interrupt": SessionInterrupt;
@@ -539,6 +541,8 @@ export interface CommandBodies {
 	"ticket.accept": TicketAccept;
 }
 export type CommandType = keyof CommandBodies;
+/** Sent before the device is paired, so never answered with an ack. */
+export type PairingCommand = "pair.request" | "pair.cancel";
 
 export interface RunnerBodies {
 	"pair.ok": { device: string; runnerPub: string };
@@ -611,6 +615,7 @@ const parsers: {
 			? { pub, name }
 			: "pair.request needs pub and name (≤64)";
 	},
+	"pair.cancel": () => ({}),
 	"session.create": (o) => {
 		const cwd = str(o, "cwd", 4096);
 		const prompt = str(o, "prompt", MAX_TEXT);

@@ -125,8 +125,8 @@ class FoxApp extends HTMLElement {
 			this.#tickets.conn = this.#runners.conn = this.#conn;
 			this.#tickets.store = LS;
 			// The Runner tab pairs any runner (FOX-59); keys are kept by onPins.
-			this.#runners.pair = async (name, runner) => {
-				const { code, done } = await this.#conn.pair(name, runner);
+			this.#runners.pair = async (name, runner, signal) => {
+				const { code, done } = await this.#conn.pair(name, runner, signal);
 				const save = (pub: string) => savePaired().then(() => pub);
 				return { code, done: done.then(save) };
 			};

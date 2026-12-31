@@ -175,7 +175,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/pair.ts`
 - DOM：light
 - 用途：配對卡：裝置名稱、開始配對、顯示要在該 runner 輸入的碼並等確認；未配對頁的（任一台在線的 runner，多台在線時有「Runner」選單，預設是 owner 順序中第一台在線的，FOX-106），以及 Runner 分頁對任一台 runner 的（FOX-59）。
-- 介面：property `pair?: (name: string) => Promise<PairStart>`、`online: boolean`、`runner: RunnerId`、`runnerName: string`（畫面上的名稱）；後三個由 Runner 分頁直接設；method `statusChanged(conn: DeviceConn)`（未配對頁用，`fox-app` 在連線狀態改變與畫出未配對頁時呼叫：卡片自己列出在線的 runner（兩台以上才顯示選單）、挑預設的那台並設好那三個）；event `fox-paired`（`{pub, runner}`）。
+- 介面：property `pair?: (name: string, signal: AbortSignal) => Promise<PairStart>`（`signal` 在取消時 abort）、`online: boolean`、`runner: RunnerId`、`runnerName: string`（畫面上的名稱）；後三個由 Runner 分頁直接設；method `statusChanged(conn: DeviceConn)`（未配對頁用，`fox-app` 在連線狀態改變與畫出未配對頁時呼叫：卡片自己列出在線的 runner（兩台以上才顯示選單）、挑預設的那台並設好那三個）、`cancel()`（取消進行中的配對，回到空的表單）；event `fox-paired`（`{pub, runner}`）。
 
 ### `fox-resource-pick`
 
@@ -244,8 +244,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/runners.ts`
 - DOM：light
-- 用途：Runner 分頁（也在未配對頁下方，FOX-105）：最上面是能力表 `fox-ability-matrix`（FOX-224；FOX-331：有 repo 開了雲端時，表前一行寫出是哪些 repo：有上線的 runner 能送雲端時，它們的 e2e 不看這裡的 E2E tests；連到 Tests 分頁看現在在哪裡跑），每台核准的 runner 一張 `fox-runner-card`（FOX-106：任意台數，依 owner 的順序；FOX-165：抓卡片握把拖拉（滑鼠、觸控）或用 Tab 聚焦卡片按 ↑／↓ 改順序（點一下聚焦的卡片不算），存到 hub 的 /order），agent 的排程順序 `fox-agent-order`（FOX-178），以及「Add runner」（`button.add-runner` 開關 `div.add-runner-panel`：新機器上的安裝步驟 `ol.install-steps` 與待核准清單；有 runner 在等時自己打開）：待核准的名稱預填 runner 的提示（`RUNNER_NAME` 或主機名稱，重名時 hub 加後綴），核准不取代任何一台；「與這個瀏覽器配對」開 `fox-pair`（FOX-59）。
-- 介面：property `fetch: Fetch | undefined`（測試用）、`pair?: (name: string, runner: RunnerId) => Promise<PairStart>`、`conn: DeviceConn`（runner 狀態與對 runner 的指令）、唯讀 `pending`、`paired`；method `load()`、`changed()`（hub 的 `{t:"runners"}` 提示）、`statusChanged()`（runner frame 變了）。
+- 用途：Runner 分頁（也在未配對頁下方，FOX-105）：最上面是能力表 `fox-ability-matrix`（FOX-224；FOX-331：有 repo 開了雲端時，表前一行寫出是哪些 repo：有上線的 runner 能送雲端時，它們的 e2e 不看這裡的 E2E tests；連到 Tests 分頁看現在在哪裡跑），每台核准的 runner 一張 `fox-runner-card`（FOX-106：任意台數，依 owner 的順序；FOX-165：抓卡片握把拖拉（滑鼠、觸控）或用 Tab 聚焦卡片按 ↑／↓ 改順序（點一下聚焦的卡片不算），存到 hub 的 /order），agent 的排程順序 `fox-agent-order`（FOX-178），以及「Add runner」（`button.add-runner` 開關 `div.add-runner-panel`：新機器上的安裝步驟 `ol.install-steps` 與待核准清單；有 runner 在等時自己打開）：待核准的名稱預填 runner 的提示（`RUNNER_NAME` 或主機名稱，重名時 hub 加後綴），核准不取代任何一台；「與這個瀏覽器配對」在 modal `dialog.pair-dialog` 裡開 `fox-pair`（FOX-59），配對完成自己關；Cancel、Esc 或離開分頁關掉時取消這次配對。
+- 介面：property `fetch: Fetch | undefined`（測試用）、`pair?: (name: string, runner: RunnerId, signal?: AbortSignal) => Promise<PairStart>`、`conn: DeviceConn`（runner 狀態與對 runner 的指令）、唯讀 `pending`、`paired`；method `load()`、`changed()`（hub 的 `{t:"runners"}` 提示）、`statusChanged()`（runner frame 變了）。
 
 ### `fox-session-list`
 

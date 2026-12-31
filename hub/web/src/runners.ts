@@ -73,15 +73,26 @@ export class FoxRunners extends HTMLElement {
 	}
 	#api: Api = api("/admin/api/runners");
 	/** Pairs this browser with that runner (FoxApp passes the connection's). */
-	pair?: (name: string, runner: RunnerId) => Promise<PairStart>;
+	pair?: (
+		name: string,
+		runner: RunnerId,
+		signal?: AbortSignal,
+	) => Promise<PairStart>;
 	/** The page's connection: runner status, and commands to a runner. */
 	#conn?: DeviceConn;
 	set conn(c: DeviceConn) {
 		this.#conn = c;
 		this.statusChanged();
 	}
-	/** The pairing card, while one runner is being paired from here. */
 	readonly #pairCard = el("fox-pair");
+	readonly #pairCancel = el("button", {}, "Cancel");
+	/** In the page only while open. */
+	readonly #pairDialog = el(
+		"dialog.pair-dialog",
+		{},
+		this.#pairCard,
+		this.#pairCancel,
+	);
 	#pending: PendingRunner[] = [];
 	#paired: PairedRunner[] = [];
 	/** Errors and form problems (FOX-86); a reload clears the error, not a form's. */
@@ -185,6 +196,14 @@ export class FoxRunners extends HTMLElement {
 			),
 		);
 		this.addEventListener("fox-runner-pair", (e) => this.#showPair(e.detail));
+		this.#pairCancel.onclick = () => this.#pairDialog.close();
+		this.#pairCard.addEventListener("fox-paired", () =>
+			this.#pairDialog.close(),
+		);
+		this.#pairDialog.addEventListener("close", () => {
+			this.#pairCard.cancel();
+			this.#pairDialog.remove();
+		});
 		// A card's command to its runner (login, auto-start) failed, or one worked.
 		this.addEventListener("fox-runner-error", (e) =>
 			this.#toasts.error(e.detail),
@@ -215,6 +234,10 @@ export class FoxRunners extends HTMLElement {
 		await this.load();
 		const refused = done.find((d) => d.status === "rejected");
 		if (refused) this.#toasts.error((refused.reason as Error).message);
+	}
+
+	disconnectedCallback() {
+		this.#pairDialog.close();
 	}
 
 	connectedCallback() {
@@ -620,7 +643,7 @@ export class FoxRunners extends HTMLElement {
 		);
 	}
 
-	/** 「與這個瀏覽器配對」: the pairing card for that runner, over the cards. */
+	/** 「與這個瀏覽器配對」: the pairing card for that runner, in a modal dialog. */
 	#showPair(id: RunnerId) {
 		const pair = this.pair;
 		if (!pair) return;
@@ -628,9 +651,9 @@ export class FoxRunners extends HTMLElement {
 		card.runner = id;
 		card.runnerName = this.#conn?.nameOf(id) ?? id;
 		card.online = true;
-		card.pair = (name) => pair(name, id);
-		card.addEventListener("fox-paired", () => card.remove(), { once: true });
-		this.prepend(card);
+		card.pair = (name, signal) => pair(name, id, signal);
+		this.append(this.#pairDialog);
+		this.#pairDialog.showModal();
 	}
 
 	async #act(f: () => Promise<unknown>) {

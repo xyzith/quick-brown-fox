@@ -8,6 +8,7 @@ import {
 	type DeviceConnOptions,
 	isRead,
 	Keepalive,
+	type PairingCommand,
 	PING_MS,
 	type ReadType,
 	type RunnerId,
@@ -89,7 +90,7 @@ export class BrowserConn extends DeviceConn {
 	 */
 	onCommand?: () => void;
 
-	override command<K extends Exclude<CommandType, "pair.request">>(
+	override command<K extends Exclude<CommandType, PairingCommand>>(
 		type: K,
 		body: CommandBodies[K],
 		timeoutMs?: number,
@@ -99,9 +100,9 @@ export class BrowserConn extends DeviceConn {
 		return super.command(type, body, timeoutMs, target);
 	}
 
-	override pair(name: string, runner: RunnerId) {
+	override pair(name: string, runner: RunnerId, signal?: AbortSignal) {
 		this.onCommand?.();
-		return super.pair(name, runner);
+		return super.pair(name, runner, signal);
 	}
 
 	/** A read checks the link for as long as it waits. */
