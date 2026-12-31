@@ -199,7 +199,7 @@ describe("a ticket session's sandbox (FOX-316)", () => {
 			cache:
 				'mkdir -p "$HOME/.npm/_cacache" && echo x > "$HOME/.npm/_cacache/x"',
 			transcript:
-				'mkdir -p "$HOME/.claude/projects/p" && echo x > "$HOME/.claude/projects/p/x.jsonl"',
+				'echo x > "$HOME/.claude/projects/$(pwd -P | sed "s/[^A-Za-z0-9]/-/g")/x.jsonl"',
 			commit:
 				"git add . && git commit -qm 'add the work' && git rev-parse HEAD",
 			progress: '"$FOX_RUNNER_BIN" ticket progress "half way there"',
