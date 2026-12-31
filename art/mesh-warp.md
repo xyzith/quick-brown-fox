@@ -1,6 +1,6 @@
 # 網格變形：Brom Fox 的檔案和數字
 
-做法本身（哪裡可以拉伸、不動的部分要剛好是 0、節奏、取樣、和原圖比對、哪些沒試過）寫在 runner 給每個 Claude session 的 skill `fox-art:animation` 的 Mesh warp 和 A finished picture with moving pieces 兩節（原文在 `runner/prompts/art/skills/animation/SKILL.md`）。動手前先讀；這裡只寫 Brom Fox 的部分。要新的姿勢圖時直接畫一張；側面的走路、跑步等大動作用 `art/sprite-animation.md` 的拆件骨架。
+做法本身（哪裡可以拉伸、不動的部分要剛好是 0、節奏、取樣、和原圖比對、哪些沒試過）寫在 runner 給每個 Claude session 的 skill `fox-art:animation` 的 Mesh warp、Tail and other soft parts、Blinking 和 A finished picture with moving pieces 幾節（原文在 `runner/prompts/art/skills/animation/SKILL.md`）。動手前先讀；這裡只寫 Brom Fox 的部分。要新的姿勢圖時直接畫一張；側面的走路、跑步等大動作用 `art/sprite-animation.md` 的拆件骨架。
 
 ## 深呼吸（`art/characters/brom-fox/breath/`）
 

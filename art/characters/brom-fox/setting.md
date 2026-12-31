@@ -108,6 +108,10 @@ Quick Brown Fox 的看板娘。參考圖：同資料夾的 `reference.webp`（�
 - 尾巴在開始後 400 ms 擺一次，尾尖 8 度，比尾根晚。靴子、腿和裙襬完全不動。
 - 呼吸的數字（含時間）在同資料夾的 `breath/keys.js`，網格在 `breath/mesh.js`，零件在 `poses/src/` 的 `done-*.webp`；`node art/characters/brom-fox/motion/export.mjs` 重新產出。哪一塊怎麼動見 `art/mesh-warp.md`，它也指到通用做法。
 
+## 影子
+
+所有的圖都不畫影子，由頁面畫（FOX-337）。站和坐的寬度、位置、濃淡在 `hub/web/assets/app.css` 的 `.mascot-shadow`；跑步騰空時縮小變淡的比例在 `hub/web/src/mascot.ts`，移動時影子在格子裡的位置在 `hub/web/src/mascot-moves.ts` 的 `FEET`。通用做法見 skill `fox-art:animation` 的 Shadow。
+
 ## 奔跑圖
 
 `hub/web/assets/fox/run.webp`：側面朝右，衝刺的跑法（FOX-294，owner 在第 1 輪選 3 號並定案；動態模糊是 FOX-311 加的，owner 在第 2 輪選 3 號；側臉的頭和跟著步伐動的身體是 FOX-335，owner 在第 3 輪選 7 號並定案）。朝左的是 `run-left.webp`，規格相同，見「朝左的圖」。

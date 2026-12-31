@@ -1,6 +1,6 @@
 ---
 name: technique
-description: Before making or planning any picture or animation of a character, a scene or an object (a pose, a walk, breathing) - which technique to use, and how to write the drawing prompt.
+description: Before making or planning any picture or animation of a character, a scene or an object (a pose, a walk, breathing, a blink, a shadow) - which technique to use, and how to write the drawing prompt.
 ---
 
 # Choosing the technique, writing the drawing prompt
@@ -19,19 +19,20 @@ Go through the ticket resource by resource and choose for each one before anythi
 | Technique | Good for | Weakness | Status |
 |---|---|---|---|
 | Draw one picture directly | a single pose, a background, one piece of a figure | every picture comes out a little different | done, works |
-| Edit an existing picture in one place | another gaze or expression, the rest unchanged | two changes asked for at once: often only one comes out right | done, works |
+| Edit an existing picture in one place | another gaze or expression, closed eyes for a blink | two changes asked for at once: often only one comes out right; pixels elsewhere may change too, so use only the changed patch | done, works |
 | Draw every cell of an animation separately | not advised for animation | clothes and hands differ from cell to cell, the front and the back foot get mixed up; more cells only flicker more | done, failed |
 | Pieces on a skeleton (rig) | walking, running, braking seen from the side; any big movement | turning round or another view needs extra drawings | done, works |
-| One picture and a mesh warp | breathing, nodding, other small movements in the same pose | cannot change the pose, cannot show what was hidden | done, works |
-| A finished picture and a few moving pieces | typing while standing or sitting | when a piece is moved, its joint coordinates have to move with it | done, works |
+| One picture and a mesh warp | breathing, other small movements in the same pose | cannot change the pose, cannot show what was hidden | done, works |
+| A finished picture and a few moving pieces | typing while standing or sitting, a swinging tail behind a still body, waving, stretching the arms | when a piece is moved, its joint coordinates have to move with it | done, works |
 | AI video cut into cells | see "Never tried" | see "Never tried" | never tried |
 | 3D model rendered to sprites | see "Never tried" | see "Never tried" | never tried |
 
 In short:
 
 - A new pose, one picture → draw it directly, with the reference image attached.
-- The same picture with only the eyes or the expression changed → edit the existing picture.
-- A few cells that differ from each other in one place only (a blink) → edit the existing picture once per state. This needs no program.
+- The same picture with only the eyes or the expression changed → edit the existing picture and lay only the changed patch on the original.
+- A blink → have only the eyes of the finished picture closed, cut out that patch and lay it on the original: Blinking in `fox-art:animation`. This needs no program.
+- A shadow on the ground → not in any picture; the program that shows the character draws it: Shadow in `fox-art:animation`.
 - Standing and breathing → mesh warp of the finished picture.
 - Walking or running seen from the side → pieces on a skeleton.
 - Not one drawing per cell for an animation: each drawing is made anew, so the hem, the sleeves and the hands change in every cell and it flickers. With pieces or a warp every cell uses the same drawing, so nothing can change by itself.
@@ -65,13 +66,14 @@ Words about sides go wrong often ("facing left, the fringe over the other eye"):
 
 - One piece per picture, drawn whole: an arm or a leg is one piece from its round top to the hand or the boot, straight, with the elbow or the knee not bent. The program bends it.
 - A plain background of one colour that appears nowhere on the character, so that it can be cut out. Name the colour with its hex value. (A cream coat on white cannot be cut out; light blue-grey worked.)
-- Flat colours, no shadows and no folds: the piece is going to turn, and a painted shadow turns with it.
-- One good drawing per piece is enough: two were drawn of each, and all of them were usable the first time.
+- Flat colours, no shadows, no folds and no ribbing (cuffs and collars get it from the reference image unless the prompt forbids it): the piece is going to turn, and a painted shadow turns with it.
+- One good drawing per piece is enough: for the first set two were drawn of each, and all were usable the first time. Later ones that had to fit in between others (a neck, a head for the other side) took more tries: put them together and look before you go on.
+- Which pieces a side view needs, the neck among them: Pieces on a skeleton in `fox-art:animation`.
 
 An arm, as an example. Put your character's own clothes, colours, style and background colour in:
 
-> The attached pictures show the character; the piece must match the character exactly in design, proportions and line art. Draw ONE arm only, in side view: the whole arm in its coat sleeve, hanging perfectly straight down, elbow not bent, a round shoulder at the top end, a closed fist at the bottom end. Do NOT draw the head, the body, the other arm, the legs or anything held in the hand. STYLE: clean 2D Japanese anime cel art, thin even dark brown outline, plain flat colours, NO shading, NO shadow tone, no folds, no gradients, no gloss. Closed clean outline all around. BACKGROUND: one plain uniform light blue-grey (#D0D8E0), nothing else in the picture: no ground, no shadow, no text, no labels, no other body parts. This is ONE cut-out puppet piece for a paper-doll animation, drawn alone, large and centred, fully inside the picture with free space around it.
+> The attached pictures show the character; the piece must match the character exactly in design, proportions and line art. Draw ONE arm only, in side view: the whole arm in its coat sleeve, hanging perfectly straight down, elbow not bent, a round shoulder at the top end, a closed fist at the bottom end. Do NOT draw the head, the body, the other arm, the legs or anything held in the hand. STYLE: clean 2D Japanese anime cel art, thin even dark brown outline, plain flat colours, NO shading, NO shadow tone, no folds, no ribbing, no gradients, no gloss. Closed clean outline all around. BACKGROUND: one plain uniform light blue-grey (#D0D8E0), nothing else in the picture: no ground, no shadow, no text, no labels, no other body parts. This is ONE cut-out puppet piece for a paper-doll animation, drawn alone, large and centred, fully inside the picture with free space around it.
 
 ### Editing an existing picture
 
-Attach the picture itself as the base, say the one thing that changes, and say that all the rest stays exactly as it is. Moving only the pupils keeps the face and the hair, but may be a change of one pixel at the size it is shown; look at it at that size, and turn the head a little as well (a draw of its own) when it cannot be seen.
+Attach the picture itself as the base, say the one thing that changes, and say that all the rest stays exactly as it is. Do not trust that it did: cut the changed patch out and lay it on the original. Moving only the pupils keeps the face and the hair, but may be a change of one pixel at the size it is shown; look at it at that size, and turn the head a little as well (a draw of its own) when it cannot be seen.
