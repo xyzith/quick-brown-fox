@@ -740,6 +740,7 @@ const READS = [
 	"session.history",
 	"repo.lore",
 	"repo.read",
+	"repo.gallery",
 ] as const;
 
 /** The commands `DeviceConn.read` takes. */

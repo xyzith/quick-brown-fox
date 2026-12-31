@@ -9,11 +9,8 @@ import { copyCodeOnClick } from "./code-copy.ts";
 import type { BrowserConn } from "./conn.ts";
 import { busyUntil, el, showText } from "./dom.ts";
 import { renderMarkdown } from "./markdown.ts";
-import { runnerFor } from "./repos.ts";
+import { READ_TIMEOUT_MS, runnerFor } from "./repos.ts";
 import type { ToastFeed } from "./toast-feed.ts";
-
-/** Its first read may clone the repo on the runner. */
-const READ_TIMEOUT_MS = 180_000;
 
 /**
  * <fox-lore>: the Lore section of a repo's page (FOX-305), read only: the

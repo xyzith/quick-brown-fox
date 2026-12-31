@@ -8,6 +8,7 @@ import {
 	IMAGE_MAX_COUNT,
 	type ImageAttachment,
 	imageProblem,
+	type MotionImage,
 } from "./images.ts";
 import { isRepoConfig, type RepoConfig } from "./repo-config.ts";
 import { isRunnerId, type RunnerId } from "./runner-id.ts";
@@ -442,17 +443,58 @@ export interface RepoLoreFiles {
 	files: string[];
 }
 /**
- * One file of it: a .md under lore/ or a character's
- * `art/characters/<name>/reference.webp`; the runner refuses anything else.
+ * One file of it, or of the repo's gallery: `openLore` in
+ * `runner/src/lore.ts` says which; the runner refuses anything else.
  */
 export interface RepoRead {
 	repo: string;
 	path: string;
+	/** Read from this commit (`RepoGallery.commit`) instead of the branch as it is now. */
+	commit?: string;
+	/** Answer with this piece (from 0) of the file's JSON, a `RepoFilePart`: for what is too big for one answer. */
+	part?: number;
 }
 /** `picture`: the path of the reference picture that goes with a character's .md. */
 export type RepoFile =
 	| { text: string; picture?: string }
-	| { image: ImageAttachment };
+	| { image: ImageAttachment }
+	| MotionImage;
+export interface RepoFilePart {
+	piece: string;
+	pieces: number;
+}
+
+/** What a listed repo's page shows of its characters and art (FOX-354). */
+export interface RepoGalleryRead {
+	repo: string;
+}
+export interface RepoGallery {
+	/** The base branch's commit it was read from. */
+	commit: string;
+	/** Everyone under lore/characters/ or art/characters/, by id. */
+	characters: GalleryCharacter[];
+	/** The items of art/gallery.json, in its order. */
+	items: GalleryItem[];
+	/** What is wrong with art/gallery.json; the entries named are not in `items`. */
+	problems: string[];
+}
+/** Its files are paths, there only when the repo has them. */
+export interface GalleryCharacter {
+	/** Its folder's or file's name. */
+	id: string;
+	name: string;
+	lore?: string;
+	setting?: string;
+	picture?: string;
+}
+export interface GalleryItem {
+	title: string;
+	path: string;
+	/** A `GalleryCharacter`'s id. */
+	character?: string;
+	/** The picture is a sheet, its frames in one row: each one's width in pixels and time, or a time each. */
+	frame?: { width: number; ms: number | number[] };
+}
 
 /**
  * 驗收: merge the ticket's handed-in branch into its repo's base on the runner,
@@ -535,6 +577,7 @@ export interface CommandBodies {
 	"repo.init": RepoInit;
 	"repo.lore": RepoLore;
 	"repo.read": RepoRead;
+	"repo.gallery": RepoGalleryRead;
 	"agent.add": AgentAdd;
 	"agent.delete": AgentDelete;
 	"agent.label": AgentLabel;
@@ -827,7 +870,25 @@ const parsers: {
 	"repo.read": (o) => {
 		const repo = str(o, "repo", 200);
 		const path = str(o, "path", 1000);
-		return repo && path ? { repo, path } : "repo.read needs repo and path";
+		if (!repo || !path) return "repo.read needs repo and path";
+		const { commit, part } = o;
+		if (
+			commit !== undefined &&
+			!(typeof commit === "string" && /^[0-9a-f]{40}$/.test(commit))
+		)
+			return "repo.read: commit must be a full commit id";
+		if (part !== undefined && !isCount(part))
+			return "repo.read: part must be a whole number from 0";
+		return {
+			repo,
+			path,
+			...(commit === undefined ? {} : { commit }),
+			...(part === undefined ? {} : { part }),
+		};
+	},
+	"repo.gallery": (o) => {
+		const repo = str(o, "repo", 200);
+		return repo ? { repo } : "repo.gallery needs repo";
 	},
 	"session.history": (o) => {
 		const { sessionId, before } = o;

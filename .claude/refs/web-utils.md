@@ -336,6 +336,18 @@
 - 簽名：`new HubValue(box: HTMLInputElement)`；`value: string`、`follow(hubs: string): void`、`changed: boolean`
 - 用途：顯示 hub 或 runner 的值、又能編輯的輸入框（FOX-303）：沒改過的框跟著新值走，改過的保留打的字；`changed` 是有東西要存（停用的框永遠沒有）。勾選框的值是 "true"／"false"。
 
+### `cutSheet`
+
+- 檔案：`hub/web/src/sheet.ts`
+- 簽名：`cutSheet(src: string, frame: {width: number; ms: number | number[]}): Promise<Animation<PictureLink>>`
+- 用途：把一張橫排的逐格圖（FOX-354）切成 `fox-animation` 能播的格；圖寬不是整數格、或時間的數量和格數不同就丟錯。
+
+### `readMotion`
+
+- 檔案：`hub/web/src/motion-player.ts`
+- 簽名：`readMotion(text: string, src: (name: string) => string): Promise<LoadedMotion>`
+- 用途：同 `loadMotion`，但動作資料的 JSON 已經在手上（`text`）。
+
 ### `loadMotion`
 
 - 檔案：`hub/web/src/motion-player.ts`

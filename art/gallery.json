@@ -1,0 +1,22 @@
+{
+	"items": [
+		{"title": "Standing", "path": "art/characters/brom-fox/loops/src/rest.webp", "character": "brom-fox"},
+		{"title": "Standing, breathing", "path": "hub/web/assets/fox/motion/idle.json", "character": "brom-fox"},
+		{"title": "Working", "path": "hub/web/assets/fox/motion/working.json", "character": "brom-fox"},
+		{"title": "Working: reading papers", "path": "hub/web/assets/fox/motion/working-papers.json", "character": "brom-fox"},
+		{"title": "Working: thinking", "path": "hub/web/assets/fox/motion/working-think.json", "character": "brom-fox"},
+		{"title": "Working: sitting, facing left", "path": "hub/web/assets/fox/motion/working-sitl.json", "character": "brom-fox"},
+		{"title": "Working: sitting, facing right", "path": "hub/web/assets/fox/motion/working-sitr.json", "character": "brom-fox"},
+		{"title": "Asking", "path": "hub/web/assets/fox/motion/asking.json", "character": "brom-fox"},
+		{"title": "Done", "path": "hub/web/assets/fox/motion/done.json", "character": "brom-fox"},
+		{"title": "Blocked", "path": "hub/web/assets/fox/motion/blocked.json", "character": "brom-fox"},
+		{"title": "Walking", "path": "hub/web/assets/fox/walk.webp", "character": "brom-fox", "frame": {"width": 512, "ms": 83}},
+		{"title": "Running", "path": "hub/web/assets/fox/run.webp", "character": "brom-fox", "frame": {"width": 512, "ms": 50}},
+		{"title": "Starting to walk", "path": "hub/web/assets/fox/start.webp", "character": "brom-fox", "frame": {"width": 512, "ms": [90, 85, 83]}},
+		{"title": "Stopping", "path": "hub/web/assets/fox/stop.webp", "character": "brom-fox", "frame": {"width": 512, "ms": [83, 90, 100, 100]}},
+		{"title": "Braking", "path": "hub/web/assets/fox/brake.webp", "character": "brom-fox", "frame": {"width": 512, "ms": [60, 70, 80, 100, 120, 70, 80, 90, 100, 160]}},
+		{"title": "Turning", "path": "hub/web/assets/fox/turn-right.webp", "character": "brom-fox", "frame": {"width": 512, "ms": [60, 70, 70, 80, 80]}},
+		{"title": "Fox theme background, wide", "path": "hub/web/assets/fox/bg-wide.webp"},
+		{"title": "Fox theme background, tall", "path": "hub/web/assets/fox/bg-tall.webp"}
+	]
+}

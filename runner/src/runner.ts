@@ -18,6 +18,7 @@ import {
 	parseCommandBody,
 	RERUN_MS,
 	type Repo,
+	type RepoGalleryRead,
 	type RepoInit,
 	type RepoLore,
 	type RepoRead,
@@ -1117,6 +1118,8 @@ export class Runner {
 				return this.repos.lore(body as RepoLore);
 			case "repo.read":
 				return this.repos.readFile(body as RepoRead);
+			case "repo.gallery":
+				return this.repos.gallery(body as RepoGalleryRead);
 			case "agent.add":
 				return this.agents.addAgent(body as AgentAdd);
 			case "agent.label":

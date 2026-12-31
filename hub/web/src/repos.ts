@@ -219,6 +219,9 @@ export function newRepoSettings(d: FormData): RepoSettings {
 /** How long a runner may take to make a new repo (git ls-remote, init, push). */
 const INIT_TIMEOUT_MS = 5 * 60_000;
 
+/** For a read of a repo's files: the first one may clone the repo on the runner. */
+export const READ_TIMEOUT_MS = 180_000;
+
 /** The first runner online in the owner's order that handles `repo` (FOX-149). */
 export const runnerFor = (conn: BrowserConn, repo: string) =>
 	runnersInOrder(conn.runners, conn.order).find(

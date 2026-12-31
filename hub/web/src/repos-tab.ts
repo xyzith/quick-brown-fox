@@ -16,6 +16,7 @@ import type { BrowserConn } from "./conn.ts";
 import "./diff-view.ts";
 import { answer, busyUntil, el, reconcile, setText } from "./dom.ts";
 import { formText } from "./form.ts";
+import "./gallery.ts";
 import "./lore.ts";
 import {
 	createRepo,
@@ -78,8 +79,8 @@ export class FoxRepos extends HTMLElement {
 	/** The repo whose settings the boxes hold (filled once per repo, so a reload never eats typing). */
 	#filled?: string;
 	#loads = 0;
-	/** The repo whose lore was asked for since the page was opened. */
-	#loreOf?: string;
+	/** The repo whose lore and gallery were asked for since the page was opened. */
+	#readOf?: string;
 	readonly #toasts = new ToastFeed(this);
 	readonly #cards = new Map<string, HTMLAnchorElement>();
 	readonly #list = el("div.runner-cards.repo-list.card-grid");
@@ -105,6 +106,7 @@ export class FoxRepos extends HTMLElement {
 		el("fox-tag", {}, "Claude cloud"),
 	);
 	readonly #lore = el("fox-lore");
+	readonly #gallery = el("fox-gallery");
 	readonly #url = el("input", { name: "url", required: true });
 	readonly #deploy = el("textarea.repo-deploy", { name: "deploy", rows: "12" });
 
@@ -258,7 +260,14 @@ export class FoxRepos extends HTMLElement {
 			this.#delete,
 		);
 		this.#lore.toasts = this.#toasts;
-		this.#detail.append(back, form, this.#lore, this.#deleteCard);
+		this.#gallery.toasts = this.#toasts;
+		this.#detail.append(
+			back,
+			form,
+			this.#lore,
+			this.#gallery,
+			this.#deleteCard,
+		);
 	}
 
 	/** Delete the open repo (FOX-134), then back to the list. */
@@ -449,7 +458,7 @@ export class FoxRepos extends HTMLElement {
 			this.#toggleWriter(false);
 		}
 		this.#open = name;
-		this.#loreOf = undefined;
+		this.#readOf = undefined;
 		this.#render();
 		void this.load();
 	}
@@ -484,10 +493,12 @@ export class FoxRepos extends HTMLElement {
 		if (this.#open === undefined) return;
 		this.#deleteCard.hidden = !open;
 		this.#lore.hidden = !open;
+		this.#gallery.hidden = !open;
 		this.#cloud.hidden = !open?.cloud;
-		if (open && this.conn && this.#loreOf !== open.name) {
-			this.#loreOf = open.name;
+		if (open && this.conn && this.#readOf !== open.name) {
+			this.#readOf = open.name;
 			this.#lore.show(this.conn, open.name);
+			this.#gallery.show(this.conn, open.name);
 		}
 		setText(this.#title, this.#open);
 		setText(

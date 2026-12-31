@@ -1,6 +1,6 @@
 ---
 name: onboarding
-description: What a repo needs to work with Quick Brown Fox (the ticket system) - .fox/test-unit and test-e2e (TAP, --list, file arguments, FOX-N ACn tags), worktree-setup, accept-check, lore/ (background knowledge), the owner's Repos settings and deploy script. Load when a .fox script is missing or has to be written, or to set up lore/.
+description: What a repo needs to work with Quick Brown Fox (the ticket system) - .fox/test-unit and test-e2e (TAP, --list, file arguments, FOX-N ACn tags), worktree-setup, accept-check, lore/ (background knowledge), art/gallery.json (what the repo's page shows), the owner's Repos settings and deploy script. Load when a .fox script is missing or has to be written, or to set up lore/ or art/gallery.json.
 ---
 
 # Connecting a repo to Quick Brown Fox
@@ -17,6 +17,7 @@ If your ticket does not ask for these files and one you need is missing, do not 
 | `.fox/accept-check` | committed in the repo | only if Accept should check the merged result before it pushes |
 | `AGENTS.md` | the repo's root | recommended: the repo's own rules, which ticket sessions follow |
 | `lore/` | committed in the repo | only if the repo has background knowledge to keep: characters, a world, terms |
+| `art/gallery.json` | committed in the repo | only if the repo's page should show pictures and animations |
 | Name, Git URL, Path | the Repos tab of the Quick Brown Fox web page, by the owner | yes |
 | Deploy script | the repo's page in the Repos tab, by the owner | only if Accept should deploy something |
 
@@ -146,6 +147,38 @@ Nothing loads `lore/` by itself, so add one line to the repo's `AGENTS.md` that 
 The repo's page in the Repos tab shows these files, read only, as pushed on the base branch; a character's file is shown under `art/characters/<character>/reference.webp` when the repo has that picture.
 
 If the repo has a check on where documents may be, let it accept `lore/`.
+
+### Characters and `art/gallery.json` (optional)
+
+The repo's page in the Repos tab also shows its characters and art, as pushed on the base branch and read anew each time the page is opened. The repo owns all of it: Quick Brown Fox only shows and plays what is there. It knows nothing about any one repo, runs none of the repo's code or pages, and changes nothing. The places are the same in every repo and cannot be set:
+
+- `lore/characters/<character>.md`: who a character is (see above).
+- `art/characters/<character>/setting.md`: how the character looks and is drawn.
+- `art/characters/<character>/reference.webp`: its reference picture.
+- `art/style.md`: the drawing style.
+- `art/gallery.json`: which other pictures and animations the page shows.
+
+The documents are plain markdown, the pictures plain pictures: no field in them is there for Quick Brown Fox. What only the page needs goes in `art/gallery.json`, nowhere else.
+
+A character is a name under `lore/characters/` or `art/characters/`; one of the two is enough. The page calls it by the title of its `lore/` file, else by the folder's name. Opening it shows both texts, the reference picture and the entries of the list that name it. Entries that name no character stand in a section of their own, in the list's order.
+
+```json
+{
+	"items": [
+		{ "title": "Standing", "path": "art/characters/ash/standing.webp", "character": "ash" },
+		{ "title": "Breathing", "path": "assets/ash/breathing.json", "character": "ash" },
+		{ "title": "Walking", "path": "assets/ash/walk.webp", "character": "ash", "frame": { "width": 512, "ms": 83 } },
+		{ "title": "Harbour", "path": "assets/harbour.webp" }
+	]
+}
+```
+
+- `title`: what stands under the picture.
+- `path`: the file, from the repo's root; a committed file, not a link. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` is a picture; a `.json` is motion data (piece pictures in the same folder, moved by numbers), the format `ticket blocker --image FILE.json` takes. Nothing else can be listed.
+- `character` (optional): the character's file name under `lore/characters/` without `.md`, or its folder under `art/characters/`.
+- `frame` (only for a frame-by-frame animation: one picture with its frames in one row, left to right): `width` is one frame's width in pixels, `ms` how long a frame shows, one number for all or a list with one per frame. The picture's width must be a whole number of frames.
+
+An entry that is wrong, or whose file is missing, says so on the page; the others still show. A ticket that settles art (a new picture or animation, one moved or removed, other frame times) updates `art/gallery.json` in the same ticket.
 
 ### Ticket numbers
 

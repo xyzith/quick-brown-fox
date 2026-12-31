@@ -66,7 +66,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/animation.ts`
 - DOM：light（通用 widget 的例外：裡面的原生按鈕要用 app.css 的按鈕區塊，同 `fox-confirm`）
 - 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放；所有圖都載入後才開始走（FOX-340）。也播動作資料（FOX-341，`art/motion.md`）：用 `MotionPlayer` 畫在 canvas 上，上一格／下一格是一次一個時間點。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
-- 介面：property `image: MovingImage`（逐格動畫 `Animation<PagePicture>`，圖是資料或 hub 上的網址；或動作 `MotionImage<PictureLink>`，都是網址）、`alt: string`、`controls: boolean`，都在放進頁面前設好。
+- 介面：property `image: MovingImage`（逐格動畫 `Animation<PagePicture>`，圖是資料或 hub 上的網址；或動作 `MotionImage<PagePicture>`，JSON 和零件圖同樣是資料或網址）、`alt: string`、`controls: boolean`，都在放進頁面前設好。
 
 ### `fox-app`
 
@@ -188,7 +188,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/repos-tab.ts`
 - DOM：light
-- 用途：Repos 分頁（FOX-128，`#/repos`、`#/repos/<name>`）：repo 列表與 Add repo（name、Git URL、path 預設 `work/<name>`），以及單一 repo 的設定頁（path 只顯示、Git URL、Deploy script、Save）；新增與儲存都用這個瀏覽器的裝置金鑰簽 `repo.config`，送 `/admin/api/repos`。FOX-130 起兩頁都是 `.runner-card` 外觀的卡片：列表每個 repo 一張 `<a href="#/repos/<name>">`（`data-repo`；名字＋ Unsigned、Deploys／No deploy tag，下面分行 path 與 Git URL，長字換行），設定頁分基本資料卡、Deploy script 卡與 Delete 卡（FOX-134，`fox-confirm`；成功後回列表，被拒的原因由 toast 說）。FOX-131：Deploy script 卡有「Write with agent」（選 runner 後開一個寫 script 的對話），agent 的提案在同一張卡顯示說明與 diff（`fox-diff`），「Use proposal」填進輸入框、「Discard」丟掉。FOX-347：同一張卡的「Deploy on」選由哪台 runner 部署（空 = 執行工單的那台），和 script 一起簽。FOX-305：設定頁另有 `<fox-lore>`，每次打開都重讀。FOX-331：開了雲端的 repo 標題下有「Claude cloud」tag，連到 Tests 分頁（開關只在那裡）。
+- 用途：Repos 分頁（FOX-128，`#/repos`、`#/repos/<name>`）：repo 列表與 Add repo（name、Git URL、path 預設 `work/<name>`），以及單一 repo 的設定頁（path 只顯示、Git URL、Deploy script、Save）；新增與儲存都用這個瀏覽器的裝置金鑰簽 `repo.config`，送 `/admin/api/repos`。FOX-130 起兩頁都是 `.runner-card` 外觀的卡片：列表每個 repo 一張 `<a href="#/repos/<name>">`（`data-repo`；名字＋ Unsigned、Deploys／No deploy tag，下面分行 path 與 Git URL，長字換行），設定頁分基本資料卡、Deploy script 卡與 Delete 卡（FOX-134，`fox-confirm`；成功後回列表，被拒的原因由 toast 說）。FOX-131：Deploy script 卡有「Write with agent」（選 runner 後開一個寫 script 的對話），agent 的提案在同一張卡顯示說明與 diff（`fox-diff`），「Use proposal」填進輸入框、「Discard」丟掉。FOX-347：同一張卡的「Deploy on」選由哪台 runner 部署（空 = 執行工單的那台），和 script 一起簽。FOX-305、FOX-354：設定頁另有 `<fox-lore>` 與 `<fox-gallery>`，每次打開都重讀。FOX-331：開了雲端的 repo 標題下有「Claude cloud」tag，連到 Tests 分頁（開關只在那裡）。
 - 介面：property `key?: SigningKey`、`conn?: BrowserConn`；event `fox-open-session`（detail 是 session id）；method `show(name?)`（路由）、`load()`（每個 `{t:"repos"}` hint 也呼叫）。
 
 ### `fox-lore`
@@ -197,6 +197,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - DOM：light
 - 用途：repo 設定頁的 Lore 區塊（FOX-305，唯讀）：列出 repo 的 `lore/` 裡的 `.md`，點一個就在下面顯示 render 後的 markdown，角色檔上方有參考圖（有的話）。內容由第一台能用且處理這個 repo 的 runner 讀（簽名指令 `repo.lore`、`repo.read`），不經 hub 儲存；沒有這種 runner 時說明原因，等它上線自己再讀。
 - 介面：property `toasts?: ToastFeed`（放進頁面前設好；讀取失敗的原因）；method `show(conn, repo)`（從列表重新讀起）。
+
+### `fox-gallery`
+
+- 檔案：`hub/web/src/gallery.ts`
+- DOM：light
+- 用途：repo 設定頁的角色與美術區塊（FOX-354，唯讀）：每個角色一張卡（參考圖、名字），點開在下面顯示參考圖、`art/gallery.json` 裡屬於它的圖和動畫、lore 與 setting 兩份文字；不屬於角色的圖在「Other art」，照清單順序。動畫用 `fox-animation`（動作資料直接播，整列的逐格圖先用 `cutSheet` 切格）。內容由 runner 讀（簽名指令 `repo.gallery`、`repo.read`），不經 hub 儲存；檔案一次讀一個，讀不到的在自己的位置寫出路徑和原因。
+- 介面：property `toasts?: ToastFeed`（放進頁面前設好）；method `show(conn, repo)`（重新讀起，沒有角色是開著的）。
 
 ### `fox-concepts`
 

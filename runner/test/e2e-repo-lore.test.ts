@@ -6,22 +6,17 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, before, describe, test } from "node:test";
+import { GALLERY_REPO as APP, galleryWorld } from "./fixtures/repo-gallery.ts";
 import {
-	type RepoWorld,
-	repoAdded,
 	repoClone,
 	repoDevice,
-	repoRunner,
 	repoSetup,
 	repoTeardown,
-	repoWorld,
 } from "./fixtures/repo-world.ts";
 import { waitFor } from "./fixtures/util.ts";
 
-const APP = { name: "demo-app", path: "work/demo-app" };
 /** A picture of a real size (about 100 KB), not a one-pixel one. */
 const PICTURE = readFileSync(
 	new URL("../../art/characters/brom-fox/reference.webp", import.meta.url),
@@ -33,43 +28,16 @@ before(async () => {
 });
 afterEach(repoTeardown);
 
-async function put(dir: string, files: Record<string, string | Buffer>) {
-	for (const [file, data] of Object.entries(files)) {
-		await mkdir(dirname(join(dir, file)), { recursive: true });
-		await writeFile(join(dir, file), data);
-	}
-}
-
-/** A world whose repo has `files` on its pushed main, cloned on the runner. */
-async function loreWorld(
-	files: Record<string, string | Buffer>,
-	links: Record<string, string>,
-): Promise<RepoWorld> {
-	const w = await repoWorld({
-		clone: [APP.path],
-		seed: async (work) => {
-			await put(work, files);
-			for (const [at, to] of Object.entries(links)) {
-				await mkdir(dirname(join(work, at)), { recursive: true });
-				await symlink(to, join(work, at));
-			}
-		},
-	});
-	await repoAdded(w, { ...APP, url: w.up });
-	await repoRunner(w);
-	return w;
-}
-
 describe("a repo's Lore section (FOX-305)", () => {
 	test("the runner refuses a signed read of any other path, a link out of lore/, or a repo off the list, and its answer has none of the content [FOX-305 AC4]", async () => {
 		const secret = "SECRET-7431";
-		const w = await loreWorld(
+		const w = await galleryWorld(
 			{
 				"AGENTS.md": `${secret}\n`,
 				"lore/world.md": WORLD,
 				"lore/notes.txt": `${secret}\n`,
 				"art/characters/a/reference.webp": PICTURE,
-				"art/characters/a/setting.md": `${secret}\n`,
+				"art/characters/a/notes.md": `${secret}\n`,
 				"art/characters/a/pose.webp": `${secret}\n`,
 			},
 			{
@@ -104,7 +72,7 @@ describe("a repo's Lore section (FOX-305)", () => {
 			join(w.home, APP.path, "AGENTS.md"),
 			"lore/notes.txt",
 			"lore/link.md",
-			"art/characters/a/setting.md",
+			"art/characters/a/notes.md",
 			"art/characters/a/pose.webp",
 			"art/characters/../../AGENTS.md",
 			"art/characters/a/../../../AGENTS.md",

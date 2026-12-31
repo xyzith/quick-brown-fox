@@ -1182,3 +1182,33 @@ test("repo.lore and repo.read need a repo, repo.read a path too (FOX-305)", () =
 	])
 		assert.equal(parseCommandBody("repo.read", bad).ok, false);
 });
+
+test("repo.gallery needs a repo; repo.read takes a commit and a part", () => {
+	assert.deepEqual(parseCommandBody("repo.gallery", { repo: "app" }), {
+		ok: true,
+		body: { repo: "app" },
+	});
+	assert.equal(parseCommandBody("repo.gallery", {}).ok, false);
+	const read = {
+		repo: "app",
+		path: "art/a.png",
+		commit: "0a".repeat(20),
+		part: 0,
+	};
+	assert.deepEqual(parseCommandBody("repo.read", read), {
+		ok: true,
+		body: read,
+	});
+	for (const bad of [
+		{ commit: "main" },
+		{ commit: "--output=/srv/x" },
+		{ part: -1 },
+		{ part: 0.5 },
+		{ part: "0" },
+	])
+		assert.equal(
+			parseCommandBody("repo.read", { ...read, ...bad }).ok,
+			false,
+			JSON.stringify(bad),
+		);
+});

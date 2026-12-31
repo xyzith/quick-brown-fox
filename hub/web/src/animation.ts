@@ -16,7 +16,7 @@ import {
 	type PictureLink,
 } from "../../../shared/src/index.ts";
 import { el, icon, setText } from "./dom.ts";
-import { loadMotion, MotionPlayer } from "./motion-player.ts";
+import { loadMotion, MotionPlayer, readMotion } from "./motion-player.ts";
 
 /** A picture as the page has it: its data, or the hub's address of it (FOX-340). */
 export type PagePicture = ImageAttachment | PictureLink;
@@ -25,8 +25,8 @@ export type PagePicture = ImageAttachment | PictureLink;
 export const imageSrc = (i: PagePicture) =>
 	"url" in i ? i.url : `data:${i.mediaType};base64,${i.data}`;
 
-/** What moves: cells, or a motion, which the page only ever has as addresses. */
-export type MovingImage = Animation<PagePicture> | MotionImage<PictureLink>;
+/** What moves: cells, or a motion. */
+export type MovingImage = Animation<PagePicture> | MotionImage<PagePicture>;
 
 /** How many times longer everything takes while Slow is on. */
 const SLOW = 4;
@@ -180,9 +180,15 @@ export class FoxAnimation extends HTMLElement {
 
 	async #load(
 		canvas: HTMLCanvasElement,
-		{ motion, pictures }: MotionImage<PictureLink>,
+		{ motion, pictures }: MotionImage<PagePicture>,
 	) {
-		const loaded = await loadMotion(motion.url, (name) => pictures[name].url);
+		const src = (name: string) => imageSrc(pictures[name]);
+		const loaded = await ("url" in motion
+			? loadMotion(motion.url, src)
+			: readMotion(
+					new TextDecoder().decode(Uint8Array.fromBase64(motion.data)),
+					src,
+				));
 		const { width, height, keys } = loaded.motion;
 		if (this.controls) {
 			canvas.style.width = `${width}px`;

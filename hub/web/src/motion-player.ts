@@ -28,7 +28,15 @@ export async function loadMotion(
 ): Promise<LoadedMotion> {
 	const r = await fetch(url);
 	if (!r.ok) throw new Error(`Motion: ${url} answered ${r.status}`);
-	const motion = parseMotion(await r.text());
+	return readMotion(await r.text(), src);
+}
+
+/** Loads the pictures of the motion whose JSON is `text`, each from where `src` says. */
+export async function readMotion(
+	text: string,
+	src: (name: string) => string,
+): Promise<LoadedMotion> {
+	const motion = parseMotion(text);
 	const pieces = await Promise.all(
 		Object.entries(motion.pictures).map(
 			async ([name, { points, triangles }]): Promise<[string, Piece]> => {

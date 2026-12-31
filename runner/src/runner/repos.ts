@@ -6,6 +6,9 @@ import {
 	type Repo,
 	type RepoConfigCheck,
 	type RepoFile,
+	type RepoFilePart,
+	type RepoGallery,
+	type RepoGalleryRead,
 	type RepoInit,
 	type RepoLore,
 	type RepoLoreFiles,
@@ -19,14 +22,19 @@ import {
 	ticketRepoDir,
 } from "@fox/shared";
 import { oneAtATime } from "../accept.ts";
-import { type Lore, openLore } from "../lore.ts";
+import { fitting, type Lore, openLore } from "../lore.ts";
 import type { Runner } from "../runner.ts";
 import { envProblem } from "../self-check.ts";
 import { cloneRepo, initRepo } from "../sync.ts";
 
+/** One piece of a file's JSON: quoted again in the answer it at most doubles, and still fits MAX_EVENT. */
+const PIECE_CHARS = 400_000;
+
 /** The repo list as this runner has it: where each repo is, its clone and its signed settings. */
 export class Repos {
 	readonly #r: Runner;
+	/** The file being read in pieces, so not every piece reads it from git again; gone after its last one. */
+	#inPieces?: { key: string; json: string };
 
 	constructor(r: Runner) {
 		this.#r = r;
@@ -150,13 +158,39 @@ export class Repos {
 		return { files: (await this.#openLore(repo)).files };
 	}
 
-	/** One of them, or a character's reference picture; anything else is refused. */
-	async readFile({ repo, path }: RepoRead): Promise<RepoFile> {
-		return (await this.#openLore(repo)).read(path);
+	/** A listed repo's characters and what its art/gallery.json lists (FOX-354). */
+	async gallery({ repo }: RepoGalleryRead): Promise<RepoGallery> {
+		const files = await this.#openLore(repo);
+		return fitting("The gallery", await files.gallery());
 	}
 
-	/** Its lore as fox-sync has it now; cloned here first if need be. */
-	#openLore(name: string): Promise<Lore> {
+	/** A file `openLore` lets a page read, or one piece of it; anything else is refused. */
+	async readFile({
+		repo,
+		path,
+		commit,
+		part,
+	}: RepoRead): Promise<RepoFile | RepoFilePart> {
+		const read = async () => (await this.#openLore(repo, commit)).read(path);
+		if (part === undefined) return fitting(path, await read());
+		// Only at a given commit is the file the same for every piece.
+		const key = commit && JSON.stringify([repo, commit, path]);
+		const kept =
+			key && part && repoByName(repo, this.list) && this.#inPieces?.key === key
+				? this.#inPieces.json
+				: undefined;
+		const json = kept ?? JSON.stringify(await read());
+		const pieces = Math.ceil(json.length / PIECE_CHARS);
+		if (key && part + 1 < pieces) this.#inPieces = { key, json };
+		else if (key && this.#inPieces?.key === key) this.#inPieces = undefined;
+		return {
+			piece: json.slice(part * PIECE_CHARS, (part + 1) * PIECE_CHARS),
+			pieces,
+		};
+	}
+
+	/** Its lore and gallery as fox-sync has them now, or at `commit`; cloned here first if need be. */
+	#openLore(name: string, commit?: string): Promise<Lore> {
 		const r = repoByName(name, this.list);
 		if (!r) throw new Error("That repo is not on the repo list");
 		const dir = repoDir(r, this.root);
@@ -164,7 +198,7 @@ export class Repos {
 		return oneAtATime(dir, async () => {
 			const problem = await this.cloneProblem(name);
 			if (problem) throw new Error(problem);
-			return openLore(dir);
+			return openLore(dir, commit);
 		});
 	}
 
