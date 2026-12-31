@@ -48,17 +48,21 @@
 
 ## 看板娘的動作
 
-`art/characters/brom-fox/motion/export.mjs` 把 `breath/`、`poses/` 的位移函式轉成上面的格式，寫到 `hub/web/assets/fox/motion/`；用法寫在檔頭。角色專屬的算式只在 `art/`，輸出後只剩數字。
+`art/characters/brom-fox/motion/export.mjs` 把 `breath/`、`poses/` 的位移函式轉成上面的格式，`art/characters/brom-fox/loops/export.mjs` 把 `loops/` 的轉成同樣的格式，都寫到 `hub/web/assets/fox/motion/`；用法寫在檔頭。角色專屬的算式只在 `art/`，輸出後只剩數字。
 
 | 檔案 | 動作 |
 |---|---|
-| `done.json` | 完成的深呼吸，播一次 |
+| `idle.json` | 待命：呼吸，伸懶腰打哈欠（`loops/`） |
+| `working.json` | 站著打字（`loops/`） |
+| `asking.json` | 揮手（`loops/`） |
+| `done.json` | 完成的深呼吸播一次，之後站著眨眼 |
 | `blocked.json` | 瞪視、嘆氣、扠腰 |
 | `working-think.json` | 托下巴思考 |
 | `working-papers.json` | 翻看文件 |
 | `working-sitl.json`、`working-sitr.json` | 坐在地上打字（面向左、右），含坐下和站起來 |
 
-- 畫面的名稱就是原本畫格的檔名（`blocked-sigh-1`、`working-sitl-tail-2` 等），時間表在 `keys`，頁面不另外存一份。
-- 加 `--pictures DIR` 會另外把每個畫面用和播放器無關的方式畫成圖，用來檢查。
-- 網格每 16 px 一個點就夠：頁面大小時和逐格圖的平均差在 0.7/255 以內，8 px 沒有明顯更好。
-- 待命、站著打字、揮手還是逐格圖。
+- 時間表在 `keys`，頁面不另外存一份。`motion/export.mjs` 輸出的畫面名稱只是編號；`blocked-sigh-1` 這類名稱是它裡面時間表用的。
+- 尾巴擺動不是直線移動，所以每 110 ms 放一個時間點，中間才補間。
+- 眨眼是另外兩個時間點：同樣的畫面多蓋一張閉眼的零件，120 ms。換臉的零件前 1 ms 也放一個時間點，舊的才會跟著頭移到定位。
+- `motion/export.mjs` 加 `--pictures DIR` 會另外把每個畫面用和播放器無關的方式畫成圖，用來檢查（不含擺動的尾巴、眨眼和換上的表情）。
+- 網格每 16 px 一個點就夠（尾巴 8 px）：頁面大小時和逐格圖的平均差在 0.7/255 以內，8 px 沒有明顯更好。

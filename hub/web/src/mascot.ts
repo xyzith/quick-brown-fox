@@ -59,10 +59,7 @@ const motion = (name: string) =>
 	);
 
 /** Fetches all of `act`, so that it is there when she comes to it. */
-const fetchAct = (act: Act): Promise<unknown> =>
-	"motion" in act
-		? motion(act.motion)
-		: Promise.all([...new Set(act.cells.map(([name]) => name))].map(picture));
+const fetchAct = (act: Act): Promise<unknown> => motion(act.motion);
 
 /** Plays `cells` on `on`, each looking as `look` says. */
 function playCells(
@@ -105,11 +102,11 @@ export class FoxMascot extends HTMLElement {
 	#asking = false;
 	/** The pose on screen (or whose pictures are loading). */
 	#pose?: Pose;
-	/** Plays the motion on screen, if it is one. */
+	/** Plays the motion on screen, while she stands or sits. */
 	#player?: MotionPlayer;
 	/** What she does the next time she works (FOX-324). */
 	#act = nextAct(undefined, Math.random);
-	/** The pose's pictures, or .mascot-run while she moves. */
+	/** The motion's canvas, or .mascot-run while she moves. */
 	#her = el("div");
 	/** On the ground behind her as long as she is on screen (FOX-337): one for all she does, so that it never jumps or blinks. */
 	#shadow = el("div.mascot-shadow");
@@ -126,7 +123,6 @@ export class FoxMascot extends HTMLElement {
 	#restTimer?: ReturnType<typeof setTimeout>;
 	/** Every sheet, kept so that she can leave at once. */
 	#sheets?: HTMLImageElement[];
-	#frameTimer?: ReturnType<typeof setTimeout>;
 	#doneTimer?: ReturnType<typeof setTimeout>;
 
 	connectedCallback() {
@@ -329,7 +325,6 @@ export class FoxMascot extends HTMLElement {
 
 	/** The only one on screen from now on; the pose before it plays no further. */
 	#put(...now: HTMLElement[]) {
-		clearTimeout(this.#frameTimer);
 		this.#player?.stop();
 		this.#player = undefined;
 		this.#shadowRun?.cancel();
@@ -394,10 +389,7 @@ export class FoxMascot extends HTMLElement {
 		// While she works she does one thing after the other, about a minute each.
 		const working = pose === "working" && !rests;
 		const next = working ? () => void this.#show(pose) : undefined;
-		const play =
-			"motion" in act
-				? await this.#motion(act, rests, next)
-				: await this.#cells(act, rests, next);
+		const play = await this.#motion(act, rests, next);
 		if (pose !== this.#pose) return;
 		await this.#standUp();
 		if (pose !== this.#pose) return;
@@ -410,7 +402,7 @@ export class FoxMascot extends HTMLElement {
 
 	/** Loads a motion; what it returns puts it on screen. With `next` it plays about a minute, then calls it. */
 	async #motion(
-		{ motion: name, sits }: Extract<Act, { motion: string }>,
+		{ motion: name, sits }: Act,
 		still: boolean,
 		next?: () => void,
 	) {
@@ -426,38 +418,6 @@ export class FoxMascot extends HTMLElement {
 			this.#player = player;
 			this.#cast(sits, lasts(keys.slice(0, loop[0])));
 			player.start();
-		};
-	}
-
-	/** The same for cell pictures. */
-	async #cells(
-		{ cells }: Extract<Act, { cells: unknown }>,
-		still: boolean,
-		next?: () => void,
-	) {
-		const frames = still ? cells.slice(0, 1) : cells;
-		const names = [...new Set(frames.map(([name]) => name))];
-		const imgs = await Promise.all(names.map(picture));
-		const show = (name: string) => {
-			for (const [i, img] of imgs.entries())
-				img.classList.toggle("on", names[i] === name);
-		};
-		return () => {
-			show(names[0]);
-			this.#put(...imgs);
-			this.#cast(undefined, 0);
-			if (still) return;
-			let left = next ? roundsOf(lasts(frames)) : Infinity;
-			const play = (i: number) => {
-				if (i === frames.length) {
-					if (--left === 0) return next?.();
-					i = 0;
-				}
-				const [name, ms] = frames[i];
-				show(name);
-				this.#frameTimer = setTimeout(play, ms, i + 1);
-			};
-			play(0);
 		};
 	}
 }

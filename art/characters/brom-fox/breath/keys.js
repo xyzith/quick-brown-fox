@@ -1,22 +1,23 @@
-// The done pose's breath, one line per point in time: the chest first and wide, the head late and tipped back a little.
+// The done pose's breath, one line per point in time: the chest widens without lifting her and the head tips back, the eyes
+// closed; out in one short push with a nod, the eyes open and the eyebrow drawn down.
 //
-// ms: how long until the next line; the page moves smoothly between them (../motion/export.mjs). tween: the last ms of
-// it in which it does, where that is not what export.mjs works out from ms. In px of done.webp, up from its place: chest (and shoulders), arms, head; wide: how
-// far each side of the chest goes outward. In degrees, clockwise: tail (at the tip, which goes left and up), tilt
-// (the head around the nape). A head moved by whole px without a tilt
-// keeps its very pixels; a tilt resamples it, which only shows enlarged.
+// ms: how long until the next line; the page moves smoothly between them (../motion/export.mjs). In px of done-bare.webp,
+// up from its place: chest (and shoulders), arms, head; wide: how far each side of the chest goes outward. In degrees,
+// clockwise: tilt (the head around the nape). face: the pictures of ../poses/src/ laid over the head from this line on.
+
+/** The closed eye while she breathes in, and the look she keeps after it. */
+const SHUT = ["done-eye"];
+export const PROUD = ["done-brow", "done-smile"];
+
 export const BREATH = [
-	{ ms: 180, chest: 0, arms: 0, head: 0, tail: 0, wide: 0, tilt: 0 },
-	{ ms: 220, chest: 2.5, arms: 1.8, head: 0, tail: 0, wide: 0.7, tilt: 0 },
-	{ ms: 220, chest: 5, arms: 3.8, head: 1, tail: 0, wide: 1.4, tilt: 0 },
-	{ ms: 220, chest: 6.5, arms: 5, head: 3, tail: 0.4, wide: 2, tilt: -0.3 },
-	{ ms: 240, chest: 7, arms: 5.5, head: 5, tail: 1.2, wide: 2.3, tilt: -0.9 },
-	{ ms: 260, chest: 7, arms: 5.5, head: 7, tail: 2, wide: 2.4, tilt: -1.5 },
-	// The held breath goes out at once.
-	{ ms: 540, tween: 80, chest: 7, arms: 5.5, head: 7, tail: 2.6, wide: 2.4, tilt: -1.8 },
-	{ ms: 80, chest: 4, arms: 3, head: 7, tail: 2.8, wide: 1.3, tilt: -1.5 },
-	{ ms: 80, chest: 0.5, arms: 0.4, head: 3, tail: 2.6, wide: 0.2, tilt: -0.7 },
-	{ ms: 180, chest: -1.5, arms: -1.2, head: 0, tail: 1.6, wide: -0.3, tilt: 0 },
-	{ ms: 300, chest: -0.8, arms: -0.6, head: -1, tail: 0.5, wide: -0.1, tilt: 0.3 },
-	{ ms: 300, chest: 0, arms: 0, head: 0, tail: -0.3, wide: 0, tilt: 0 },
+	{ ms: 150, chest: 0, arms: 0, head: 0, wide: 0, tilt: -2, face: [] },
+	{ ms: 150, chest: 0, arms: 0, head: 0, wide: 0, tilt: -2, face: SHUT },
+	{ ms: 170, chest: 0.5, arms: 0.3, head: 0, wide: 1.1, tilt: -2.48, face: SHUT },
+	{ ms: 180, chest: 0.9, arms: 0.7, head: 0, wide: 1.9, tilt: -4.08, face: SHUT },
+	{ ms: 280, chest: 1, arms: 0.8, head: 0, wide: 2.2, tilt: -5.2, face: SHUT },
+	{ ms: 50, chest: 1, arms: 0.8, head: 0, wide: 2.2, tilt: -5.408, face: SHUT },
+	{ ms: 60, chest: 0, arms: 0, head: -0.5, wide: 0.7, tilt: -2, face: PROUD },
+	{ ms: 130, chest: -1, arms: -0.8, head: -2, wide: -0.6, tilt: 1.2, face: PROUD },
+	{ ms: 170, chest: -0.8, arms: -0.6, head: -2, wide: -0.5, tilt: 1.2, face: PROUD },
+	{ ms: 200, chest: -0.3, arms: -0.2, head: -0.7, wide: -0.2, tilt: -0.88, face: PROUD },
 ];

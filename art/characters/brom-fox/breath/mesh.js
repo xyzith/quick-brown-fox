@@ -1,7 +1,7 @@
-// The mesh over done.webp (560x800): which part of the picture follows which number of keys.js, and the drawing of
-// a bent mesh. All places are pixels of done.webp, y down. Between two parts the mesh stretches, so those stretches
+// The mesh over done-bare.webp (560x800): which part of the picture follows which number of keys.js, and the drawing of
+// a bent mesh. All places are pixels of done-bare.webp, y down. Between two parts the mesh stretches, so those stretches
 // lie where the picture is plain: the collar, the strip between the arms and the skirt's waist seam, the jacket below
-// the elbows, the inside of the tail. Everything else is moved as it is.
+// the elbows. Everything else is moved as it is.
 const STEP = 2; // px between the mesh's nodes
 
 /** The head, hair and ears end above this line, the shoulders begin below the second one. */
@@ -14,12 +14,6 @@ const ARMS = [[250, 336], [256, 346], [266, 357], [276, 364.5], [285, 364.5], [2
 const STILL = [[276, 412], [284, 404], [291, 385], [299, 366.5], [347, 366.5], [356, 385], [362, 404], [368, 412]];
 /** The middle of the chest and how far out `wide` is reached. */
 const MIDDLE = 313, HALF = 75;
-/** The tail turns around its root, the more the nearer to the tip. */
-const TAIL = { root: [250, 440], from: 445, tip: 604 };
-/** Right of this line (y, x) is no tail: the skirt's side and hem, then the leg. The turn fades out over the third number's px before it. */
-const BESIDE = [[425, 235, 8], [464, 223, 8], [476, 244, 8], [482, 253, 8], [498, 254, 2], [515, 257, 5], [532, 261, 10], [564, 265, 12], [590, 263, 12], [610, 260, 12]];
-/** Under the tip the picture is still again. */
-const UNDER = [606, 622];
 /** What a tilting head turns around. */
 const NAPE = [290, 219];
 
@@ -37,13 +31,7 @@ export const along = (line, at, k = 1) => {
 
 /** How far the point (x, y) of the picture moves in cell `k`: [right, down]. */
 export function move(k, x, y) {
-	if (y > 440 || x < 230) {
-		const beside = clamp((along(BESIDE, y) - x) / along(BESIDE, y, 2));
-		const t = clamp((y - TAIL.from + (TAIL.root[0] - x) * 0.3) / (TAIL.tip - TAIL.from));
-		const a = ((k.tail * Math.PI) / 180) * t * t * beside * smooth(425, 450, y) * (1 - smooth(...UNDER, y));
-		const [dx, dy] = [x - TAIL.root[0], y - TAIL.root[1]];
-		if (y > 440) return [dx * (Math.cos(a) - 1) - dy * Math.sin(a), dy * (Math.cos(a) - 1) + dx * Math.sin(a)];
-	}
+	if (y > 440) return [0, 0];
 	const top = along(ARMS, x), body = 1 - clamp((y - top) / (along(STILL, x) - top));
 	const up = mix(k.chest, k.arms, smooth(...CHEST, y)) * body;
 	const out = k.wide * Math.max(-1, Math.min(1, (x - MIDDLE) / HALF)) * body;

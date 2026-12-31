@@ -1,9 +1,7 @@
 import { manualLeft, type Ticket } from "../../../shared/src/index.ts";
 
-/** What the mascot does (FOX-288); each has its own pictures in hub/web/assets/fox/. */
+/** What the mascot does (FOX-288). */
 export type Pose = "blocked" | "asking" | "done" | "working" | "idle";
-/** A picture (file name without .webp) and how long it stays. */
-export type Frame = [picture: string, ms: number];
 
 /** How long she shows that a ticket is done. */
 export const DONE_MS = 30_000;
@@ -44,54 +42,23 @@ export class TicketWatch {
 	}
 }
 
-/** `n` times the same frames, one after the other. */
-const times = (n: number, frames: Frame[]): Frame[] =>
-	Array.from({ length: n }, () => frames).flat();
-
-/** What she does: cell pictures, or a motion (art/motion.md) of hub/web/assets/fox/motion/. */
-export type Act =
-	/** One round, played over and over. The pose rests on the first: all there is under reduced motion. */
-	| { cells: Frame[] }
-	/** The way she looks when she `sits`: her shadow lies under all of her then (FOX-337). */
-	| { motion: string; sits?: "left" | "right" };
+/** What she does: a motion (art/motion.md) of hub/web/assets/fox/motion/. */
+export type Act = {
+	motion: string;
+	/** The way she looks when she sits: her shadow lies under all of her then (FOX-337). */
+	sits?: "left" | "right";
+};
 
 /** What she does in a pose; the times are the owner's (art/characters/brom-fox/setting.md). */
 export const POSES: Record<Exclude<Pose, "working">, Act> = {
 	blocked: { motion: "blocked" },
-	asking: {
-		cells: [
-			...times(3, [
-				["asking", 100],
-				["asking-wave-1", 100],
-				["asking-wave-2", 200],
-				["asking-wave-1", 100],
-			]),
-			["asking", 3000],
-		],
-	},
+	asking: { motion: "asking" },
 	done: { motion: "done" },
-	idle: {
-		cells: [
-			["idle-rest", 9000],
-			["idle-mid", 220],
-			["idle", 1500],
-			["idle-mid", 220],
-		],
-	},
+	idle: { motion: "idle" },
 };
 
 /** Typing on her feet: also how she stands still while a ticket runs. */
-export const TYPING: Act = {
-	cells: [
-		...times(20, [
-			["working", 120],
-			["working-type-1", 120],
-			["working-type-2", 120],
-			["working-type-3", 120],
-		]),
-		["working-look", 1500],
-	],
-};
+export const TYPING: Act = { motion: "working" };
 
 /** What she does while a ticket runs, one after the other in any order (FOX-324). */
 export const ACTS: Act[] = [
@@ -108,9 +75,9 @@ export function nextAct(last: Act | undefined, random: () => number): Act {
 	return others[Math.floor(random() * others.length)];
 }
 
-/** How long cells or a motion's keys take together. */
-export const lasts = (all: (Frame | { ms: number })[]) =>
-	all.reduce((sum, one) => sum + ("ms" in one ? one.ms : one[1]), 0);
+/** How long a motion's keys take together. */
+export const lasts = (keys: { ms: number }[]) =>
+	keys.reduce((sum, { ms }) => sum + ms, 0);
 
 /** How many rounds of `ms` an act has while a ticket runs: as near to a minute as they come. */
 export const roundsOf = (ms: number) => Math.round(60_000 / ms);

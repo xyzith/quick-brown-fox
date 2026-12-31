@@ -691,8 +691,7 @@ fox-mascot .mascot {
 }
 /* She does not move then: half of her stays out of the way (FOX-313). */
 @media (prefers-reduced-motion: reduce) { fox-mascot .mascot { right: calc(var(--width) / -2); bottom: 0; } }
-fox-mascot .mascot :is(img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
-fox-mascot .mascot img:not(.on) { visibility: hidden; }
+fox-mascot .mascot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 /*
  * Her shadow on the ground (FOX-337), behind her. Lengths are px of her 560x800
  * pictures: under both feet when she stands, under all of her, tail included,

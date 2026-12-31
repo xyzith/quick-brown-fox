@@ -3,7 +3,7 @@
 //   node art/characters/brom-fox/brake/render.mjs                  writes hub/web/assets/fox/brake.webp
 //   node art/characters/brom-fox/brake/render.mjs --out FILE.webp  writes the sheet somewhere else
 //   node art/characters/brom-fox/brake/render.mjs --cells DIR      a preview: the last cells of the run, the brake
-//                                                                  and the working pose on one ground, a PNG per
+//                                                                  and the working pose (working*.webp) on one ground, a PNG per
 //                                                                  cell, and how far head, hip and feet move
 //   … --keys FILE.js                                               another movement than keys.js
 // --left (with any of them): the same going to the left, brake-left.webp. Her head is drawn for it, ../walk/head-left.png:
@@ -26,7 +26,7 @@ const { values } = parseArgs({ options: { out: { type: "string" }, cells: { type
 const url = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString("base64")}`;
 const parts = Object.fromEntries(["torso", "neck", "arm", "leg", "skirt", "tail"].map((n) => [n, url(`../run/${n}.png`, "image/png")]));
 parts.head = url(`../walk/head${values.left ? "-left" : ""}.png`, "image/png");
-const working = values.left ? [] : ["working", "working-type-1", "working-type-2", "working-type-3"].map((n) => url(`../../../../hub/web/assets/fox/${n}.webp`, "image/webp"));
+const working = values.left ? [] : ["working", "working-type-1", "working-type-2", "working-type-3"].map((n) => url(`${n}.webp`, "image/webp"));
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const { picture, cells, moves } = await page.evaluate(async ({ rig, gait, keys, parts, working, left }) => {

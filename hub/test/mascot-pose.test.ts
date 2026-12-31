@@ -75,37 +75,30 @@ const assets = new URL("../web/assets/fox/", import.meta.url);
 const motion = async (name: string) =>
 	parseMotion(await readFile(new URL(`motion/${name}.json`, assets), "utf8"));
 
-test("the done pose breathes once, about 3 s, and is back at the done picture for good", async () => {
+test("the done pose breathes once, holds, and then stands blinking", async () => {
 	const { keys, loop } = await motion("done");
-	assert.equal(loop, undefined);
-	assert.equal(keys[0].frame, "done");
-	assert.equal(keys.at(-1)?.frame, "done");
-	const ms = lasts(keys.slice(0, -1));
-	assert.ok(ms > 2500 && ms < 3500, `${ms} ms`);
+	assert.ok(loop);
+	assert.equal(loop[1], keys.length);
+	assert.equal(lasts(keys.slice(0, loop[0])), 1540 + 1900);
+	assert.equal(lasts(keys.slice(...loop)), 7500);
 });
 
 test("the blocked pose stares about 8 s, sighs, and is back at the stare", async () => {
 	const { keys, loop } = await motion("blocked");
 	assert.deepEqual(loop, [0, keys.length]);
-	assert.equal(keys[0].frame, "blocked");
-	assert.equal(keys[0].ms, 8000);
-	assert.equal(keys.at(-1)?.frame, "blocked");
+	assert.equal(keys.at(-1)?.frame, keys[0].frame);
 	assert.equal(lasts(keys), 11_780);
 });
 
 test("each working act plays whole rounds for about a minute", async () => {
 	assert.equal(ACTS.length, 5);
 	for (const act of ACTS) {
-		const { keys, loop } =
-			"motion" in act
-				? await motion(act.motion)
-				: { keys: act.cells, loop: undefined };
+		const { keys, loop } = await motion(act.motion);
 		const [from, to] = loop ?? [0, keys.length];
 		const round = lasts(keys.slice(from, to));
 		const ms = lasts(keys.slice(0, from)) + round * roundsOf(round);
 		assert.ok(ms > 54_000 && ms < 66_000, `${JSON.stringify(act)}: ${ms} ms`);
-		const sits = "motion" in act && act.sits !== undefined;
-		assert.equal(lasts(keys.slice(to)), sits ? 300 : 0, "standing up");
+		assert.equal(lasts(keys.slice(to)), act.sits ? 300 : 0, "standing up");
 	}
 });
 
@@ -122,10 +115,6 @@ test("the next act is any but the last, each as likely", () => {
 test("everything a pose plays is in the assets", async () => {
 	const files = await readdir(assets, { recursive: true });
 	for (const act of [...Object.values(POSES), ...ACTS])
-		if ("motion" in act)
-			for (const piece of Object.keys((await motion(act.motion)).pictures))
-				assert.ok(files.includes(`motion/${piece}`), piece);
-		else
-			for (const [name] of act.cells)
-				assert.ok(files.includes(`${name}.webp`), name);
+		for (const piece of Object.keys((await motion(act.motion)).pictures))
+			assert.ok(files.includes(`motion/${piece}`), piece);
 });
