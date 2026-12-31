@@ -405,19 +405,21 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .ticket-card { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .ticket-card > h3 { margin: 0 -14px 2px; padding: 0 14px 8px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .ticket-card label.priority, .ticket-card :is(div.depends, div.booking) { margin: 0; }
-.ticket .story { white-space: pre-wrap; margin: 0; }
 /* Plain text a session or the owner wrote: keep its line breaks (FOX-290). */
-.blocker > div, :is(.decision, .followup, .manual-step, .artifact) > .sub { white-space: pre-wrap; }
+:is(.decision, .artifact) > .sub:not(.md) { white-space: pre-wrap; }
+/* Markdown in the cards (FOX-352): wide code scrolls in its own box, never the card. */
+.ticket .md, :is(.blocker, .decision, .followup, .manual-step) { min-width: 0; overflow-wrap: anywhere; }
+.ticket .md ul { display: block; }
 .ticket .chat-head { padding: 0 0 8px; }
 .ticket ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .criteria fox-tag { margin-left: 8px; font-size: 12px; padding: 1px 6px; }
 .test-files summary { cursor: pointer; }
 .test-files ul { margin: 2px 0 4px; padding-left: 20px; font-size: 12px; }
 .blocker { border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
-.blocker strong { color: var(--bad); }
+.blocker > strong { color: var(--bad); }
 .decision, .followup { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
 .decision.pending.hard { border-color: var(--bad); }
-.decision.overruled strong { text-decoration: line-through; }
+.decision.overruled > strong { text-decoration: line-through; }
 .picks { border: 0; margin: 0; padding: 0; display: flex; gap: 4px 14px; flex-wrap: wrap; }
 .picks label { color: var(--text); }
 /* One resource of a round and the owner's answer about it (FOX-292). */
@@ -643,7 +645,7 @@ fox-tag.on-runner { font-size: 12px; margin-right: 4px; }
 /* <fox-multi-select> (FOX-52): its own styles are in multi-select.css, inside its shadow root (FOX-57); here only the host's size. */
 fox-multi-select { font-size: 13px; }
 .artifact, .manual-step { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
-.manual-step.done strong { text-decoration: line-through; color: var(--muted); }
+.manual-step.done .manual-head strong { text-decoration: line-through; color: var(--muted); }
 .artifact > code { font-size: 12px; overflow-wrap: anywhere; }
 .artifact-command { margin: 0; padding: 8px 10px; background: var(--code); border-radius: 6px; font-size: 13px; overflow-x: auto; }
 .manual-step .actions { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -16,7 +16,7 @@ import {
 	withAnswerImages,
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
-import { copyText } from "./code-copy.ts";
+import { copyCodeOnClick, copyText } from "./code-copy.ts";
 import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { rememberRepo, repoCwd, type Store } from "./repos.ts";
@@ -149,6 +149,7 @@ export class FoxTickets extends HTMLElement {
 		if (this.#built) return;
 		this.#built = true;
 		this.#nav.store = this.store;
+		copyCodeOnClick(this, this.#toasts);
 		this.replaceChildren(this.#layout, this.#toasts.toast);
 		this.#render();
 	}

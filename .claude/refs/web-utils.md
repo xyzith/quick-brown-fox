@@ -268,7 +268,7 @@
 
 - 檔案：`hub/web/src/code-copy.ts`
 - 簽名：`copyCodeOnClick(host: HTMLElement, toasts: ToastFeed): void`
-- 用途：點 host 裡的 markdown code block（`pre.md-code`）就複製原文，結果由分頁的 toast 說；拖曳選取時不複製（FOX-205，對話與 Concepts 共用）。
+- 用途：點 host 裡的 markdown code block（`pre.md-code`）就複製原文，結果由分頁的 toast 說；拖曳選取時不複製（FOX-205，對話、Concepts 與工單共用）。
 
 ### `fillRunnerSelect`
 

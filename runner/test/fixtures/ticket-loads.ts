@@ -78,7 +78,7 @@ export class HeldList {
 	/** Ticket `id`'s title and story show although the list is still held. */
 	async showsWithout(page: Page, id: number, title: string) {
 		await waitFor(() => this.waiting > 0, "the page asks for the list");
-		const story = ticketDetail(page).locator("p.story");
+		const story = ticketDetail(page).locator(".card-story .md");
 		const shown = await waitFor(
 			async () =>
 				(await ticketHead(page, id).isVisible()) &&

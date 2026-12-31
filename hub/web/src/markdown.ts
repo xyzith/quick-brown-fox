@@ -746,3 +746,8 @@ export function renderMarkdown(text: string): HTMLElement[] {
 		return [el("p.md-raw", {}, text)];
 	}
 }
+
+/** `text` with its inline formats only: a list or heading marker stays as typed. */
+export function renderInline(text: string): (Node | string)[] {
+	return inlineDom(parseInline(text));
+}

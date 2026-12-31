@@ -62,6 +62,7 @@ import type { FoxConfirm } from "./confirm.ts";
 import { answer, BusyKeys, el, reconcile, request, setText } from "./dom.ts";
 import { type FormSubmit, formText } from "./form.ts";
 import "./resource-pick.ts";
+import { renderInline, renderMarkdown } from "./markdown.ts";
 import { conceptHref, sessionHref, ticketHref } from "./router.ts";
 import { fillRunnerSelect } from "./runner-select.ts";
 import "./tag.ts";
@@ -299,6 +300,28 @@ export class FoxTicketDetail extends HTMLElement {
 		return f as T;
 	}
 
+	/**
+	 * `text` as markdown (FOX-352), after `lead` on its first line. Kept while
+	 * the text stays the same: a render never undoes a code block's scroll or
+	 * a selection, nor swaps the block under a click.
+	 */
+	#md(
+		spec: `div.${string}`,
+		place: string,
+		text: string,
+		lead = "",
+	): HTMLElement {
+		return this.#field(`md:${place}:${text}`, () => {
+			const blocks = renderMarkdown(text);
+			if (lead) {
+				// A list or a code block starts below the lead, not beside it.
+				if (blocks[0]?.localName !== "p") blocks.unshift(el("p"));
+				blocks[0].prepend(lead);
+			}
+			return el(spec, {}, ...blocks);
+		});
+	}
+
 	#back() {
 		return backButton(() => emit(this, "fox-ticket-back", null));
 	}
@@ -464,19 +487,19 @@ export class FoxTicketDetail extends HTMLElement {
 			t.commit && el("p.sub.commit", {}, "Commit ", el("code", {}, t.commit)),
 			this.#waitTestNote(t),
 			t.blocker &&
-				el(
-					"div.blocker",
-					{},
+				this.#kept("blocker", "div.blocker", [
 					el(
 						"strong",
 						{},
 						`${t.status === "blocked" ? "Blocker" : "Last blocker"}: ${t.blocker.where}`,
 					),
-					el("div", {}, `Needs from you: ${t.blocker.need}`),
-					t.blocker.tried ? el("div.sub", {}, `Tried: ${t.blocker.tried}`) : "",
+					this.#md("div.md", "need", t.blocker.need, "Needs from you: "),
+					t.blocker.tried
+						? this.#md("div.md.sub", "tried", t.blocker.tried, "Tried: ")
+						: "",
 					...this.#blockerImages({ ...t, blocker: t.blocker }),
 					this.#holdNote(t),
-				),
+				]),
 			// FOX-110: the actions first, so they show without scrolling.
 			this.#card("actions", "Actions", [
 				this.#kept("actions", "div.actions", this.#actions(t, d.events)),
@@ -486,7 +509,7 @@ export class FoxTicketDetail extends HTMLElement {
 				this.#dependsRow(t, d.list),
 			]),
 			this.#card("story", "Story", [
-				el("p.story", {}, t.story),
+				this.#md("div.md", "story", t.story),
 				this.#images(t),
 			]),
 			!!d.artifacts?.length && this.#artifacts(d.artifacts),
@@ -504,7 +527,7 @@ export class FoxTicketDetail extends HTMLElement {
 								`li.${checked ? (c.checked ? "passing" : "pending") : c.e2e}`,
 								{},
 								el("strong", {}, `${c.id} `),
-								c.text,
+								...renderInline(c.text),
 								...(checked ? checkTags(c) : [e2eTag(c.e2e)]),
 							),
 						),
@@ -644,8 +667,9 @@ export class FoxTicketDetail extends HTMLElement {
 						{},
 						`${dc.id} ${dc.what}${dc.reversible ? "" : " (irreversible)"}`,
 					),
-					el("div.sub", {}, `Why: ${dc.why}`),
-					dc.options && el("div.sub", {}, `Options: ${dc.options}`),
+					this.#md("div.md.sub", `why:${dc.id}`, dc.why, "Why: "),
+					dc.options &&
+						this.#md("div.md.sub", `options:${dc.id}`, dc.options, "Options: "),
 					dc.review === "overruled"
 						? el("div.sub.bad", {}, `Overruled: ${dc.note ?? ""}`)
 						: this.#overrule(dc.id),
@@ -676,7 +700,7 @@ export class FoxTicketDetail extends HTMLElement {
 						`${f.id} ${f.title}`,
 						el("fox-tag", {}, FOLLOWUP_KIND[f.kind]),
 					),
-					el("div.sub", {}, f.note),
+					this.#md("div.md.sub", `note:${f.id}`, f.note),
 					el("div.actions", {}, this.#followupState(f)),
 				]);
 				return box;
@@ -724,7 +748,7 @@ export class FoxTicketDetail extends HTMLElement {
 					MANUAL_WHEN_LABEL[m.when],
 				),
 			),
-			el("div.sub", {}, m.note),
+			this.#md("div.md.sub", `note:${m.id}`, m.note),
 			el(
 				"div.sub",
 				{},
@@ -1300,7 +1324,7 @@ export class FoxTicketDetail extends HTMLElement {
 
 	/**
 	 * One card of the detail (FOX-110): a kept `section.ticket-card.card-<key>`
-	 * (prefixed: `.ticket .actions`, `.log` and `.story` style what is inside) with its
+	 * (prefixed: `.ticket .actions` and `.log` style what is inside) with its
 	 * title bar (an h3) and `children`.
 	 */
 	#card(key: string, title: string, children: Parameters<typeof reconcile>[1]) {
