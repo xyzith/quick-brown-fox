@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+	ANIMATION_MAX_BYTES,
 	BLOCKER_IMAGE_MAX_COUNT,
 	blockerImagesProblem,
 	CELL_MAX_MS,
@@ -10,7 +11,9 @@ import {
 	imageProblem,
 	imageTypeProblem,
 	isBase64,
+	packImage,
 	sniffImage,
+	unpackImage,
 } from "../src/images.ts";
 import {
 	parseCommandBody,
@@ -164,25 +167,56 @@ describe("a blocker's animations (FOX-293)", () => {
 				Array.from({ length: BLOCKER_IMAGE_MAX_COUNT + 1 }, () => animation(2)),
 			),
 		);
-		const third = Math.ceil(IMAGE_MAX_BYTES / 3);
-		assert.equal(blockerImagesProblem([animation(2, third)]), undefined);
-		assert.match(
-			blockerImagesProblem([png(), animation(3, third)]) ?? "",
-			/Image too large: .*each image may be 512 KB/,
-		);
+		const most = IMAGE_MAX_BYTES - PNG.length;
 		assert.equal(
-			blockerImagesProblem([
-				animation(2, third),
-				png(2 * third),
-				png(2 * third),
-			]),
+			blockerImagesProblem([animation(2, most), png(most), png(most)]),
 			undefined,
 		);
+		assert.match(
+			blockerImagesProblem([png(), png(most + 1)]) ?? "",
+			/Image too large: .*each image may be 512 KB/,
+		);
+	});
+
+	test("an animation's different pictures have 3 MB together, a repeated one counted once (FOX-340)", () => {
+		const third = ANIMATION_MAX_BYTES / 3 - PNG.length;
+		const cells = [0, 1, 2].map((k) => ({ ...png(third - k), ms: 100 }));
+		assert.equal(
+			blockerImagesProblem([{ cells: [...cells, ...cells, ...cells] }]),
+			undefined,
+		);
+		assert.match(
+			blockerImagesProblem([
+				{ cells: [...cells, { ...png(third - 3), ms: 100 }] },
+			]) ?? "",
+			/Animation too large: .*may total 3072 KB/,
+		);
+	});
+
+	test("packed, a repeated picture is there once; unpacked, all is as it was (FOX-340)", () => {
+		const [a, b] = [png(1), png(2)];
+		const image = {
+			cells: [
+				{ ...a, ms: 80 },
+				{ ...b, ms: 90 },
+				{ ...a, ms: 200 },
+			],
+		};
+		const packed = packImage(image);
+		assert.deepEqual(packed.pictures, [a, b]);
+		assert.deepEqual(unpackImage(packed), image);
+		assert.deepEqual(unpackImage(packImage(a)), a);
 	});
 
 	test("a cell that is no image is refused", () => {
 		const bad = animation(2);
 		bad.cells[1].data = b64(JPEG);
 		assert.ok(blockerImagesProblem([bad]));
+		// The same data under a type of its own is not a repeat (FOX-340).
+		for (const at of [0, 1]) {
+			const page = animation(2);
+			Object.assign(page.cells[at], { mediaType: "text/html" });
+			assert.match(blockerImagesProblem([page]) ?? "", /Unsupported/);
+		}
 	});
 });

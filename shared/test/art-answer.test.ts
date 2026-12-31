@@ -10,7 +10,7 @@ import {
 	resourceGroups,
 } from "../src/index.ts";
 
-const img = { mediaType: "image/png", data: "iVBORw0KGgo=" };
+const img = { url: "/p" };
 const blocker = (over: Partial<Blocker> = {}): Blocker => ({
 	at: "2026-01-01T00:00:00.000Z",
 	by: "s",

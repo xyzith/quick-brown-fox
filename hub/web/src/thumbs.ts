@@ -1,8 +1,8 @@
 /**
  * <fox-thumbs>: a row of image thumbnails (FOX-15), for a user message,
  * a tool result or the chat box's attachments. Images are data: URIs of a
- * listed media type (view.ts / imageProblem checked them), so they make no
- * request. A click shows the image big in a <dialog>; Esc or a click closes
+ * listed media type (view.ts / imageProblem checked them), which make no
+ * request, or a ticket's pictures at the hub's own addresses (FOX-340). A click shows the image big in a <dialog>; Esc or a click closes
  * it. With `removable`, each thumbnail has a remove button (an x icon) that fires `fox-thumb-remove`
  * with its index. With `numbered`, each shows its number, from `first` (1): "Image"
  * for pictures the owner picks from by it (FOX-176), "Comparison" for ones only
@@ -10,12 +10,12 @@
  * (FOX-293) plays in its thumbnail, and big with controls (<fox-animation>).
  */
 
-import type { Animation, ImageAttachment } from "../../../shared/src/index.ts";
-import { imageSrc } from "./animation.ts";
+import type { Animation } from "../../../shared/src/index.ts";
+import { imageSrc, type PagePicture } from "./animation.ts";
 import { el, icon, reconcile } from "./dom.ts";
 import type { ChatImage } from "./view.ts";
 
-type Shown = ChatImage | Animation;
+type Shown = ChatImage | PagePicture | Animation<PagePicture>;
 
 export class FoxThumbs extends HTMLElement {
 	#images: Shown[] = [];
@@ -104,7 +104,7 @@ export class FoxThumbs extends HTMLElement {
 		return el("span.thumb-box", {}, thumb, remove);
 	}
 
-	#show(img: ImageAttachment | Animation) {
+	#show(img: PagePicture | Animation<PagePicture>) {
 		const dialog = el(
 			"dialog.lightbox",
 			{},

@@ -65,8 +65,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/animation.ts`
 - DOM：light（通用 widget 的例外：裡面的原生按鈕要用 app.css 的按鈕區塊，同 `fox-confirm`）
-- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
-- 介面：property `cells: AnimationCell[]`、`alt: string`、`controls: boolean`，都在放進頁面前設好。
+- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放；所有圖都載入後才開始走（FOX-340）。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
+- 介面：property `cells: AnimationCell<PagePicture>[]`（圖是資料或 hub 上的網址）、`alt: string`、`controls: boolean`，都在放進頁面前設好。
 
 ### `fox-app`
 
@@ -287,7 +287,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/thumbs.ts`
 - DOM：light
 - 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。逐格動畫（FOX-293）在縮圖裡就循環播放，大圖多一列控制（`fox-animation`）。
-- 介面：property `images: (ChatImage | Animation)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
+- 介面：property `images: (ChatImage | PagePicture | Animation<PagePicture>)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
 
 ### `fox-ticket-detail`
 

@@ -3,15 +3,23 @@
  * one after the other, each for its own time, over and over. As it is, the
  * picture alone: a thumbnail. With `controls`, a bar under the picture tells
  * which cell shows and pauses, steps one cell back or forward (which pauses
- * too) and slows down. It plays only while it is in the page.
+ * too) and slows down. It plays only while it is in the page, and starts once
+ * all its pictures are there.
  */
 
-import type { Animation, ImageAttachment } from "../../../shared/src/index.ts";
+import type {
+	Animation,
+	ImageAttachment,
+	PictureLink,
+} from "../../../shared/src/index.ts";
 import { el, icon, setText } from "./dom.ts";
 
-/** The picture as a data: URI. */
-export const imageSrc = (i: ImageAttachment) =>
-	`data:${i.mediaType};base64,${i.data}`;
+/** A picture as the page has it: its data, or the hub's address of it (FOX-340). */
+export type PagePicture = ImageAttachment | PictureLink;
+
+/** What an <img> shows it from: its address, or a data: URI. */
+export const imageSrc = (i: PagePicture) =>
+	"url" in i ? i.url : `data:${i.mediaType};base64,${i.data}`;
 
 /** How many times longer each cell shows while Slow is on. */
 const SLOW = 4;
@@ -28,7 +36,7 @@ const iconButton = (name: string, label: string, onclick: () => void) =>
 
 export class FoxAnimation extends HTMLElement {
 	/** The pictures, the picture's name and the bar: set before it is added. */
-	cells: Animation["cells"] = [];
+	cells: Animation<PagePicture>["cells"] = [];
 	alt = "Image";
 	controls = false;
 
@@ -38,7 +46,11 @@ export class FoxAnimation extends HTMLElement {
 	#timer?: ReturnType<typeof setTimeout>;
 	/** When the cell shown is over (performance.now()). */
 	#due = 0;
-	readonly #img = el("img");
+	/** Every different picture, kept so that the browser keeps them decoded. */
+	#pictures: HTMLImageElement[] = [];
+	#loaded = false;
+	// A cell shows with the script's change of it, not some frames later.
+	readonly #img = el("img", { decoding: "sync" });
 	readonly #position = el("span");
 	readonly #toggle = iconButton("pause", "Pause", () => {
 		this.#paused = !this.#paused;
@@ -52,6 +64,7 @@ export class FoxAnimation extends HTMLElement {
 			this.append(this.#img);
 			if (this.controls) this.append(this.#bar());
 			this.#show();
+			void this.#load();
 		}
 		// Moved in the page (its surroundings built anew): the cell goes on.
 		else this.#wait();
@@ -59,6 +72,16 @@ export class FoxAnimation extends HTMLElement {
 
 	disconnectedCallback() {
 		clearTimeout(this.#timer);
+	}
+
+	/** One that fails holds up none of the others. */
+	async #load() {
+		this.#pictures = [...new Set(this.cells.map(imageSrc))].map((src) =>
+			el("img", { src }),
+		);
+		await Promise.allSettled(this.#pictures.map((p) => p.decode()));
+		this.#loaded = true;
+		this.#show();
 	}
 
 	#bar() {
@@ -114,7 +137,7 @@ export class FoxAnimation extends HTMLElement {
 
 	#wait() {
 		clearTimeout(this.#timer);
-		if (!this.#paused)
+		if (!this.#paused && this.#loaded && this.isConnected)
 			this.#timer = setTimeout(
 				() => this.#move(1),
 				this.#due - performance.now(),

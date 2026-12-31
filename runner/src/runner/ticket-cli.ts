@@ -10,9 +10,11 @@ import {
 	imageProblem,
 	isTestKind,
 	kindOf,
+	MAX_FRAME,
 	NOT_CONCEPT_SESSION,
 	NOT_DEPLOY_SESSION,
 	notCheckedText,
+	packImage,
 	parseTicketId,
 	plannerOf,
 	REF_DELETE_OWNER_ONLY,
@@ -37,6 +39,9 @@ import { topOf } from "../test-job.ts";
 import { runTests } from "../ticket-run.ts";
 import { TEST_WAIT_MS } from "./common.ts";
 import type { ControlIn, ControlOut } from "./control.ts";
+
+/** Characters of a packed image in one frame: MAX_FRAME less its shell and escaped quotes. */
+const IMAGE_PART = MAX_FRAME - 200_000;
 
 /** Ticket ops a session may send (draft ops are checked on their own). */
 const SESSION_TICKET_OPS = [
@@ -542,7 +547,7 @@ export class TicketCli {
 				result = await this.#r.testJobs.awaitTestJob(s, args.job, TEST_WAIT_MS);
 			else {
 				// FOX-176: the session names files; the hub gets small copies,
-				// a frame each (FOX-312: together they outgrow MAX_FRAME).
+				// one after the other, each in as many frames as it takes (FOX-340).
 				if (
 					(msg.op === "blocker" || msg.op === "artifact") &&
 					args.images !== undefined
@@ -551,11 +556,15 @@ export class TicketCli {
 						Array.isArray(args.images) ? args.images : [],
 					);
 					const upload = crypto.randomUUID();
-					for (const image of images)
-						await this.#r.ticketCall(s.ticket, s.id, "blocker.image", {
-							upload,
-							image,
-						});
+					for (const image of images) {
+						const text = JSON.stringify(packImage(image));
+						for (let at = 0; at < text.length; at += IMAGE_PART)
+							await this.#r.ticketCall(s.ticket, s.id, "blocker.image", {
+								upload,
+								part: text.slice(at, at + IMAGE_PART),
+								last: at + IMAGE_PART >= text.length,
+							});
+					}
 					args.images = images.length
 						? { upload, count: images.length }
 						: undefined;

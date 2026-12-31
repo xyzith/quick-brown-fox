@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { loadRepos, repoDir } from "@fox/shared";
+import { type BlockerImage, loadRepos, repoDir } from "@fox/shared";
 import type { HubMigration } from "./migrate.ts";
+import { PICTURES_TABLE, savePictures } from "./pictures.ts";
 import { REPOS_TABLE } from "./repos.ts";
 import { AGENT_SETTINGS_TABLE } from "./runners.ts";
 
@@ -147,6 +148,37 @@ export const HUB_MIGRATIONS: readonly HubMigration[] = [
 			if (cols.length && !cols.some((c) => c.name === "next_ref"))
 				db.exec(
 					"ALTER TABLE concepts ADD COLUMN next_ref INTEGER NOT NULL DEFAULT 1",
+				);
+		},
+	},
+	{
+		// FOX-340: a blocker's and an artifact's pictures live in a table of
+		// their own, each different one once; the lists only name them. The
+		// candidates of finished tickets go.
+		id: "0010-pictures",
+		run(db) {
+			if (!db.prepare("PRAGMA table_info(blocker_images)").all().length) return;
+			db.exec(PICTURES_TABLE);
+			db.exec(`
+				DELETE FROM blocker_images WHERE ticket IN (
+					SELECT id FROM tickets
+					WHERE json_extract(doc, '$.status') IN ('done', 'cancelled')
+				)
+			`);
+			const images = (r: Record<string, unknown>) =>
+				JSON.parse(String(r.images)) as BlockerImage[];
+			for (const r of db.prepare("SELECT * FROM blocker_images").all())
+				db.prepare("UPDATE blocker_images SET images = ? WHERE ticket = ?").run(
+					savePictures(db, Number(r.ticket), "", images(r)),
+					r.ticket,
+				);
+			for (const r of db.prepare("SELECT * FROM artifact_images").all())
+				db.prepare(
+					"UPDATE artifact_images SET images = ? WHERE ticket = ? AND title = ?",
+				).run(
+					savePictures(db, Number(r.ticket), String(r.title), images(r)),
+					r.ticket,
+					r.title,
 				);
 		},
 	},

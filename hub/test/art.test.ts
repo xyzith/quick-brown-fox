@@ -9,6 +9,7 @@ import {
 } from "@fox/shared";
 import { TEST_REPOS } from "../../shared/test/fixtures/repos.ts";
 import { TicketStore } from "../src/tickets.ts";
+import { addImage, shownImages } from "./fixtures/pictures.ts";
 
 const S = "0b5c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 const PNG = `iVBORw0KGgo${"A".repeat(5)}`;
@@ -37,7 +38,7 @@ describe("a blocker's images", () => {
 
 	test("kept in order with the ticket, left out of the list and the events", () => {
 		const { s, id } = blocked();
-		assert.deepEqual(s.get(id)?.blocker?.images, [img("AAAA"), img("BBBB")]);
+		assert.deepEqual(shownImages(s, id), [img("AAAA"), img("BBBB")]);
 		const listed = s.list().find((t) => t.id === id);
 		assert.equal(listed?.blocker?.where, "Round 1");
 		assert.equal(listed?.blocker?.images, undefined);
@@ -54,7 +55,7 @@ describe("a blocker's images", () => {
 			s.setStatusByUser(id, "ready", undefined, auth);
 			s.sessionOp(id, S, "status", { status: "running" });
 			s.sessionOp(id, S, "blocker", { where: "W", need: "N", images });
-			return s.get(id)?.blocker?.images;
+			return shownImages(s, id);
 		};
 		assert.deepEqual(await again([img("CCCC")]), [img("CCCC")]);
 		assert.equal(await again(), undefined);
@@ -80,7 +81,7 @@ describe("a blocker's images", () => {
 		);
 		assert.equal(s.get(t.id)?.status, "running");
 		block([{ cells }, img("CCCC")]);
-		assert.deepEqual(s.get(t.id)?.blocker?.images, [{ cells }, img("CCCC")]);
+		assert.deepEqual(shownImages(s, t.id), [{ cells }, img("CCCC")]);
 	});
 
 	test("pictures sent one by one go on the blocker that names their upload; one short is refused and blocks nothing (FOX-312)", () => {
@@ -88,7 +89,7 @@ describe("a blocker's images", () => {
 		const t = s.create(spec, "user");
 		s.sessionOp(t.id, S, "status", { status: "running" });
 		const send = (upload: string, tail: string) =>
-			s.addBlockerImage(t.id, { upload, image: img(tail) });
+			addImage(s, t.id, upload, img(tail));
 		const block = (upload: string, count: number) =>
 			s.sessionOp(t.id, S, "blocker", {
 				where: "W",
@@ -102,7 +103,7 @@ describe("a blocker's images", () => {
 		assert.equal(s.get(t.id)?.status, "running");
 		send("u2", "CCCC");
 		block("u2", 2);
-		assert.deepEqual(s.get(t.id)?.blocker?.images, [img("BBBB"), img("CCCC")]);
+		assert.deepEqual(shownImages(s, t.id), [img("BBBB"), img("CCCC")]);
 		assert.throws(() => send("u3", "%"), /not base64/);
 	});
 

@@ -1,4 +1,4 @@
-import type { BlockerImage } from "./images.ts";
+import type { BlockerImage, PictureLink } from "./images.ts";
 import type { Ticket } from "./tickets.ts";
 
 /**
@@ -24,8 +24,10 @@ export interface Artifact {
 	gone?: true;
 }
 
-/** An artifact as the ticket's page gets it, with the hub's copy of its pictures. */
-export type ShownArtifact = Artifact & { images: BlockerImage[] };
+/** An artifact as the ticket's page gets it, with the addresses of its pictures. */
+export type ShownArtifact = Artifact & {
+	images: BlockerImage<PictureLink>[];
+};
 
 /** At most this many artifacts per ticket. */
 export const MAX_ARTIFACTS = 20;

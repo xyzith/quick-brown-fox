@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { MAX_ARTIFACTS, specHash, type Ticket } from "@fox/shared";
 import { TEST_REPOS } from "../../shared/test/fixtures/repos.ts";
 import { TicketStore } from "../src/tickets.ts";
+import { loaded } from "./fixtures/pictures.ts";
 
 const S = "0b5c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 const store = () => new TicketStore(":memory:", undefined, TEST_REPOS);
@@ -54,7 +55,7 @@ describe("artifacts (FOX-323)", () => {
 		assert.deepEqual(a.run, { command: "make", note: "n" });
 		assert.equal(x.path, "y.png");
 		assert.equal(x.run, undefined);
-		assert.deepEqual(x.images, [image("iVBORw0KGgoBBBBB")]);
+		assert.deepEqual(loaded(s, id, x.images), [image("iVBORw0KGgoBBBBB")]);
 		assert.deepEqual(rest, []);
 		assert.equal(await specHash(get(s, id)), hash);
 		assert.ok(!JSON.stringify(s.list()).includes("BBBB"), "not in the list");

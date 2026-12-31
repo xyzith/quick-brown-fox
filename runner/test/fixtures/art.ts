@@ -6,13 +6,13 @@
  *
  * What these helpers use of the feature: the agent cap `art` (`caps.art`,
  * PUT body `{art}`); kind `art`; `ticket blocker … --image FILE` (repeated,
- * in number order) kept as `ticket.blocker.images` (ImageAttachment[]);
+ * in number order) kept as `ticket.blocker.images` (PictureLink[]);
  * `$FOX_ART_DIR` in the session's env, its folder for originals.
  */
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import type { ImageAttachment, Ticket } from "@fox/shared";
+import type { PictureLink, Ticket } from "@fox/shared";
 import type { DeviceClient } from "../../src/devtools/device.ts";
 import type { RunnerOptions } from "../../src/runner.ts";
 import { gateAccount, gateRunner } from "./agent-gates.ts";
@@ -100,7 +100,7 @@ export async function artReady(
 
 /** The images on a ticket's blocker, all static ones. */
 export const blockerImages = (t: Ticket) =>
-	(t.blocker?.images ?? []) as ImageAttachment[];
+	(t.blocker?.images ?? []) as PictureLink[];
 
 /**
  * Ticket `id` stopped on a blocker at `where` and its session's turn is

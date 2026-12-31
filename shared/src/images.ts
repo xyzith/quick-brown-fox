@@ -17,10 +17,15 @@ export const IMAGE_TYPES = [
 ] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 
-/** All images of one message together, or one picture of a blocker, decoded. */
+/** All images of one message together, or one still picture of a blocker, decoded. */
 export const IMAGE_MAX_BYTES = 512 * 1024;
+/**
+ * The different pictures of one animation together, decoded (FOX-340). It goes
+ * to the hub in parts, so no frame sets this cap.
+ */
+export const ANIMATION_MAX_BYTES = 3 * 1024 * 1024;
 export const IMAGE_MAX_COUNT = 4;
-/** Pictures on one blocker to pick from (FOX-176); each may have IMAGE_MAX_BYTES (FOX-312). */
+/** Pictures on one blocker to pick from (FOX-176); each has a size cap to itself (FOX-312). */
 export const BLOCKER_IMAGE_MAX_COUNT = 24;
 
 /**
@@ -36,18 +41,67 @@ export interface ImageAttachment {
 	data: string;
 }
 
-/** One cell of a frame-by-frame animation, shown for `ms` milliseconds. */
-export interface AnimationCell extends ImageAttachment {
-	ms: number;
+/** A picture the hub serves at an address of its own (FOX-340). */
+export interface PictureLink {
+	url: string;
 }
 
+/** One cell of a frame-by-frame animation, shown for `ms` milliseconds. */
+export type AnimationCell<P = ImageAttachment> = P & { ms: number };
+
 /** Cells in playing order; it plays in a loop (FOX-293). */
-export interface Animation {
-	cells: AnimationCell[];
+export interface Animation<P = ImageAttachment> {
+	cells: AnimationCell<P>[];
 }
 
 /** One picture of a blocker: an animation has one number, like a static one. */
-export type BlockerImage = ImageAttachment | Animation;
+export type BlockerImage<P = ImageAttachment> = P | Animation<P>;
+
+const isAnimation = <P>(image: BlockerImage<P>): image is Animation<P> =>
+	typeof image === "object" && image !== null && "cells" in image;
+
+/** The same image with each of its pictures replaced by `f` of it. */
+export function mapPictures<A, B>(
+	image: BlockerImage<A>,
+	f: (picture: A) => B,
+): BlockerImage<B> {
+	return isAnimation(image)
+		? { cells: image.cells.map((c) => ({ ...f(c), ms: c.ms })) }
+		: f(image);
+}
+
+/**
+ * A blocker's image as the runner sends it (FOX-340): each different picture
+ * once, an animation's cells by index into them.
+ */
+export interface PackedImage {
+	pictures: ImageAttachment[];
+	cells?: { picture: number; ms: number }[];
+}
+
+export function packImage(image: BlockerImage): PackedImage {
+	if (!("cells" in image)) return { pictures: [image] };
+	// By type too: blockerImagesProblem checks only the pictures left here.
+	const key = (c: ImageAttachment) => `${c.mediaType};${c.data}`;
+	const distinct = new Map(
+		image.cells.map((c) => [key(c), { mediaType: c.mediaType, data: c.data }]),
+	);
+	const order = [...distinct.keys()];
+	return {
+		pictures: [...distinct.values()],
+		cells: image.cells.map((c) => ({
+			picture: order.indexOf(key(c)),
+			ms: c.ms,
+		})),
+	};
+}
+
+/** The image `packed` was made of; whoever got it still has to check it. */
+export function unpackImage({ pictures, cells }: PackedImage): BlockerImage {
+	return cells
+		? { cells: cells.map(({ picture, ms }) => ({ ...pictures[picture], ms })) }
+		: pictures[0];
+}
 
 /** The longest one cell may stand. */
 export const CELL_MAX_MS = 60_000;
@@ -142,24 +196,27 @@ export function imageProblem(
 
 /**
  * Why a blocker cannot show these, or undefined: an animation is one picture
- * (FOX-293), its cells together, and each picture has the size cap to itself
- * (FOX-312).
+ * (FOX-293), its different cells together (FOX-340), and each picture has its
+ * size cap to itself (FOX-312).
  */
 export function blockerImagesProblem(
 	images: BlockerImage[],
 ): string | undefined {
 	for (const img of images) {
 		let size = 0;
-		if ("cells" in img) {
+		const animated = "cells" in img;
+		if (animated) {
 			const problem = cellTimesProblem(img.cells.map((c) => c.ms));
 			if (problem) return problem;
 		}
-		for (const pic of "cells" in img ? img.cells : [img]) {
+		for (const pic of packImage(img).pictures) {
 			const problem = imageTypeProblem(pic);
 			if (problem) return problem;
 			size += decodedSize(pic.data);
 		}
-		if (size > IMAGE_MAX_BYTES)
+		if (animated && size > ANIMATION_MAX_BYTES)
+			return `Animation too large: ${kb(size)}; the different cells of one may total ${kb(ANIMATION_MAX_BYTES)}`;
+		if (!animated && size > IMAGE_MAX_BYTES)
 			return `Image too large: ${kb(size)}; each image may be ${kb(IMAGE_MAX_BYTES)}`;
 	}
 	return imageCountProblem(images.length, 0, "blocker");
