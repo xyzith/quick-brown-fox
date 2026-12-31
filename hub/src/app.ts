@@ -393,7 +393,7 @@ export function createApp({
 				return {};
 			}
 			if (f.op === "start" || f.op === "refuse") gate.release(f.ticket, from);
-			// FOX-312: a blocker's (or artifact's) pictures come one per frame, before it.
+			// FOX-312: a blocker's (or artifact's) pictures come in frames before it.
 			if (f.op === "blocker.image") {
 				tickets.addBlockerImage(f.ticket, f.args);
 				return {};
@@ -1338,7 +1338,7 @@ function ticketApi(
 
 	api.get("/", (c) => c.json({ tickets: store.list() }));
 	// The page reads the open ticket again on every ticket's change; unchanged,
-	// its pictures (megabytes in an art round, FOX-312) are not sent again.
+	// it is not sent again.
 	api.get("/:id", etag(), (c) => {
 		c.header("Cache-Control", "private, no-cache");
 		const id = idOf(c.req.param("id"));
@@ -1358,6 +1358,17 @@ function ticketApi(
 				})),
 			}),
 			artifacts: store.shownArtifacts(ticket),
+		});
+	});
+	// FOX-340: a picture of the blocker or an artifact. Its address holds its
+	// hash, so the browser never has to ask for it again.
+	api.get("/:id/pictures/:hash", (c) => {
+		const picture = store.picture(idOf(c.req.param("id")), c.req.param("hash"));
+		if (!picture) return c.json({ error: "no such picture" }, 404);
+		return c.body(picture.data, 200, {
+			"Content-Type": picture.type,
+			"Cache-Control": "private, max-age=31536000, immutable",
+			"X-Content-Type-Options": "nosniff",
 		});
 	});
 	api.post("/", async (c) =>

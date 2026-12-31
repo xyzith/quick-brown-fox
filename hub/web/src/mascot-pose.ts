@@ -123,6 +123,8 @@ export interface Act {
 	down?: Frame[];
 	/** Played once after it, and before anything else she is to do: she stands up. */
 	up?: Frame[];
+	/** The way she looks when she sits: her shadow lies under all of her then (FOX-337). */
+	sits?: "left" | "right";
 }
 
 /** About how long an act goes on: it ends with a round. */
@@ -146,7 +148,8 @@ const leaf = (ms: number): Frame[] => [
 ];
 
 /** Sits on the floor and types: `typing` over and over, and a sway of the tail. */
-const sit = (name: string, typing: Frame[]): Act => ({
+const sit = (name: string, sits: Act["sits"], typing: Frame[]): Act => ({
+	sits,
 	down: [
 		[`${name}-down-1`, 200],
 		[`${name}-down-2`, 200],
@@ -181,7 +184,7 @@ export const ACTS: Act[] = [
 		],
 	},
 	{ round: [2200, 1500, 2700].flatMap(leaf) },
-	sit("working-sitl", [
+	sit("working-sitl", "left", [
 		["working-sitl", 120],
 		["working-sitl-type-2", 110],
 		["working-sitl-type-1", 90],
@@ -189,7 +192,7 @@ export const ACTS: Act[] = [
 		["working-sitl-type-1", 90],
 		["working-sitl-type-2", 110],
 	]),
-	sit("working-sitr", [
+	sit("working-sitr", "right", [
 		["working-sitr", 90],
 		["working-sitr-type-1", 120],
 		["working-sitr", 80],
@@ -203,8 +206,11 @@ export function nextAct(last: Act | undefined, random: () => number): Act {
 	return others[Math.floor(random() * others.length)];
 }
 
+/** How long `frames` take together. */
+export const lasts = (frames: Frame[]) =>
+	frames.reduce((sum, [, ms]) => sum + ms, 0);
+
 /** An act from its start until she may stand up: whole rounds, as near to ACT_MS as they come. */
 export function actFrames({ down = [], round }: Act): Frame[] {
-	const ms = round.reduce((sum, [, ms]) => sum + ms, 0);
-	return [...down, ...times(Math.round(ACT_MS / ms), round)];
+	return [...down, ...times(Math.round(ACT_MS / lasts(round)), round)];
 }

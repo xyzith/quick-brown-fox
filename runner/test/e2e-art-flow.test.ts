@@ -50,9 +50,9 @@ const NEVER = /\b(not|never|don't)\b/i;
 before(() => finishSetup("fox-art-flow-"));
 afterEach(() => finishTeardown());
 
-/** The images on the ticket's blocker now, as base64. */
+/** The images on the ticket's blocker now, by their addresses. */
 const shown = (a: ArtWorld, id: number) =>
-	blockerImages(finishTicket(a.w, id)).map((i) => i.data);
+	blockerImages(finishTicket(a.w, id)).map((i) => i.url);
 
 /**
  * While the ticket is blocked: nothing of the candidates is in the worktree.

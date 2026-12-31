@@ -10,6 +10,7 @@ import {
 	Mouse,
 	NEAR,
 	type Room,
+	shadowOf,
 	stroll,
 	wayOf,
 } from "../web/src/mascot-moves.ts";
@@ -96,6 +97,22 @@ test("legCells: up or down goes with the way across, and only then", () => {
 		const across = Math.abs(c.x - cells[i - 1].x);
 		near(c.y - cells[i - 1].y, (-across * 90) / UNIT / 180);
 	}
+});
+
+test("shadowOf: under her feet whichever way she looks, off the ground in four cells of the run", () => {
+	const at = (sheet: Cell["sheet"], cell: number) =>
+		shadowOf({ sheet, cell, x: 100, y: 5, ms: 1 });
+	// As far from the middle of the cell to the left as to the right.
+	for (const sheet of ["walk", "run", "brake", "start", "stop"] as const)
+		near(at(sheet, 0).x + at(`${sheet}-left`, 0).x, 2 * at("turn-left", 0).x);
+	near(at("turn-right", 4).x, at("start", 0).x);
+	near(at("turn-left", 4).x, at("start-left", 0).x);
+	for (const sheet of ["run", "run-left"] as const)
+		assert.deepEqual(
+			Array.from({ length: 12 }, (_, i) => i).filter((i) => at(sheet, i).air),
+			[4, 5, 10, 11],
+		);
+	assert.ok(!at("walk", 4).air);
 });
 
 test("lapCells: whole rounds from her place over both edges, then the brake to it", () => {

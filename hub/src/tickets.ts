@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+	ANIMATION_MAX_BYTES,
 	type Animation,
 	type Artifact,
 	artifactMissing,
@@ -50,12 +51,14 @@ import {
 	type ManualStep,
 	manualPending,
 	manualStepsOf,
+	mapPictures,
 	matchesCommit,
 	NOT_CONCEPT_PLANNER,
 	notCheckedText,
 	offListRepo,
 	otherTicketText,
 	overruleNotes,
+	type PackedImage,
 	type PlanningState,
 	type Priority,
 	parseDependsOn,
@@ -93,11 +96,19 @@ import {
 	USD_MAX,
 	USER_TRANSITIONS,
 	uncheckedCriteria,
+	unpackImage,
 	usdText,
 	type WaitingTest,
 	withAnswerImages,
 	withoutImages,
 } from "@fox/shared";
+import {
+	dropPictures,
+	linkedPictures,
+	PICTURES_TABLE,
+	type Picture,
+	savePictures,
+} from "./pictures.ts";
 import { listRepos, type RepoSource } from "./repos.ts";
 
 export type Actor = "user" | "runner" | `session:${string}`;
@@ -118,10 +129,10 @@ export class TicketStore {
 	readonly #db: DatabaseSync;
 	readonly #now: () => string;
 	readonly #repoSource: RepoSource;
-	/** By ticket: a coming blocker's pictures (FOX-312). */
+	/** By ticket: a coming blocker's images (FOX-312) and what has come of the next one. */
 	readonly #uploads = new Map<
 		number,
-		{ upload: string; images: BlockerImage[] }
+		{ upload: string; images: BlockerImage[]; text: string }
 	>();
 
 	/**
@@ -165,6 +176,7 @@ export class TicketStore {
 				images TEXT NOT NULL,
 				PRIMARY KEY (ticket, title)
 			);
+			${PICTURES_TABLE}
 			CREATE TABLE IF NOT EXISTS ticket_refs (
 				ticket INTEGER PRIMARY KEY REFERENCES tickets(id),
 				refs TEXT NOT NULL
@@ -273,9 +285,15 @@ export class TicketStore {
 			this.#db
 				.prepare("SELECT images FROM blocker_images WHERE ticket = ?")
 				.get(id);
-		if (t.blocker && pics)
-			t.blocker.images = JSON.parse(String(pics.images)) as BlockerImage[];
+		if (t.blocker && pics) t.blocker.images = linkedPictures(id, pics.images);
 		return withBaseline(t, this.#history());
+	}
+
+	/** A picture of the ticket's blocker or artifacts, while it still has it (FOX-340). */
+	picture(id: number, hash: string): Picture | undefined {
+		return this.#db
+			.prepare("SELECT type, data FROM pictures WHERE ticket = ? AND hash = ?")
+			.get(id, hash) as Picture | undefined;
 	}
 
 	/** The images the owner sent with the answer to the blocker of `at` (FOX-218). */
@@ -294,7 +312,7 @@ export class TicketStore {
 			this.#db
 				.prepare("SELECT title, images FROM artifact_images WHERE ticket = ?")
 				.all(t.id)
-				.map((r) => [r.title, JSON.parse(String(r.images)) as BlockerImage[]]),
+				.map((r) => [r.title, linkedPictures(t.id, r.images)]),
 		);
 		return (t.artifacts ?? [])
 			.filter((a) => !a.gone)
@@ -987,6 +1005,9 @@ export class TicketStore {
 			this.#db
 				.prepare("DELETE FROM artifact_images WHERE ticket = ?")
 				.run(t.id);
+			this.#db
+				.prepare("DELETE FROM pictures WHERE ticket = ? AND artifact <> ''")
+				.run(t.id);
 		}
 		return this.#status(t, to, "user", note);
 	}
@@ -1514,17 +1535,20 @@ export class TicketStore {
 				};
 				const images = blockerImagesIn(this.#uploaded(id, args));
 				const comparisons = comparisonsIn(args, images?.length ?? 0);
-				this.#block(t, {
-					...b,
-					...(images?.length && { images }),
-					...(comparisons && { comparisons }),
-					...(args.resources !== undefined && {
-						resources: resourcesIn(
-							args.resources,
-							(images?.length ?? 0) - comparisons,
-						),
-					}),
-				});
+				this.#block(
+					t,
+					{
+						...b,
+						...(comparisons && { comparisons }),
+						...(args.resources !== undefined && {
+							resources: resourcesIn(
+								args.resources,
+								(images?.length ?? 0) - comparisons,
+							),
+						}),
+					},
+					images,
+				);
 				this.#event(id, by, "blocker", `${b.where}: ${b.need}`);
 				return this.#status(t, "blocked", by);
 			}
@@ -1542,6 +1566,7 @@ export class TicketStore {
 							"DELETE FROM artifact_images WHERE ticket = ? AND title = ?",
 						)
 						.run(id, title);
+					dropPictures(this.#db, id, title);
 					this.#event(id, by, "artifact", `${title} taken off`);
 					return this.#save(t);
 				}
@@ -1570,7 +1595,7 @@ export class TicketStore {
 					.prepare(
 						"INSERT OR REPLACE INTO artifact_images (ticket, title, images) VALUES (?, ?, ?)",
 					)
-					.run(id, a.title, JSON.stringify(images));
+					.run(id, a.title, savePictures(this.#db, id, a.title, images));
 				this.#event(
 					id,
 					by,
@@ -1773,6 +1798,12 @@ export class TicketStore {
 			by === "user"
 		)
 			t.blocker = undefined;
+		// FOX-340: nobody picks from a finished ticket's candidates any more.
+		if (to === "done" || to === "cancelled") {
+			this.#dropBlockerImages(t.id);
+			this.#uploads.delete(t.id);
+			if (t.blocker) t.blocker.images = undefined;
+		}
 		this.#event(
 			t.id,
 			by,
@@ -1811,23 +1842,30 @@ export class TicketStore {
 	}
 
 	/**
-	 * One picture of the blocker or artifact ticket `id` is about to report
-	 * (FOX-312): a frame each, kept in memory until that names their `upload`. A
-	 * new upload drops the ticket's last one.
+	 * One part of an image of the blocker or artifact ticket `id` is about to
+	 * report (FOX-312): a PackedImage's JSON, in as many frames as it takes
+	 * (FOX-340). The images are kept in memory until the report names their
+	 * `upload`; a new upload drops the ticket's last one.
 	 */
 	addBlockerImage(id: number, args: Record<string, unknown>) {
-		const { upload, image } = args;
-		if (typeof upload !== "string" || !upload)
-			throw new TicketError("blocker.image needs an upload id");
+		const { upload, part, last } = args;
+		if (typeof upload !== "string" || !upload || typeof part !== "string")
+			throw new TicketError("blocker.image needs an upload id and a part");
 		const was = this.#uploads.get(id);
-		// Once per upload: reading a ticket parses its last blocker's pictures too.
 		if (was?.upload !== upload) this.#must(id);
-		const images = was?.upload === upload ? was.images : [];
-		const checked = blockerImagesIn({ images: [image] }) as BlockerImage[];
-		const next = [...images, ...checked];
+		const { images, text: before } =
+			was?.upload === upload ? was : { images: [], text: "" };
+		const text = before + part;
+		if (text.length > PACKED_MAX) throw new TicketError("image too large");
+		if (last !== true) {
+			this.#uploads.set(id, { upload, images, text });
+			return;
+		}
+		const checked = blockerImagesIn({ images: [unpacked(text)] });
+		const next = [...images, ...(checked ?? [])];
 		const problem = imageCountProblem(next.length, 0, "blocker");
 		if (problem) throw new TicketError(problem);
-		this.#uploads.set(id, { upload, images: next });
+		this.#uploads.set(id, { upload, images: next, text: "" });
 	}
 
 	/** A blocker's or an artifact's args with the pictures sent before it in place of their `upload`. */
@@ -1845,13 +1883,18 @@ export class TicketStore {
 	}
 
 	/** Sets the blocker, its pictures (FOX-176) in place of the last one's; the caller saves. */
-	#block(t: Ticket, b: Blocker) {
+	#block(t: Ticket, b: Blocker, images: BlockerImage[] = []) {
 		t.blocker = b;
-		this.#db.prepare("DELETE FROM blocker_images WHERE ticket = ?").run(t.id);
-		if (b.images)
+		this.#dropBlockerImages(t.id);
+		if (images.length)
 			this.#db
 				.prepare("INSERT INTO blocker_images (ticket, images) VALUES (?, ?)")
-				.run(t.id, JSON.stringify(b.images));
+				.run(t.id, savePictures(this.#db, t.id, "", images));
+	}
+
+	#dropBlockerImages(id: number) {
+		this.#db.prepare("DELETE FROM blocker_images WHERE ticket = ?").run(id);
+		dropPictures(this.#db, id, "");
 	}
 
 	/** FOX-97: the images column ([] → NULL). */
@@ -2007,6 +2050,18 @@ function imagesIn(
 	return images;
 }
 
+/** Longest PackedImage text: the biggest animation as base64, and room for its cells. */
+const PACKED_MAX = (ANIMATION_MAX_BYTES * 4) / 3 + 500_000;
+
+/** The image a runner sent as `text`, not checked yet. */
+function unpacked(text: string): unknown {
+	try {
+		return unpackImage(JSON.parse(text) as PackedImage);
+	} catch {
+		throw new TicketError("blocker.image is no packed image");
+	}
+}
+
 /** A blocker's or an artifact's optional `images`: like a ticket's, but one may be an animation (FOX-293). */
 function blockerImagesIn(
 	args: Record<string, unknown>,
@@ -2020,17 +2075,8 @@ function blockerImagesIn(
 		throw new TicketError(
 			"images must be a list of {mediaType, data} or {cells: [{mediaType, data, ms}]}",
 		);
-	const images = v.map(
-		(i: BlockerImage): BlockerImage =>
-			"cells" in i
-				? {
-						cells: i.cells.map(({ mediaType, data, ms }) => ({
-							mediaType,
-							data,
-							ms,
-						})),
-					}
-				: { mediaType: i.mediaType, data: i.data },
+	const images = v.map((i: BlockerImage) =>
+		mapPictures(i, ({ mediaType, data }) => ({ mediaType, data })),
 	);
 	const problem = blockerImagesProblem(images);
 	if (problem) throw new TicketError(problem);

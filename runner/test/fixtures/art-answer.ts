@@ -101,12 +101,30 @@ export async function answerTicket(
 	return { a, id, sid, env };
 }
 
+/** The session stops on blocker `where` with the pictures `flags` name. */
+export async function blockWith(
+	t: AnswerTicket,
+	flags: string[],
+	where = ROUND,
+) {
+	const r = await runnerCli(t.env, [
+		"ticket",
+		"blocker",
+		"--where",
+		where,
+		"--need",
+		"Say which lamp.",
+		...flags,
+	]);
+	assert.equal(r.code, 0, `ticket blocker: ${r.stderr}`);
+	await artBlocked(t.a, t.id, where);
+}
+
 /** The session stops on a blocker with these pictures, as `ticket blocker`. */
 export async function answerBlock(
 	t: AnswerTicket,
 	o: { where?: string; images?: Rgb[]; compare?: Rgb[] } = {},
 ) {
-	const where = o.where ?? ROUND;
 	const files = async (flag: string, colors: Rgb[]) => {
 		const args: string[] = [];
 		for (const [i, c] of colors.entries()) {
@@ -116,18 +134,11 @@ export async function answerBlock(
 		}
 		return args;
 	};
-	const r = await runnerCli(t.env, [
-		"ticket",
-		"blocker",
-		"--where",
-		where,
-		"--need",
-		"Say which lamp.",
+	const flags = [
 		...(await files("--image", o.images ?? [])),
 		...(await files(COMPARE, o.compare ?? [])),
-	]);
-	assert.equal(r.code, 0, `ticket blocker: ${r.stderr}`);
-	await artBlocked(t.a, t.id, where);
+	];
+	await blockWith(t, flags, o.where);
 }
 
 /** The page, paired with NOVA, on ticket `t`. */

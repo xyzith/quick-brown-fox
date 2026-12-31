@@ -13,12 +13,15 @@ import {
 	type Room,
 	SHEETS,
 	type Sheet,
+	shadowOf,
 	stroll,
 	wayOf,
 } from "./mascot-moves.ts";
 import {
+	type Act,
 	actFrames,
 	type Frame,
+	lasts,
 	nextAct,
 	type Pose,
 	ROUNDS,
@@ -52,6 +55,29 @@ const pictureNames = (frames: Frame[]) => [
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** Plays `cells` on `on`, each looking as `look` says. */
+function playCells(
+	on: HTMLElement,
+	cells: Cell[],
+	look: (cell: Cell) => Keyframe,
+): Animation {
+	// She moves on only when the cell changes, both in one animation: a foot
+	// on the ground then stays on its spot of the page. So the speed is
+	// fixed, and a longer way takes longer.
+	const total = cells.reduce((sum, { ms }) => sum + ms, 0);
+	let start = 0;
+	const keyframes = cells.map((cell): Keyframe => {
+		const offset = start / total;
+		start += cell.ms;
+		return { ...look(cell), offset, easing: "step-end" };
+	});
+	// The stand holds to the end, and until the pose has replaced it.
+	return on.animate(
+		[...keyframes, { ...look(cells[cells.length - 1]), offset: 1 }],
+		{ duration: total, fill: "forwards" },
+	);
+}
+
 /** The pose on screen: which picture shows, how to show another, and how she stands up from it. */
 interface Stage {
 	name: string;
@@ -81,8 +107,14 @@ export class FoxMascot extends HTMLElement {
 	#stage?: Stage;
 	/** What she does the next time she works (FOX-324). */
 	#act = nextAct(undefined, Math.random);
-	/** At her place, as big as a pose: holds the pose, or .mascot-run while she moves. */
-	#box = el("div.mascot");
+	/** The pose's pictures, or .mascot-run while she moves. */
+	#her = el("div");
+	/** On the ground behind her as long as she is on screen (FOX-337): one for all she does, so that it never jumps or blinks. */
+	#shadow = el("div.mascot-shadow");
+	/** Moves the shadow along with her. */
+	#shadowRun?: Animation;
+	/** At her place, as big as a pose. */
+	#box = el("div.mascot", {}, this.#shadow, this.#her);
 	#mouse = new Mouse();
 	/** Until she stands again; the poses wait meanwhile. */
 	#moving?: "legs" | "lap";
@@ -100,6 +132,7 @@ export class FoxMascot extends HTMLElement {
 		this.#phone.onchange = () => this.#render();
 		this.#still.onchange = () => {
 			this.#animation?.cancel();
+			this.#shadowRun?.cancel();
 			this.#pose = undefined; // drawn anew, moving or not
 			this.#render();
 		};
@@ -264,44 +297,49 @@ export class FoxMascot extends HTMLElement {
 		}
 	}
 
+	/** Moves her, and her shadow along with her. */
 	#animate(run: HTMLElement, cells: Cell[], sheets: Sheet[]): Animation {
-		// She moves on only when the cell changes, both in one animation: a foot
-		// on the ground then stays on its spot of the page. So the speed is
-		// fixed, and a longer way takes longer.
-		const total = cells.reduce((sum, { ms }) => sum + ms, 0);
-		let start = 0;
-		const keyframes = cells.map(({ sheet, cell, x, y, ms }) => {
-			const offset = start / total;
-			start += ms;
+		this.#shadowRun = playCells(this.#shadow, cells, (cell) => {
+			const { x, air } = shadowOf(cell);
 			return {
-				offset,
-				translate: `${(x / 256) * 100}% ${(y / 256) * 100}%`,
-				// The sheets not shown are moved out of the box.
-				backgroundPositionX: sheets
-					.map((s) =>
-						s === sheet ? `${(cell / (SHEETS[s] - 1)) * 100}%` : "200%",
-					)
-					.join(),
-				easing: "step-end",
+				// x is from the middle of her box, the shadow's own place is at --at.
+				translate: `calc(var(--width) * (${x * UNIT} + (280 - var(--at)) / 560)) calc(var(--width) * ${cell.y * UNIT})`,
+				scale: air ? "0.75" : "1",
+				opacity: `calc(var(--shade) * ${air ? 0.5 : 1})`,
 			};
 		});
-		// The stand holds to the end, and until the pose has replaced it.
-		const { translate, backgroundPositionX } = keyframes[keyframes.length - 1];
-		return run.animate(
-			[...keyframes, { offset: 1, translate, backgroundPositionX }],
-			{ duration: total, fill: "forwards" },
-		);
+		return playCells(run, cells, ({ sheet, cell, x, y }) => ({
+			translate: `${(x / 256) * 100}% ${(y / 256) * 100}%`,
+			// The sheets not shown are moved out of the box.
+			backgroundPositionX: sheets
+				.map((s) =>
+					s === sheet ? `${(cell / (SHEETS[s] - 1)) * 100}%` : "200%",
+				)
+				.join(),
+		}));
+	}
+
+	/** The shadow of her standing, or sitting that way; it takes `ms` to become it. */
+	#cast(sits: Act["sits"], ms: number) {
+		this.#shadow.style.transitionDuration = `${ms}ms`;
+		this.#shadow.dataset.sits = sits ?? "";
 	}
 
 	/** The only one on screen from now on; the pose before it plays no further. */
 	#put(...now: HTMLElement[]) {
 		clearTimeout(this.#frameTimer);
 		this.#stage = undefined;
-		const came = now.length > 0 && !this.#box.childElementCount;
-		this.#box.replaceChildren(...now);
+		this.#shadowRun?.cancel();
+		const came = now.length > 0 && !this.#her.childElementCount;
+		this.#her.replaceChildren(...now);
 		if (!now.length) this.#box.remove();
 		else if (!this.#box.isConnected) this.append(this.#box);
-		if (came) this.#rest();
+		if (!came) return;
+		// She comes standing. Laid out now, or sitting down at once would not
+		// be a transition.
+		this.#cast(undefined, 0);
+		this.#shadow.getBoundingClientRect();
+		this.#rest();
 	}
 
 	/** Undefined: there is to be none of her. */
@@ -339,7 +377,9 @@ export class FoxMascot extends HTMLElement {
 		if (!stage?.up.length || this.#still.matches) return;
 		clearTimeout(this.#frameTimer);
 		const at = stage.up.findIndex(([name]) => name === stage.name);
-		for (const [name, ms] of stage.up.slice(Math.max(at, 0))) {
+		const up = stage.up.slice(Math.max(at, 0));
+		this.#cast(undefined, lasts(up));
+		for (const [name, ms] of up) {
 			stage.show(name);
 			await sleep(ms);
 		}
@@ -367,6 +407,8 @@ export class FoxMascot extends HTMLElement {
 		stage.show(names[0]);
 		this.#put(...imgs);
 		this.#stage = stage;
+		if (working) this.#cast(act.sits, lasts(act.down ?? []));
+		else this.#cast(undefined, 0);
 		if (frames.length < 2) return;
 		if (working) {
 			this.#act = nextAct(act, Math.random);

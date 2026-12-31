@@ -7,6 +7,7 @@
  */
 import type {
 	BlockerImage,
+	PictureLink,
 	ResourceAnswer,
 	ResourceGroup,
 } from "../../../shared/src/index.ts";
@@ -28,7 +29,7 @@ const checked = (radios: HTMLInputElement[]) =>
 export class FoxResourcePick extends HTMLElement {
 	/** Set both before it is connected. */
 	group: ResourceGroup = { name: "", first: 1, count: 0 };
-	images: BlockerImage[] = [];
+	images: BlockerImage<PictureLink>[] = [];
 	readonly box = el("textarea", { rows: "2" });
 	#actions: HTMLInputElement[] = [];
 	#picks: HTMLInputElement[] = [];

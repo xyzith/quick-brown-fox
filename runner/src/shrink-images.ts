@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
+	ANIMATION_MAX_BYTES,
 	type BlockerImage,
 	IMAGE_MAX_BYTES,
 	imageCountProblem,
@@ -29,9 +30,8 @@ async function dataUrl(path: string): Promise<string> {
 
 /**
  * Small WebP copies of the pictures a blocker shows (FOX-176), in order; each
- * fits IMAGE_MAX_BYTES by itself (FOX-312), an animation's cells together. Chromium
- * draws them (the one the browser tests use): it reads every format, SVG too,
- * and no machine is sure to have another image tool.
+ * fits its size cap by itself (FOX-312): IMAGE_MAX_BYTES, or for an animation
+ * ANIMATION_MAX_BYTES, its different cells together (FOX-340). Chromium draws them (the one the browser tests use): it reads every format, SVG too, and no machine is sure to have another image tool.
  */
 export async function shrinkImages(
 	images: ImageFiles[],
@@ -55,10 +55,13 @@ export async function shrinkImages(
 		const page = await browser.newPage();
 		const out: BlockerImage[] = [];
 		for (const { img, paths, urls } of groups) {
+			// A repeated cell is drawn, and counted, once.
+			const distinct = [...new Set(urls)];
 			const small = await page
 				.evaluate(shrinkInPage, {
-					urls,
-					budget: IMAGE_MAX_BYTES,
+					urls: distinct,
+					budget:
+						typeof img === "string" ? IMAGE_MAX_BYTES : ANIMATION_MAX_BYTES,
 					maxEdge: SHRINK_MAX_EDGE,
 					quality: SHRINK_WEBP_QUALITY,
 				})
@@ -69,7 +72,7 @@ export async function shrinkImages(
 				});
 			const pic = (k: number) => ({
 				mediaType: "image/webp",
-				data: small[k] as string,
+				data: small[distinct.indexOf(urls[k])],
 			});
 			out.push(
 				typeof img === "string"

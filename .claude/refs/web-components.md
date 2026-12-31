@@ -65,8 +65,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/animation.ts`
 - DOM：light（通用 widget 的例外：裡面的原生按鈕要用 app.css 的按鈕區塊，同 `fox-confirm`）
-- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
-- 介面：property `cells: AnimationCell[]`、`alt: string`、`controls: boolean`，都在放進頁面前設好。
+- 用途：逐格動畫（FOX-293）：一格一張圖，各停自己的時間，循環播放；所有圖都載入後才開始走（FOX-340）。平常只有圖（縮圖）；帶 `controls` 時下面多一列 `div.animation-bar`：上一格、Pause／Play、下一格、Slow（每格 4 倍時間），以及「Frame N of M」。
+- 介面：property `cells: AnimationCell<PagePicture>[]`（圖是資料或 hub 上的網址）、`alt: string`、`controls: boolean`，都在放進頁面前設好。
 
 ### `fox-app`
 
@@ -160,6 +160,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 移動（FOX-313）：每站 1～3 分鐘自己走到畫面上隨機一處；滑鼠離她的框 100 px 以內就離開，優先往滑鼠的另一邊（跑不下就用走的，都不行才穿過滑鼠），滑鼠來得突然（最近 200 ms 內超過 3 px/ms）而且跑得下時用跑的，否則用走的；停下後滑鼠還在附近就再走。停下的地方整個人在畫面裡，擋到什麼不管。只能停在走路整輪（180 單位）或跑步整輪加剎車走得到的位置；上下最多是左右的一半，太陡時先往旁邊走再走回來。換格時才前進（上下也是），播放順序與距離照 `art/characters/brom-fox/setting.md`。
 - 開工（FOX-302）：工單變成 Running 時從她當時的位置往右跑出畫面、再從左邊跑回原位剎車、站定 500 ms（FOX-308）；走動途中開工，停下後才跑；跑一圈的途中又開工不重跑。移動中狀態改變，停下後才換姿勢。
 - 位置是 `.mascot` 的 `--right`、`--bottom`（CSS 會夾在畫面內），移動時裡面放 `.mascot-run`，從終點往回算每格的位移。減少動態效果時固定在右下角、身體一半在畫面外，不走不跑，每個狀態只有一張靜止圖。重新載入頁面會回到右下角。
+- 影子（FOX-337）：`.mascot-shadow`，她身後腳底高度的一個模糊黑橢圓，CSS 畫的，圖檔裡沒有。她在畫面上時永遠是同一個元素（換姿勢、開始和結束移動都不重放，過渡才不會斷）：站著一種大小，坐著較寬、左右各有中心（`data-sits`），坐下和站起來的過渡格播多久它就變多久；移動時跟著每格走（`mascot-moves.ts` 的 `shadowOf`），跑步騰空的格子縮小變淡。大小與濃淡在 app.css。
 - 介面：method `watch(conn, chat)`：聽 hub 的工單提示與 `<fox-chat>` 的 `fox-waiting`；property `shown`（唯讀）與 method `toggle()`：顯示或隱藏她，存進 localStorage 的 `fox.mascot`；按鈕是 `logoButton()`（`hub/web/src/logo-button.ts`）。
 
 ### `fox-multi-select`
@@ -286,7 +287,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/thumbs.ts`
 - DOM：light
 - 用途：一排圖片縮圖（使用者訊息、工具結果、附件），點開看大圖（FOX-15）。逐格動畫（FOX-293）在縮圖裡就循環播放，大圖多一列控制（`fox-animation`）。
-- 介面：property `images: (ChatImage | Animation)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
+- 介面：property `images: (ChatImage | PagePicture | Animation<PagePicture>)[]`、`removable: boolean`、`numbered: "Image" | "Comparison"`（每張標上從 1 起的號碼 `.thumb-number`；卡點的候選圖用 Image，FOX-176，只供比較的圖用 Comparison，標籤寫「Comparison N」，FOX-218）、`first: number`（第一張的號碼，預設 1，FOX-292）；event `fox-thumb-remove`（`number`，第幾張）。
 
 ### `fox-ticket-detail`
 

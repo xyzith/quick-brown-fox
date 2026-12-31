@@ -10,7 +10,7 @@ import type { StartGrant } from "./authorization.ts";
 import type { Booking, BookingBaseline } from "./booking.ts";
 import type { ConceptLink } from "./concepts.ts";
 import type { DailyCloudRun } from "./daily.ts";
-import type { BlockerImage, ImageAttachment } from "./images.ts";
+import type { BlockerImage, ImageAttachment, PictureLink } from "./images.ts";
 import type { RunnerId } from "./runner-id.ts";
 import { TAP_DIRECTIVE, tapUnsummed } from "./tap.ts";
 import type { RunnerUsage } from "./usage.ts";
@@ -124,9 +124,9 @@ export interface Blocker {
 	/**
 	 * Pictures to pick from, already made small (FOX-176), numbered from 1 in
 	 * this order; an animation is one of them (FOX-293). Kept like a ticket's images: only `TicketStore.get` and the
-	 * detail API carry them.
+	 * detail API carry them, each picture as its address (FOX-340).
 	 */
-	images?: BlockerImage[];
+	images?: BlockerImage<PictureLink>[];
 	/** The last this many of `images` are shown to compare with only, not to pick (FOX-218). */
 	comparisons?: number;
 	/**
