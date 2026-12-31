@@ -168,12 +168,11 @@ describe("sandbox (FOX-316)", () => {
 			"index",
 		).trim();
 		const kept = readFileSync(index);
-		// Read outside, this fails as an index; inside there is nothing there.
 		writeFileSync(join(home, ".ssh/index"), "secret".repeat(20));
 		rmSync(index);
 		symlinkSync(join(home, ".ssh/index"), index);
 		try {
-			await snapshot(sandbox, tree, "job1");
+			await assert.rejects(snapshot(sandbox, tree, "job1"), /is a link/);
 		} finally {
 			rmSync(index);
 			writeFileSync(index, kept);

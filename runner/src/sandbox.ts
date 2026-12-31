@@ -19,6 +19,7 @@ import {
 	SHARED_CLAUDE_ENTRIES,
 	tryMake,
 } from "./claude-config.ts";
+import { SHARED_GIT_DIRS } from "./git-hooks.ts";
 
 const exec = promisify(execFile);
 
@@ -524,7 +525,7 @@ export class Sandbox {
 		const { own, common } = await gitDirs(tree);
 		bind("--bind", tree);
 		if (existsSync(common)) bind("--ro-bind", common);
-		for (const d of ["objects", "refs", "logs", "lfs"])
+		for (const d of SHARED_GIT_DIRS)
 			if (existsSync(join(common, d))) bind("--bind", join(common, d));
 		if (own === common) return;
 		if (dirname(own) !== join(common, "worktrees"))
