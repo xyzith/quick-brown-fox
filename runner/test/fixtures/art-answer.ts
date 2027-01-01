@@ -288,7 +288,9 @@ export const answerShown = (imgs: Locator): Promise<ImageAttachment[]> =>
 	imgs.evaluateAll((els) =>
 		Promise.all(
 			els.map(async (el) => {
-				const i = el as HTMLImageElement;
+				// One of its own: a playing animation changes its src during a decode.
+				const i = new Image();
+				i.src = (el as HTMLImageElement).src;
 				await i.decode();
 				const c = new OffscreenCanvas(i.naturalWidth, i.naturalHeight);
 				c.getContext("2d")?.drawImage(i, 0, 0);

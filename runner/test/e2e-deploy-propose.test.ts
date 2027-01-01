@@ -116,6 +116,7 @@ async function writeWithAgent(w: RepoWorld, page: Page, name = APP.name) {
 		.getByRole("button", { name: "Write with agent", exact: true })
 		.click({ timeout: STEP });
 	await main(page)
+		.locator(".repo-writer")
 		.getByLabel("Runner")
 		.and(page.locator("select"))
 		.selectOption("nova", { timeout: STEP });

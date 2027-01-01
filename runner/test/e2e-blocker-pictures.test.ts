@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
-import type { Page } from "playwright";
+import type { Page, Response } from "playwright";
 import { ownerHeaders } from "./fixtures/access.ts";
 import {
 	bigCells,
@@ -194,7 +194,7 @@ describe("the addresses of a blocker's pictures (FOX-340)", () => {
 		const bodies: Promise<string>[] = [];
 		let reads = 0;
 		let answered = false;
-		page.on("response", (r) => {
+		const onResponse = (r: Response) => {
 			const { pathname } = new URL(r.url());
 			if (pathname === `${detailPath(t)}/status`) {
 				answered = true;
@@ -203,10 +203,13 @@ describe("the addresses of a blocker's pictures (FOX-340)", () => {
 				reads++;
 				bodies.push(r.text());
 			}
-		});
+		};
+		page.on("response", onResponse);
 		await answerPress(page, ANSWER.change);
 		await answerSent(t);
 		await waitFor(() => reads > 0, "the page reads the ticket again");
+		// A later read could still be under way when the page closes.
+		page.off("response", onResponse);
 		for (const text of await Promise.all(bodies))
 			assert.equal(heldIn(text, pictures), 0, "pictures after the answer");
 		const again = srcs.filter(

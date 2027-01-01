@@ -75,6 +75,14 @@ export class BrowserConn extends DeviceConn {
 	failures = 0;
 	onFailures?: (n: number) => void;
 
+	/** The runners usable now, as one string that changes when one comes or goes. */
+	get usableIds(): string {
+		return this.runners
+			.filter((r) => this.usable(r.id))
+			.map((r) => r.id)
+			.join();
+	}
+
 	constructor(key: SigningKey, pins?: RunnerPin[], o?: DeviceConnOptions) {
 		super(key, pins, o);
 		document.addEventListener("visibilitychange", () => {

@@ -5,7 +5,7 @@ import { el, icon, reconcile, stylesheet } from "./dom.ts";
 import {
 	loadOrCreateDeviceKey,
 	loadPins,
-	savePaired,
+	pairAndSave,
 	savePins,
 } from "./keystore.ts";
 import "./chat.ts";
@@ -130,12 +130,7 @@ class FoxApp extends HTMLElement {
 			this.#chat.store = LS;
 			this.#tickets.conn = this.#runners.conn = this.#conn;
 			this.#tickets.store = LS;
-			// The Runner tab pairs any runner (FOX-59); keys are kept by onPins.
-			this.#runners.pair = async (name, runner, signal) => {
-				const { code, done } = await this.#conn.pair(name, runner, signal);
-				const save = (pub: string) => savePaired().then(() => pub);
-				return { code, done: done.then(save) };
-			};
+			this.#runners.pair = pairAndSave(this.#conn);
 			this.#pair.pair = async (name) => {
 				const p = await (this.#runners.pair as PairFn)(name, this.#pair.runner);
 				// While the code shows, the card stands alone (as before #25);
@@ -195,11 +190,7 @@ class FoxApp extends HTMLElement {
 	#onStatus() {
 		// Back online (also our own reconnect: its first frame is the runner
 		// status) or a runner came or went: reload the merged list.
-		const c = this.#conn;
-		const online = c.runners
-			.filter((r) => c.usable(r.id))
-			.map((r) => r.id)
-			.join();
+		const online = this.#conn.usableIds;
 		if (online && online !== this.#wasOnline && this.#view === "ready")
 			void this.#chat.refresh();
 		this.#wasOnline = online;

@@ -1,8 +1,10 @@
 import {
 	generateSigningKey,
+	type RunnerId,
 	type RunnerPin,
 	type SigningKey,
 } from "../../../shared/src/index.ts";
+import type { BrowserConn } from "./conn.ts";
 
 /**
  * Device key and pinned runner keys, in IndexedDB. The private key is a
@@ -62,4 +64,13 @@ export async function loadPins(): Promise<{
 
 export const savePins = (pins: RunnerPin[]) => put("pins", pins);
 /** This page paired with a runner (its pairing card no longer shows). */
-export const savePaired = () => put("paired", true);
+const savePaired = () => put("paired", true);
+
+/** The Runner tab pairs any runner (FOX-59); keys are kept by onPins. */
+export const pairAndSave =
+	(conn: BrowserConn) =>
+	async (name: string, runner: RunnerId, signal?: AbortSignal) => {
+		const { code, done } = await conn.pair(name, runner, signal);
+		const save = (pub: string) => savePaired().then(() => pub);
+		return { code, done: done.then(save) };
+	};

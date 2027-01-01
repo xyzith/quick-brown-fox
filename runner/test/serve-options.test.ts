@@ -14,7 +14,7 @@ const options = (
 			CF_ACCESS_CLIENT_SECRET: "secret",
 			...env,
 		},
-		home: "/srv/home",
+		home: "/srv/owner",
 		warn,
 	});
 
@@ -35,7 +35,7 @@ test("CLAUDE_CONFIG_DIR and RUNNER_REPO_ROOT (absolute or ~/…) come from the r
 		RUNNER_REPO_ROOT: "~/runner-b",
 	});
 	assert.equal(set.claudeConfigDir, "/srv/claude-b");
-	assert.equal(set.repoRoot, "/srv/home/runner-b");
+	assert.equal(set.repoRoot, "/srv/owner/runner-b");
 	assert.equal(
 		options({ RUNNER_REPO_ROOT: "/srv/repos-b" }).repoRoot,
 		"/srv/repos-b",

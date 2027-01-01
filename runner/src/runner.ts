@@ -437,7 +437,7 @@ export class Runner {
 		if (this.o.app) this.#appCommit = await headOf(this.o.app.dir);
 		await this.agents.selfCheck();
 		const every = this.o.selfCheckIntervalMs ?? 5 * 60_000;
-		this.#envTimer = setInterval(() => void this.agents.selfCheck(), every);
+		this.#envTimer = setInterval(() => this.agents.timedSelfCheck(), every);
 		this.#envTimer.unref();
 		if (this.o.onRestart) {
 			this.#restartTimer = setInterval(

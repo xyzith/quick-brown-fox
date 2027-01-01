@@ -64,13 +64,12 @@ test("at most 2 probes at once (no queue); failures are not cached", async () =>
 	const s = new SlashCommands(claude, state, { timeoutMs: 400 });
 	const h1 = dir("h1", ".fake-slash-hang");
 	const h2 = dir("h2", ".fake-slash-hang");
-	const p1 = s.list(h1);
-	const p2 = s.list(h2);
+	// Expected from the start: either may time out first.
+	const timedOut = [h1, h2].map((h) => assert.rejects(s.list(h), /timed out/));
 	// Let both register before the third.
 	await new Promise((r) => setTimeout(r, 20));
 	await assert.rejects(s.list(dir("c")), /too many/);
-	await assert.rejects(p1, /timed out/);
-	await assert.rejects(p2, /timed out/);
+	await Promise.all(timedOut);
 	const before = s.spawned;
 	await assert.rejects(s.list(h1), /timed out/);
 	assert.equal(s.spawned, before + 1, "a failure is asked again");

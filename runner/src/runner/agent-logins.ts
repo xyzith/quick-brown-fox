@@ -305,11 +305,27 @@ export class AgentLogins {
 	/** Self-checks run one at a time (FOX-105): one begun before a login ends never lands after the one that sees it. */
 	checks: Promise<unknown> = Promise.resolve();
 
+	/** Self-checks asked for that have not ended. */
+	#pending = 0;
+
 	/** Re-run the self-check; tell the hub if the result changed. */
 	selfCheck(): Promise<RunnerEnv> {
+		this.#pending++;
 		const run = this.checks.then(() => this.#runSelfCheck());
-		this.checks = run.catch(() => {});
+		this.checks = run
+			.catch(() => {})
+			.finally(() => {
+				this.#pending--;
+			});
 		return run;
+	}
+
+	/**
+	 * The timer's self-check: left out while another has not ended, else slow
+	 * ones queue up without end and a ticket's start waits for them all.
+	 */
+	timedSelfCheck() {
+		if (this.#pending === 0) void this.selfCheck();
 	}
 
 	async #runSelfCheck(): Promise<RunnerEnv> {

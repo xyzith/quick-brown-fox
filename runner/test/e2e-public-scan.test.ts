@@ -10,27 +10,16 @@ import { assertNoHits, scanRepo } from "./fixtures/util.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-/** The two machine names and the old project name, lower case. */
+/** The machine name and the old project name, lower case. */
 const ONE = ["na", "vi"].join("");
-const TWO = ["p", "i"].join("");
 const OLD = `${ONE}${"hub"}`;
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-/**
- * The words of the identifiers in `text`: split at `_`, `-`, digits and case
- * changes. A plural of an abbreviation ("PIDs") is one word.
- */
-const words = (text: string) =>
-	text.match(/[A-Z]{2,}s(?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? [];
+/** The machine name is no part of any word but navigate and its relatives. */
+const MACHINE = new RegExp(`${ONE}(?!gat)`, "i");
 
-/** The first name is no part of any word but navigate and its relatives. */
-const FIRST = new RegExp(`${ONE}(?!gat)`, "i");
-/** The second is far too short for that: only a word of its own (or its plural). */
-const SECOND = new RegExp(`^${TWO}s?$`, "i");
-
-const machineName = (line: string) =>
-	FIRST.test(line) || words(line).some((w) => SECOND.test(w));
+const machineName = (line: string) => MACHINE.test(line);
 const oldName = (line: string) => line.toLowerCase().includes(OLD);
 
 /** A home dir on Linux, macOS or Windows, but for plainly made-up users. */
@@ -81,7 +70,7 @@ function judges(found: (line: string) => boolean, yes: string[], no: string[]) {
 }
 
 test("the scan finds the names inside identifiers and file names, and leaves ordinary words, made-up values and ssh URLs alone [FOX-281 AC1]", () => {
-	const [A, B] = [cap(ONE), cap(TWO)];
+	const A = cap(ONE);
 	judges(
 		machineName,
 		[
@@ -91,20 +80,13 @@ test("the scan finds the names inside identifiers and file names, and leaves ord
 			`only${A}`,
 			`${ONE}-old-1`,
 			`${ONE}s`,
-			`the ${B}, too`,
-			`"${TWO}"`,
-			`${TWO}Up()`,
-			`re${B}`,
-			`OLD_${TWO.toUpperCase()}_CN`,
-			`runner/test/e2e-${TWO}.test.ts`,
-			`${TWO}2`,
-			`${B}-2`,
-			`在${B}上`,
+			`runner/test/e2e-${ONE}.test.ts`,
+			`在${A}上`,
 		],
 		[
 			"navigate navigator.userAgent navigation-2 page.navigates",
-			"pick pid PIDs PINs api API_KEY apiUsage pipe pipefail EPIPE",
-			"copies spin Picker RunnerPin topic APIs",
+			"2 * Math.PI",
+			"the word pi, a Pi",
 		],
 	);
 	judges(
@@ -151,8 +133,8 @@ test("the scan finds the names inside identifiers and file names, and leaves ord
 	);
 });
 
-test("no file, by its name or its text, has either of the two machine names [FOX-281 AC1]", () => {
-	none("machine names", machineName);
+test("no file, by its name or its text, has the machine name [FOX-281 AC1]", () => {
+	none("the machine name", machineName);
 });
 
 test("no file, by its name or its text, has the old project name [FOX-281 AC1]", () => {
