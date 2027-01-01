@@ -172,6 +172,10 @@ export function conflictBadge(t: Ticket): HTMLElement | "" {
 		: "";
 }
 
+/** 「Session stopped」: an error stopped its session and nothing goes on by itself (FOX-357). */
+export const stoppedTag = (t: Ticket): HTMLElement | "" =>
+	t.sessionStop ? el("fox-tag", { tone: "bad" }, "Session stopped") : "";
+
 const PRIORITY_ICON: Record<Priority, string> = {
 	low: "chevron-down",
 	medium: "equal",

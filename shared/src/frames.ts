@@ -632,6 +632,7 @@ export type TicketOpFrame = {
 	 * `planner.closed` (the runner's: a planner session was closed),
 	 * `planner.drafts` (the runner's: a planner's drafts still open, FOX-195),
 	 * `planner.usage` (the runner's: a planner's absolute usage, FOX-98),
+	 * `session.stops` (the runner's: its ticket sessions stopped by an error, FOX-357),
 	 * `reviews` (the runner's: review tickets of a repo, #34), a planner's
 	 * `list` (FOX-109; a ticket session's names its own ticket),
 	 * `daily.result` (the runner's: a daily full test's record, FOX-70),
@@ -919,6 +920,7 @@ const TICKETLESS_OPS = [
 	"planner.closed",
 	"planner.drafts",
 	"planner.usage",
+	"session.stops",
 	"reviews",
 	"squashes",
 	"daily.result",

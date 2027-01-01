@@ -90,6 +90,7 @@ import {
 	type TicketRef,
 	type TicketSpec,
 	type TicketStatus,
+	type TicketStop,
 	type TicketSummary,
 	testRunNote,
 	ticketRef,
@@ -1297,6 +1298,30 @@ export class TicketStore {
 	}
 
 	/**
+	 * FOX-357: every ticket session runner `from` has stopped by an error now;
+	 * its other tickets lose the mark. Returns the tickets that changed.
+	 */
+	setStops(from: RunnerId, stops: TicketStop[]): number[] {
+		const changed: number[] = [];
+		for (const t of this.list()) {
+			if (t.ranOn !== from) continue;
+			const s =
+				t.status === "running" || t.status === "blocked"
+					? stops.find(
+							(x) => x.ticket === t.id && t.sessions.includes(x.sessionId),
+						)
+					: undefined;
+			const stop = s && { sessionId: s.sessionId, reason: s.reason, at: s.at };
+			if (canonicalJson(stop ?? null) === canonicalJson(t.sessionStop ?? null))
+				continue;
+			t.sessionStop = stop;
+			this.#save(t);
+			changed.push(t.id);
+		}
+		return changed;
+	}
+
+	/**
 	 * FOX-179: the running feature ticket's RED e2e job `job` waits in the
 	 * queue while its session goes on (the ticket keeps its slot).
 	 */
@@ -1790,6 +1815,8 @@ export class TicketStore {
 		// deferred RED job).
 		t.waitingTest = undefined;
 		t.redTest = undefined;
+		// A refused session's stop and its blocker come in either order.
+		if (to !== "blocked") t.sessionStop = undefined;
 		// Unblocked to ready, it stays until the next start: the manager's
 		// brief shows it (labelled as hub-provided).
 		if (

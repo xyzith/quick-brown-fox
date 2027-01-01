@@ -10,6 +10,7 @@ import type { StartGrant } from "./authorization.ts";
 import type { Booking, BookingBaseline } from "./booking.ts";
 import type { ConceptLink } from "./concepts.ts";
 import type { DailyCloudRun } from "./daily.ts";
+import type { SessionStop } from "./error-stop.ts";
 import type { BlockerImage, ImageAttachment, PictureLink } from "./images.ts";
 import type { RunnerId } from "./runner-id.ts";
 import { TAP_DIRECTIVE, tapUnsummed } from "./tap.ts";
@@ -471,6 +472,8 @@ export interface Ticket {
 	 * session.
 	 */
 	redTest?: RedTest;
+	/** Its session was stopped by an error (FOX-357). Not spec; dropped on any status change but one to blocked. */
+	sessionStop?: SessionStop;
 	createdAt: string;
 	updatedAt: string;
 }

@@ -16,6 +16,7 @@ import {
 	parsePlannerReport,
 	parseRunnerUsage,
 	parseTicketId,
+	parseTicketStops,
 	quotaOk,
 	REF_DELETE_OWNER_ONLY,
 	type Repo,
@@ -607,6 +608,15 @@ export function createApp({
 			const u = parsePlannerReport(f.args);
 			if (!u) throw new TicketError("planner.usage: malformed");
 			plannerUsage.set(from, f.session, u);
+			return {};
+		}
+		if (f.op === "session.stops") {
+			if (f.session !== "runner")
+				throw new TicketError(`${f.op} is the runner's own`);
+			const stops = parseTicketStops(f.args.stops);
+			if (!stops) throw new TicketError("session.stops: malformed");
+			for (const id of tickets?.setStops(from, stops) ?? [])
+				relay.ticketChanged(id);
 			return {};
 		}
 		if (f.op === "repo.propose") return proposeOp(f);

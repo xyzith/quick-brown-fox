@@ -197,6 +197,7 @@ export class SessionClosings {
 				// closeIdle, not close: a message sent meanwhile resumes it.
 				if (await this.#r.sessions.closeIdle(id)) {
 					this.#r.log(`planner ${id} closed: no draft left`);
+					await this.#r.sessions.clearStopped(id);
 					return this.plannerClosed(id);
 				}
 			}

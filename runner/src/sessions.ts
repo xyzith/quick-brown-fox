@@ -23,11 +23,13 @@ import {
 	type ConceptAt,
 	type ConceptRef,
 	type ContextStats,
+	type ErrorStop,
 	type ImageAttachment,
 	type InspectItem,
 	isSessionId,
 	isSlashCommand,
 	outgoingText,
+	resultError,
 	type SessionAnswer,
 	type SessionClosed,
 	type SessionHistory,
@@ -35,6 +37,7 @@ import {
 	type SessionUsage,
 	type Squash,
 	type TicketKind,
+	type TicketStop,
 	TOKEN_KEYS,
 	type Tokens,
 	type UsageRole,
@@ -106,7 +109,15 @@ export interface SessionEvents {
 	/** A claude process begins; `cost` = the total_cost_usd its session last reported (0: none). */
 	spawned?(sessionId: string, cost: number): void;
 	event(sessionId: string, seq: number, event: unknown): void;
-	exit(sessionId: string, code: number | null, signal: string | null): void;
+	/** `cut`: it exited in the middle of a turn, not ended by this runner. */
+	exit(
+		sessionId: string,
+		code: number | null,
+		signal: string | null,
+		cut: boolean,
+	): void;
+	/** A session stopped by an error has a new turn. */
+	goesOn?(): void;
 	/** What list() says about the session changed: a turn began or ended, a question came or went, setup ended. */
 	state?(sessionId: string): void;
 }
@@ -218,6 +229,10 @@ interface Meta {
 	doneAt?: string;
 	/** out.jsonl's size then: anything a runner tailed ends here. */
 	doneSize?: number;
+	/** Its last turn was stopped by an error (FOX-357); until the next one starts. */
+	stopped?: ErrorStop;
+	/** The runner went on once after an error by itself; until a turn ends well. */
+	continued?: boolean;
 	/** When it was 封存ed (ISO); hidden while no activity came after. */
 	archivedAt?: string;
 	/** On a worker: archived together with its manager (FOX-283). */
@@ -306,6 +321,8 @@ interface Live {
 	exited: Promise<void>;
 	/** Killed for a new sandbox (#sealAgain). */
 	sealing?: boolean;
+	/** This runner ends it: its exit mid-turn is no error. */
+	ending?: boolean;
 	/** An Allow on an edit counts for the whole session (FOX-254). */
 	asksToEdit: boolean;
 	/** can_use_tool requests claude is blocked on, by request_id. */
@@ -818,6 +835,7 @@ export class SessionManager {
 				`session ${id}: claude (pid ${meta.pid}) is still running a turn`,
 			);
 		await this.#dropTmp(id);
+		await this.clearStopped(id);
 		if (!meta.worktree) return { sessionId: id };
 		const r = await removeWorktree(
 			meta.worktree,
@@ -881,6 +899,7 @@ export class SessionManager {
 		const s = this.#live.get(id);
 		const pid = s?.child.pid ?? meta.pid;
 		if (s || (pid && claudeAlive(pid, id))) {
+			if (s) s.ending = true;
 			s?.child.stdin?.end();
 			const group = (sig: NodeJS.Signals | 0) => {
 				try {
@@ -903,6 +922,7 @@ export class SessionManager {
 			}
 		}
 		await this.#dropTmp(id);
+		await this.clearStopped(id);
 		if (!meta.worktree || meta.worktree.removed) return;
 		await discardWorktree(meta.worktree);
 		await this.#patchMeta(id, {
@@ -993,6 +1013,7 @@ export class SessionManager {
 			throw new Error(`session ${id} is waiting for an answer first`);
 		s.busy = true;
 		if (uuid) s.unread.add(uuid);
+		this.#turnBegan(id);
 		s.child.stdin.write(userMessage(text, uuid, images));
 		this.#on.state?.(id);
 	}
@@ -1063,6 +1084,7 @@ export class SessionManager {
 	#sealAgain(s: Live, path: string) {
 		if (s.sealing) return;
 		s.sealing = true;
+		s.ending = true;
 		this.#log?.(`session ${s.id}: ${path} was replaced; new sandbox`);
 		const { busy } = s;
 		try {
@@ -1362,7 +1384,15 @@ export class SessionManager {
 				const doneAt = new Date().toISOString();
 				void this.#updateMeta(id, async (m) => {
 					const size = (await stat(outPath).catch(() => undefined))?.size;
-					return m && { ...m, doneAt, doneSize: size };
+					const failed = resultError(event) !== undefined;
+					return (
+						m && {
+							...m,
+							continued: failed ? m.continued : undefined,
+							doneAt,
+							doneSize: size,
+						}
+					);
 				}).catch(() => {});
 			}
 			// A message queued behind an interrupted turn runs by itself after
@@ -1370,6 +1400,7 @@ export class SessionManager {
 			else if (startsCommand(event) || startsTurn(event)) {
 				started = !live.busy;
 				live.busy = true;
+				if (started) this.#turnBegan(id);
 			} else if (type === "control_response") {
 				const r = (event as { response?: Record<string, unknown> }).response;
 				const rid = r?.request_id;
@@ -1399,7 +1430,7 @@ export class SessionManager {
 				await tail.stop();
 				this.#live.delete(id);
 				for (const done of [...live.controls.values()]) done(undefined);
-				this.#on.exit(id, code, signal);
+				this.#on.exit(id, code, signal, live.busy && !live.ending);
 				live.wake();
 				resolve();
 			});
@@ -1529,6 +1560,7 @@ export class SessionManager {
 				waiting: Boolean(live?.pending.size),
 				busy: Boolean(live?.busy),
 				...(doneAt && { doneAt }),
+				...(meta.stopped && !live?.busy && { stopped: meta.stopped }),
 				...(askId && { askId, asks }),
 				...(meta.manager && { manager: true }),
 				...(meta.planner && { planner: true }),
@@ -1877,6 +1909,74 @@ export class SessionManager {
 			: undefined;
 	}
 
+	/** A turn begins: the session is not stopped by an error any more. */
+	#turnBegan(id: string) {
+		void this.clearStopped(id).catch(() => {});
+	}
+
+	/** Nothing is stopped any more: a turn began or is due, or the session was closed. */
+	async clearStopped(id: string) {
+		let was = false;
+		await this.#updateMeta(id, (m) => {
+			if (!m?.stopped) return undefined;
+			was = true;
+			return { ...m, stopped: undefined };
+		});
+		if (!was) return;
+		this.#on.goesOn?.();
+		this.#on.state?.(id);
+	}
+
+	/**
+	 * An error stopped the session's last turn (FOX-357; `exited`: no `result`
+	 * came). Undefined when a new turn runs already or a message is queued.
+	 */
+	async markStopped(
+		id: string,
+		reason: string,
+		exited: boolean,
+	): Promise<{ stop: ErrorStop; continued: boolean } | undefined> {
+		let out: { stop: ErrorStop; continued: boolean } | undefined;
+		await this.#updateMeta(id, (m) => {
+			const s = this.#live.get(id);
+			if (!m || s?.busy || s?.unread.size) return undefined;
+			const at = exited || !m.doneAt ? new Date().toISOString() : m.doneAt;
+			const stop = { reason, at };
+			out = { stop, continued: m.continued === true };
+			return { ...m, stopped: stop, doneAt: at };
+		});
+		return out;
+	}
+
+	async stopOf(id: string): Promise<ErrorStop | undefined> {
+		await this.#metaWrites.get(id)?.catch(() => {});
+		return isSessionId(id) ? (await this.#meta(id))?.stopped : undefined;
+	}
+
+	/** Whether a session stopped by an error may still go on by itself. */
+	async mayContinue(id: string): Promise<boolean> {
+		return !(await this.#meta(id))?.continued && !(await this.refused(id));
+	}
+
+	/** Kept before the message goes out, so a restart in between never sends a second one. */
+	async markContinued(id: string) {
+		await this.#patchMeta(id, { continued: true });
+	}
+
+	/** The stops of the sessions their tickets work in. */
+	async ticketStops(): Promise<TicketStop[]> {
+		const out: TicketStop[] = [];
+		const ids = await readdir(this.#dir).catch(() => [] as string[]);
+		for (const id of ids.filter(isSessionId)) {
+			await this.#metaWrites.get(id)?.catch(() => {});
+			const m = await this.#meta(id);
+			if (!m?.stopped || !m.ticket || m.parent || m.worktree?.removed) continue;
+			if ((await this.ticketSession(m.ticket)) !== id) continue;
+			out.push({ ticket: m.ticket, sessionId: id, ...m.stopped });
+		}
+		return out;
+	}
+
 	/** Ticket sessions (startTicket's) in a turn now, or being set up for one (FOX-262). */
 	async ticketTurns(): Promise<string[]> {
 		const ids = [...this.#settingUp.keys()];
@@ -1894,8 +1994,9 @@ export class SessionManager {
 
 	/**
 	 * FOX-185: ticket sessions (startTicket's, the one its ticket works in)
-	 * with no claude whose last turn has no `result`: killed mid-turn. Each
-	 * with its agent (agentOf knows only sessions this process ran).
+	 * with no claude whose last turn has no `result`: killed mid-turn; or was
+	 * stopped by an error and has not gone on yet (FOX-357). Each with its
+	 * agent (agentOf knows only sessions this process ran).
 	 */
 	async cutOffTicketSessions(): Promise<Map<string, string | undefined>> {
 		const out = new Map<string, string | undefined>();
@@ -1906,7 +2007,8 @@ export class SessionManager {
 				continue;
 			if (this.#live.has(id) || (m.pid && claudeAlive(m.pid, id))) continue;
 			if ((await this.ticketSession(m.ticket)) !== id) continue;
-			if (await this.#endsMidTurn(id)) out.set(id, m.agent);
+			const goesOnStill = m.stopped && !m.continued;
+			if (goesOnStill || (await this.#endsMidTurn(id))) out.set(id, m.agent);
 		}
 		return out;
 	}
@@ -2425,7 +2527,10 @@ export class SessionManager {
 	async closeAll() {
 		await Promise.all(this.#settingUp.values());
 		const live = [...this.#live.values()];
-		for (const s of live) s.child.stdin?.end();
+		for (const s of live) {
+			s.ending = true;
+			s.child.stdin?.end();
+		}
 		await Promise.all(live.map((s) => s.exited));
 	}
 }

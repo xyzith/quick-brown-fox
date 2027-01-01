@@ -1726,6 +1726,110 @@ describe("封存 marks and the list's repo / lastActivity (FOX-16)", () => {
 	});
 });
 
+describe("a turn stopped by an error (FOX-357)", () => {
+	const FAIL = { subtype: "success", is_error: true, result: "boom" };
+	const endings = (...e: unknown[]) =>
+		`ENDINGS ${Buffer.from(JSON.stringify(e)).toString("base64")}\ngo`;
+
+	test("the stop stays until the next turn; continued until one ends well; both outlive the manager", async () => {
+		const id = await sm.create(tmp, endings(FAIL, FAIL, null));
+		await until(() => results(id) === 1);
+		const first = await sm.markStopped(id, "boom", false);
+		assert.equal(first?.continued, false);
+		assert.deepEqual(await sm.stopOf(id), first?.stop);
+		assert.deepEqual(await manager().sm.stopOf(id), first?.stop);
+		const row = (await sm.list()).find((s) => s.sessionId === id);
+		assert.deepEqual(row?.stopped, first?.stop);
+
+		await sm.markContinued(id);
+		await sm.send(id, "again");
+		assert.equal(await sm.stopOf(id), undefined);
+		await until(() => results(id) === 2);
+		assert.equal((await sm.markStopped(id, "boom", false))?.continued, true);
+
+		await sm.send(id, "again");
+		await until(() => results(id) === 3);
+		assert.equal(await sm.stopOf(id), undefined);
+		assert.equal((await sm.markStopped(id, "x", false))?.continued, false);
+	});
+
+	test("closing the session takes the stop off", async () => {
+		const id = await sm.create(tmp, endings(FAIL));
+		await until(() => results(id) === 1);
+		await sm.markStopped(id, "boom", false);
+		await sm.close(id);
+		assert.equal(await sm.stopOf(id), undefined);
+	});
+
+	test("taking the stop off tells the hub and the page once", async () => {
+		const told: string[] = [];
+		const m = new SessionManager(
+			tmp,
+			{ bin: process.execPath, prefixArgs: [FAKE] },
+			{
+				event: (id, seq, event) =>
+					live.push({ id, seq, event: event as { type: string } }),
+				exit: () => {},
+				goesOn: () => told.push("hub"),
+				state: (id) => told.push(id),
+			},
+			{ sandbox: emptyHomeSandbox() },
+		);
+		const id = await m.create(tmp, endings(FAIL));
+		await until(() => results(id) === 1);
+		await m.closeIdle(id);
+		await m.markStopped(id, "boom", false);
+		told.length = 0;
+		await m.clearStopped(id);
+		await m.clearStopped(id);
+		assert.equal(await m.stopOf(id), undefined);
+		assert.deepEqual(told, ["hub", id]);
+	});
+
+	test("one that went on already or was refused may not continue", async () => {
+		const id = await sm.create(tmp, endings(FAIL));
+		await until(() => results(id) === 1);
+		assert.equal(await sm.mayContinue(id), true);
+		await sm.markContinued(id);
+		assert.equal(await sm.mayContinue(id), false);
+
+		const refusal = { type: "system", subtype: "model_refusal_no_fallback" };
+		const line = Buffer.from(JSON.stringify(refusal)).toString("base64");
+		const refused = await sm.create(tmp, `EMIT ${line}\nhello`);
+		await until(() => results(refused) === 1);
+		assert.equal(await sm.mayContinue(refused), false);
+	});
+
+	test("an exit in a turn is cut, but not one the manager caused or one between turns", async () => {
+		const cuts = new Map<string, boolean>();
+		const m = new SessionManager(
+			tmp,
+			{ bin: process.execPath, prefixArgs: [FAKE] },
+			{
+				event: (id, seq, event) =>
+					live.push({ id, seq, event: event as { type: string } }),
+				exit: (id, _code, _signal, cut) => cuts.set(id, cut),
+			},
+			{ sandbox: emptyHomeSandbox() },
+		);
+		const died = await m.create(tmp, endings("exit"));
+		await until(() => cuts.has(died));
+		assert.equal(cuts.get(died), true);
+
+		const idle = await m.create(tmp, "hello");
+		await until(() => results(idle) === 1);
+		await m.close(idle);
+		await until(() => cuts.has(idle));
+		assert.equal(cuts.get(idle), false);
+
+		const busy = await m.create(tmp, "SLEEP 20000");
+		await until(() => live.some((e) => e.id === busy));
+		await m.closeAll();
+		await until(() => cuts.has(busy));
+		assert.equal(cuts.get(busy), false);
+	});
+});
+
 describe("childEnv (FOX-83)", () => {
 	test("every claude child runs without telemetry, even when the runner's env says otherwise", () => {
 		const was = process.env.DISABLE_TELEMETRY;

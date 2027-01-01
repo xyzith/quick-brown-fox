@@ -27,6 +27,7 @@ export type StateChoice = SessionState | "archived";
 export const STATE_CHOICES: readonly MultiOption<StateChoice>[] = [
 	{ value: "busy", label: "Running" },
 	{ value: "waiting", label: "Needs answer" },
+	{ value: "stopped", label: "Stopped: error" },
 	{ value: "idle", label: "Idle" },
 	{ value: "setup", label: "Setting up" },
 	{ value: "ended", label: "Ended" },
@@ -34,7 +35,7 @@ export const STATE_CHOICES: readonly MultiOption<StateChoice>[] = [
 ];
 
 /** What the old single-value 「進行中」 (state "live") meant. */
-const LIVE: StateChoice[] = ["busy", "waiting", "idle", "setup"];
+const LIVE: StateChoice[] = ["busy", "waiting", "stopped", "idle", "setup"];
 
 /** The 對話 list's filter; "" / [] = all. */
 export interface SessionFilter {
@@ -52,7 +53,7 @@ const none = (): SessionFilter => ({ repo: "", kind: "", state: [] });
 
 /**
  * A saved 狀態 as choices, in order. Before FOX-52 it was one string:
- * "live" → the four live tags, "" → none, a single tag → that one. Unknown
+ * "live" → the live tags, "" → none, a single tag → that one. Unknown
  * values are dropped; 已封存 with others → 已封存 alone.
  */
 function loadState(v: unknown): StateChoice[] {
@@ -109,7 +110,8 @@ const groupActivity = (g: Group) =>
 		(at, s) => (s.lastActivity > at ? s.lastActivity : at),
 		"",
 	);
-export const isLive = (s: SessionInfo) => sessionState(s) !== "ended";
+export const isLive = (s: SessionInfo) =>
+	!s.archived && sessionState(s) !== "ended";
 
 const archivedOnly = (f: SessionFilter) => f.state.includes("archived");
 

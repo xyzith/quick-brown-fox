@@ -43,6 +43,12 @@
 //              then an assistant "self turn done" and a result.
 //   lines "AT <ms> <base64>": the JSON line is written ms after the turn's
 //              start while the rest of the turn runs (dropped if it is over).
+//   a line "ENDINGS <base64>": a JSON array saying how this turn and the
+//              ones after it end, one entry per turn: null = normally, an
+//              object = that object's fields as the turn's result line (no
+//              reply), "exit" = the process dies without a result. Kept over
+//              --resume; a new ENDINGS line replaces what is left. Taken out
+//              of the message like EMIT.
 // Lines carry their time like the real CLI's (FOX-219): user and assistant
 // lines an ISO `timestamp`; result, tool_progress, command_lifecycle,
 // rate_limit_event and system lines an ISO `written_at`, but not
@@ -646,6 +652,13 @@ let tokens = [0, 0, 0, 0];
 try {
 	tokens = JSON.parse(readFileSync(tokensFile, "utf8"));
 } catch {}
+const endingsFile = `${costFile}.endings`;
+/** How this turn ends ("ENDINGS"), taken off the plan. */
+function nextEnding() {
+	const [ending, ...rest] = readJson(endingsFile) ?? [];
+	if (ending !== undefined) writeFileSync(endingsFile, JSON.stringify(rest));
+	return ending;
+}
 /** The real CLI's result `modelUsage`: per model, cumulative like total_cost_usd. */
 const modelUsage = () => ({
 	"claude-fake": {
@@ -701,10 +714,12 @@ for (let msg = await nextUser(); msg; msg = await nextUser()) {
 		ms: Number(m[1]),
 		line: decode(m[2]),
 	}));
-	if (emits.length || afters.length || timed.length)
+	const [plan] = raw("ENDINGS");
+	if (plan) writeFileSync(endingsFile, JSON.stringify(plan));
+	if (emits.length || afters.length || timed.length || plan)
 		text = text
 			.split("\n")
-			.filter((l) => !/^(EMIT|AFTER|AT \d+) /.test(l))
+			.filter((l) => !/^(EMIT|AFTER|ENDINGS|AT \d+) /.test(l))
 			.join("\n");
 	if (await interrupted(aborted, msg)) continue;
 	lifecycle(msg.uuid, "started");
@@ -872,6 +887,20 @@ for (let msg = await nextUser(); msg; msg = await nextUser()) {
 	writeFileSync(tokensFile, JSON.stringify(tokens));
 	if (sleep) await pause(Number(sleep[1]));
 	if (await interrupted(aborted, msg)) continue;
+	const ending = probe ? undefined : nextEnding();
+	if (ending === "exit") process.exit(1);
+	if (ending) {
+		out({
+			type: "result",
+			session_id: id,
+			num_turns: turn,
+			total_cost_usd: cost,
+			modelUsage: modelUsage(),
+			duration_ms: 5,
+			...ending,
+		});
+		continue;
+	}
 	const script = probe ? undefined : (/^SH (\S+)$/m.exec(text)?.[1] ?? fakeSh);
 	const reply = script
 		? await runScript(script)

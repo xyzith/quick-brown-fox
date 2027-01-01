@@ -48,6 +48,23 @@ test("ReadMarks: a first open seeds everything seen; a newer doneAt is unread un
 	assert.equal(new ReadMarks(store).unread(done("a", "t2")), undefined);
 });
 
+test("a session stopped by an error is neither idle nor ended, and unread even when claude is gone (FOX-357)", () => {
+	const stopped = { reason: "boom", at: "t2" };
+	const r = new ReadMarks(mem());
+	r.sync([done("a", "t1")]);
+	for (const running of [true, false]) {
+		const a = s("a", { running, stopped, doneAt: "t2" });
+		assert.equal(sessionState(a), "stopped");
+		assert.equal(r.unread(a), "done");
+	}
+	assert.equal(sessionState(s("a", { stopped, busy: true })), "busy");
+	r.mark(s("a", { running: false, stopped, doneAt: "t2" }));
+	assert.equal(
+		r.unread(s("a", { running: false, stopped, doneAt: "t2" })),
+		undefined,
+	);
+});
+
 test("ReadMarks: every pending question seen counts, so answering the newest does not re-flag the older (FOX-8)", () => {
 	const r = new ReadMarks(mem());
 	r.sync([]);

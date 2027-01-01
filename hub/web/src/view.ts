@@ -7,6 +7,7 @@ import {
 	type ImageAttachment,
 	isBase64,
 	isImageType,
+	resultError,
 	type SessionHistory,
 } from "../../../shared/src/index.ts";
 import { isObj, num, type Obj, str } from "./guards.ts";
@@ -418,9 +419,14 @@ export class Transcript {
 				return;
 			}
 			case "result": {
-				const ok = e.subtype === "success" && e.is_error !== true;
-				const item: ChatItem = { kind: "result", seq, ok, ...timeOf(e) };
-				if (!ok) item.text = str(e.subtype) ?? "error";
+				const error = resultError(e);
+				const item: ChatItem = {
+					kind: "result",
+					seq,
+					ok: error === undefined,
+					...timeOf(e),
+				};
+				if (error !== undefined) item.text = error;
 				const costUsd = num(e.total_cost_usd);
 				const durationMs = num(e.duration_ms);
 				const turns = num(e.num_turns);

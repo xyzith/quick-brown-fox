@@ -92,6 +92,7 @@ import {
 	startAgent,
 	startBlockOf,
 	statusTag,
+	stoppedTag,
 	type WaitReason,
 	waitReasons,
 	waitTestText,
@@ -486,6 +487,7 @@ export class FoxTicketDetail extends HTMLElement {
 			),
 			t.commit && el("p.sub.commit", {}, "Commit ", el("code", {}, t.commit)),
 			this.#waitTestNote(t),
+			this.#stopNote(t),
 			t.blocker &&
 				this.#kept("blocker", "div.blocker", [
 					el(
@@ -1263,6 +1265,22 @@ export class FoxTicketDetail extends HTMLElement {
 	#waitTestNote(t: Ticket): HTMLElement | "" {
 		const text = waitTestText(t, (id) => runnerName(this.#runner, id));
 		return text && el("div.sub.wait-test", {}, text);
+	}
+
+	/** Why and when its session stopped, with a link to its chat (FOX-357). */
+	#stopNote(t: Ticket): HTMLElement | undefined {
+		const s = t.sessionStop;
+		return (
+			s &&
+			el(
+				"div.session-stop",
+				{},
+				stoppedTag(t),
+				` ${dateTimeText(s.at)} · `,
+				el("a", { href: sessionHref(s.sessionId) }, "Open the chat"),
+				el("div.stop-reason", {}, s.reason),
+			)
+		);
 	}
 
 	/** What keeps the ticket waiting (#54, FOX-178), and for a full runner what runs there (links). */

@@ -178,6 +178,15 @@ describe("Transcript", () => {
 		]);
 	});
 
+	test("a failed result of subtype success says its message, not success (FOX-357)", () => {
+		const t = new Transcript();
+		const result = "Autocompact is thrashing";
+		t.add(0, { type: "result", subtype: "success", is_error: true, result });
+		assert.deepEqual(t.items, [
+			{ kind: "result", seq: 0, ok: false, text: result },
+		]);
+	});
+
 	test("user content as a plain string", () => {
 		const t = new Transcript();
 		t.add(0, { type: "user", message: { role: "user", content: "plain" } });

@@ -120,6 +120,15 @@ test("a manager whose live worker the filter hides stays in 進行中 (FOX-16)",
 	]);
 });
 
+test("an archived worker stopped by an error does not hold its manager in Active (FOX-357)", () => {
+	const stopped = { reason: "boom", at: at(1) };
+	const list = [
+		s("m", { manager: true }),
+		s("w", { parent: "m", archived: true, stopped }),
+	];
+	assert.deepEqual(shape(list, NONE), [["ended", 1, [["m"]]]]);
+});
+
 test("under a 狀態 filter only what is shown places a group (FOX-16)", () => {
 	const list = [
 		s("m", { manager: true }),
@@ -130,7 +139,7 @@ test("under a 狀態 filter only what is shown places a group (FOX-16)", () => {
 	]);
 });
 
-test('an old single-value 狀態 loads as choices: live → the four live tags, "" → none, one tag → it (FOX-52)', () => {
+test('an old single-value 狀態 loads as choices: live → the live tags, "" → none, one tag → it (FOX-52)', () => {
 	const store = mem();
 	const load = (state: unknown) => {
 		store.set(
@@ -139,7 +148,13 @@ test('an old single-value 狀態 loads as choices: live → the four live tags, 
 		);
 		return loadSessionFilter(store).state;
 	};
-	assert.deepEqual(load("live"), ["busy", "waiting", "idle", "setup"]);
+	assert.deepEqual(load("live"), [
+		"busy",
+		"waiting",
+		"stopped",
+		"idle",
+		"setup",
+	]);
 	assert.deepEqual(load(""), []);
 	assert.deepEqual(load("archived"), ["archived"]);
 	assert.deepEqual(load("waiting"), ["waiting"]);

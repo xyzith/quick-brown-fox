@@ -1,6 +1,13 @@
-import { hhmm, rejectedUntil, type Ticket, ticketRef } from "@fox/shared";
+import {
+	hhmm,
+	rejectedUntil,
+	resultError,
+	type Ticket,
+	ticketRef,
+} from "@fox/shared";
 import type { Agent } from "../agents.ts";
 import {
+	ERROR_TEXT,
 	GO_ON_TEXT,
 	type PendingResume,
 	parseRateLimit,
@@ -10,6 +17,7 @@ import {
 } from "../quota.ts";
 import type { QuotaLog } from "../quota-log.ts";
 import type { Runner } from "../runner.ts";
+import { isRefusal } from "../sessions.ts";
 import { SpendMeter, SpendRates, SpentTotal } from "../spend.ts";
 import { HubAway } from "./common.ts";
 
@@ -28,6 +36,8 @@ export class QuotaWatch {
 	readonly #rejectedTurns = new Map<string, number>();
 	/** Sessions whose current turn the owner interrupted: its error result is no rate-limit cut-off. */
 	readonly #ownerStopped = new Set<string>();
+	/** Sessions whose current turn the safeguards refused. */
+	readonly #refused = new Set<string>();
 	/**
 	 * Ticket sessions to go on with, until looked at → their agent: those
 	 * whose turn died before this start (FOX-185), and those a shutdown
@@ -103,6 +113,7 @@ export class QuotaWatch {
 	 * interrupted turn.
 	 */
 	onQuotaEvent(sessionId: string, event: unknown) {
+		if (isRefusal(event)) this.#refused.add(sessionId);
 		const e = event as {
 			type?: string;
 			is_error?: boolean;
@@ -110,6 +121,7 @@ export class QuotaWatch {
 		} | null;
 		if (e?.type !== "rate_limit_event" && e?.type !== "result") return;
 		const stopped = e.type === "result" && this.#ownerStopped.delete(sessionId);
+		const refused = e.type === "result" && this.#refused.delete(sessionId);
 		this.quotaLater(async () => {
 			if (e.type === "rate_limit_event") {
 				const w = parseRateLimit(e);
@@ -125,12 +137,15 @@ export class QuotaWatch {
 			}
 			const at = this.#rejectedTurns.get(sessionId);
 			this.#rejectedTurns.delete(sessionId);
+			const error = resultError(e);
+			if (stopped || (error === undefined && !refused)) return;
 			if (
 				at !== undefined &&
-				!stopped &&
-				(e.is_error === true || e.subtype !== "success")
+				error !== undefined &&
+				(await this.#interrupted(sessionId, at))
 			)
-				await this.#interrupted(sessionId, at);
+				return;
+			this.#r.errorStops.stopped(sessionId, { reason: error, refused });
 		});
 	}
 
@@ -158,13 +173,21 @@ export class QuotaWatch {
 		});
 	}
 
-	/** claude exited mid-turn after a rejected rate limit: also interrupted. */
-	onQuotaExit(sessionId: string) {
+	/** claude exited mid-turn after a rejected rate limit: also interrupted. `cut`: how it exited, when that cut off a turn. */
+	onQuotaExit(sessionId: string, cut?: string) {
 		const stopped = this.#ownerStopped.delete(sessionId);
+		const refused = this.#refused.delete(sessionId);
 		this.quotaLater(async () => {
 			const at = this.#rejectedTurns.get(sessionId);
 			this.#rejectedTurns.delete(sessionId);
-			if (at !== undefined && !stopped) await this.#interrupted(sessionId, at);
+			if (stopped) return;
+			if (at !== undefined && (await this.#interrupted(sessionId, at))) return;
+			if (cut)
+				this.#r.errorStops.stopped(sessionId, {
+					reason: cut,
+					refused,
+					exited: true,
+				});
 		});
 		this.meters.delete(sessionId);
 	}
@@ -172,21 +195,23 @@ export class QuotaWatch {
 	/**
 	 * Only a ticket session this runner started with a verified authorization
 	 * is resumed, with RESUME_TEXT, at the limit's reset. Decided here from
-	 * claude's own output; no hub frame can ask for it.
+	 * claude's own output; no hub frame can ask for it. False: no resume.
 	 */
-	async #interrupted(sessionId: string, at: number) {
+	async #interrupted(sessionId: string, at: number): Promise<boolean> {
 		const m = await this.#r.sessions.authorizedTicketSession(sessionId);
 		if (!m || !this.#r.used.has(m.authorization)) {
 			this.#r.log(
 				`session ${sessionId}: turn cut off by the rate limit; not a ticket session started with an authorization, so no auto-resume`,
 			);
-			return;
+			return false;
 		}
 		const a = this.#r.agents.get(this.#r.sessions.agentOf(sessionId));
-		if (!a)
-			return this.#r.log(
+		if (!a) {
+			this.#r.log(
 				`session ${sessionId}: turn cut off by the rate limit; its agent is gone, so no auto-resume`,
 			);
+			return false;
+		}
 		await a.quota.addResume({ sessionId, ...m, at });
 		this.#r.log(
 			`session ${sessionId}: turn cut off by the rate limit; resuming at ${new Date(at).toISOString()}`,
@@ -194,6 +219,7 @@ export class QuotaWatch {
 		await this.#quotaChanged();
 		// FOX-173: nothing to do until the reset; #resume's send resumes it.
 		void this.#r.closings.closeIdle(sessionId);
+		return true;
 	}
 
 	/** Looks at due resumes and the gate, in line with the rate-limit events. */
@@ -259,6 +285,9 @@ export class QuotaWatch {
 	): Promise<boolean> {
 		const m = await this.#r.sessions.authorizedTicketSession(sessionId);
 		if (!m || !this.#r.used.has(m.authorization)) return true;
+		// Stopped by an error: it stays so once its one time is used (FOX-357).
+		const stop = await this.#r.sessions.stopOf(sessionId);
+		if (stop && !(await this.#r.sessions.mayContinue(sessionId))) return true;
 		// Its test job's end wakes it (testJobs.#wakeTestWait).
 		if (this.#r.testJobs.testWaits.ids.includes(sessionId)) return true;
 		const { ticket } = (await this.#r.ticketCall(
@@ -277,7 +306,12 @@ export class QuotaWatch {
 		if (!quota) throw new Error("its agent is gone");
 		// Cut off by the rate limit before the restart: it has its resume.
 		if (quota.resumes.some((r) => r.sessionId === sessionId)) return true;
-		const why = shutdown ? "stopped for a shutdown" : "cut off by a restart";
+		if (stop) await this.#r.sessions.markContinued(sessionId);
+		const why = shutdown
+			? "stopped for a shutdown"
+			: stop
+				? "stopped by an error before a restart"
+				: "cut off by a restart";
 		const gate = quota.gate();
 		if (!gate.ok && gate.resetsAt !== undefined) {
 			await quota.addResume({
@@ -286,6 +320,7 @@ export class QuotaWatch {
 				at: gate.resetsAt,
 				cutOff: true,
 			});
+			if (stop) await this.#r.sessions.clearStopped(sessionId);
 			this.#r.log(
 				`session ${sessionId}: ${why}, quota low; resuming at ${new Date(gate.resetsAt).toISOString()}`,
 			);
@@ -293,15 +328,17 @@ export class QuotaWatch {
 		}
 		await this.#r.sessions.send(
 			sessionId,
-			shutdown ? GO_ON_TEXT : RESTART_TEXT,
+			shutdown ? GO_ON_TEXT : stop ? ERROR_TEXT : RESTART_TEXT,
 		);
 		this.#r.log(`resumed ${sessionId} (ticket ${ticketRef(m.ticket)}), ${why}`);
-		void this.#runnerNote(
+		void this.#r.runnerNote(
 			m.ticket,
 			sessionId,
 			shutdown
-				? "the shutdown is over (or was called off); sent this session a message to continue by itself."
-				: "the runner restarted and had cut this session off mid-turn; sent it a message to continue by itself.",
+				? `the shutdown is over (or was called off); sent this session a message to continue by itself${stop ? `, once: an error had stopped it (${stop.reason})` : ""}.`
+				: stop
+					? `the session was stopped by an error (${stop.reason}) before the runner restarted; sent it a message to continue by itself, once.`
+					: "the runner restarted and had cut this session off mid-turn; sent it a message to continue by itself.",
 		);
 		return true;
 	}
@@ -317,26 +354,11 @@ export class QuotaWatch {
 			return;
 		}
 		// Not awaited: a slow hub must not hold up the next quota event.
-		void this.#runnerNote(
+		void this.#r.runnerNote(
 			r.ticket,
 			r.sessionId,
 			`${why}; sent the session the resume message by itself.`,
 		);
-	}
-
-	/** A progress note in the runner's own words, not the hub's; the hub may be back later. */
-	async #runnerNote(ticket: number, sessionId: string, text: string) {
-		for (let i = 0; i < 20 && !this.#r.hub.connected && !this.#r.stopped; i++)
-			await new Promise((res) => setTimeout(res, 500));
-		await this.#r
-			.ticketCall(ticket, sessionId, "progress", {
-				text: `runner: ${text}`,
-			})
-			.catch((e) =>
-				this.#r.log(
-					`ticket ${ticketRef(ticket)} progress: ${(e as Error).message}`,
-				),
-			);
 	}
 
 	/** Tell the hub if the gate or a window changed. */

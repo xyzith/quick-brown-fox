@@ -4,6 +4,7 @@ import {
 } from "./authorization.ts";
 import { isRetentionDays, RETENTION_MAX_DAYS } from "./capacity.ts";
 import type { ConceptAt, ConceptRef } from "./concepts.ts";
+import type { ErrorStop } from "./error-stop.ts";
 import {
 	IMAGE_MAX_COUNT,
 	type ImageAttachment,
@@ -289,6 +290,8 @@ export interface SessionInfo {
 	busy: boolean;
 	/** When the last turn ended (its `result` arrived), ISO; kept across runner restarts. */
 	doneAt?: string;
+	/** Its last turn was stopped by an error and nothing goes on by itself (FOX-357). */
+	stopped?: ErrorStop;
 	/** request_id of the newest can_use_tool request claude waits on. */
 	askId?: string;
 	/** Every pending can_use_tool request_id, oldest first (with askId). */

@@ -109,6 +109,7 @@ const STATE_TONE: Record<SessionState, TagTone> = {
 	setup: "muted",
 	waiting: "ask",
 	busy: "run",
+	stopped: "bad",
 	idle: "muted",
 	ended: "muted",
 };

@@ -17,13 +17,20 @@ interface Seen {
 export type Unread = "ask" | "done" | undefined;
 
 /** What the list tag says a session is doing. */
-export type SessionState = "setup" | "waiting" | "busy" | "idle" | "ended";
+export type SessionState =
+	| "setup"
+	| "waiting"
+	| "busy"
+	| "stopped"
+	| "idle"
+	| "ended";
 
 /** The tag's text per state. */
 export const STATE_LABELS: Record<SessionState, string> = {
 	setup: "Setting up",
 	waiting: "Needs answer",
 	busy: "Running",
+	stopped: "Stopped: error",
 	idle: "Idle",
 	ended: "Ended",
 };
@@ -32,6 +39,7 @@ export function sessionState(s: SessionInfo): SessionState {
 	if (s.setup) return "setup";
 	if (s.waiting) return "waiting";
 	if (s.busy) return "busy";
+	if (s.stopped) return "stopped";
 	return s.running ? "idle" : "ended";
 }
 
@@ -112,7 +120,8 @@ export class ReadMarks {
 	}
 
 	/**
-	 * An ended session is never unread (FOX-93), but its mark stays as it is:
+	 * An ended session is never unread (FOX-93; one stopped by an error is not
+	 * "ended", FOX-357), but its mark stays as it is:
 	 * resumed and idle again, a turn not seen before it ended counts again.
 	 */
 	unread(s: SessionInfo): Unread {
@@ -139,7 +148,7 @@ export class ReadMarks {
 		if (s.waiting && s.askId && !seen.asks?.includes(s.askId)) return "ask";
 		const st = sessionState(s);
 		if (
-			(st === "idle" || st === "ended") &&
+			(st === "idle" || st === "stopped" || st === "ended") &&
 			s.doneAt &&
 			s.doneAt > (seen.doneAt ?? "")
 		)

@@ -51,6 +51,7 @@ import {
 	runnerStatus,
 	STATUS,
 	statusTag,
+	stoppedTag,
 	waitTestText,
 } from "./ticket-util.ts";
 
@@ -262,6 +263,7 @@ export class FoxTicketList extends HTMLElement {
 			depText,
 			cancelled,
 			Boolean(mergeConflicts(t)),
+			Boolean(t.sessionStop),
 		]);
 		let r = this.#rows.get(t.id);
 		if (!r) {
@@ -297,6 +299,8 @@ export class FoxTicketList extends HTMLElement {
 					repoTag(t.repo, this.repos),
 					" ",
 					statusTag(t),
+					t.sessionStop ? " " : "",
+					stoppedTag(t),
 					sub && ` ${sub}`,
 				),
 				depText ? el("span.sub.depends", {}, depText) : "",

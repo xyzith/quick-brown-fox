@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { checkWeeklyConfig, repoByName } from "@fox/shared";
+import { checkWeeklyConfig, repoByName, resultError } from "@fox/shared";
 import { WEEKLY_PROMPT, WEEKLY_TITLE } from "../manager.ts";
 import type { Runner } from "../runner.ts";
 import { readJson, writePrivate } from "../store.ts";
@@ -115,15 +115,10 @@ export class WeeklyChecks {
 	 */
 	async turnEnded(session: string, event: unknown) {
 		if (!(await this.#r.sessions.isWeekly(session))) return;
-		const e = event as {
-			subtype?: string;
-			is_error?: boolean;
-			result?: unknown;
-		};
-		const failed = e.is_error || (e.subtype && e.subtype !== "success");
+		const failed = resultError(event);
 		this.#report(session, "weekly.ended", {
 			...(failed && {
-				error: `the check ended with an error: ${typeof e.result === "string" && e.result ? e.result : e.subtype}`,
+				error: `the check ended with an error: ${failed}`,
 			}),
 		});
 		if (!failed) await this.#r.closings.closePlanned(session);

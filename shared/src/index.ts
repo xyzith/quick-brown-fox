@@ -12,6 +12,7 @@ export * from "./daily-prompt.ts";
 export * from "./deploy-script.ts";
 export * from "./device.ts";
 export * from "./envelope.ts";
+export * from "./error-stop.ts";
 export * from "./followup-prompt.ts";
 export * from "./frames.ts";
 export * from "./images.ts";

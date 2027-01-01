@@ -75,6 +75,7 @@ import { AgentLogins } from "./runner/agent-logins.ts";
 import { HUB_WAIT_MS, HubAway, RESTARTING } from "./runner/common.ts";
 import { Control } from "./runner/control.ts";
 import { Deploys } from "./runner/deploys.ts";
+import { ErrorStops } from "./runner/error-stops.ts";
 import { QuotaWatch } from "./runner/quota-watch.ts";
 import { Repos } from "./runner/repos.ts";
 import { SessionClosings } from "./runner/session-closings.ts";
@@ -222,6 +223,7 @@ export class Runner {
 	// and reaches the shared state and the other parts through this runner.
 	readonly agents = new AgentLogins(this);
 	readonly quotaWatch = new QuotaWatch(this);
+	readonly errorStops = new ErrorStops(this);
 	readonly repos = new Repos(this);
 	readonly starts = new TicketStarts(this);
 	readonly accepts = new Accepts(this);
@@ -408,13 +410,19 @@ export class Runner {
 							void this.closings.closePlanned(sessionId);
 					}
 				},
-				exit: (sessionId, code, signal) => {
-					this.quotaWatch.onQuotaExit(sessionId);
+				exit: (sessionId, code, signal, cut) => {
+					this.quotaWatch.onQuotaExit(
+						sessionId,
+						cut
+							? `Claude exited in the middle of a turn (${signal ?? `exit code ${code}`})`
+							: undefined,
+					);
 					this.closings.planned.delete(sessionId);
 					void this.weekly.exited(sessionId);
 					void this.broadcast("session.exit", { sessionId, code, signal });
 					this.#workingChanged();
 				},
+				goesOn: () => this.errorStops.publish(),
 				state: (sessionId) => {
 					void this.broadcast("session.state", { sessionId });
 					this.#workingChanged();
@@ -778,6 +786,17 @@ export class Runner {
 		return this.whenHub(() => this.ticketCall(id, "runner", op, args));
 	}
 
+	/** A progress note in the runner's own words, not the hub's; the hub may be back later. */
+	async runnerNote(ticket: number, sessionId: string, text: string) {
+		for (let i = 0; i < 20 && !this.hub.connected && !this.stopped; i++)
+			await new Promise((res) => setTimeout(res, 500));
+		await this.ticketCall(ticket, sessionId, "progress", {
+			text: `runner: ${text}`,
+		}).catch((e) =>
+			this.log(`ticket ${ticketRef(ticket)} progress: ${(e as Error).message}`),
+		);
+	}
+
 	/** The hub's `ticket show`: the ticket, its log and its prerequisites. */
 	/**
 	 * The ticket as the hub has it now. `withImages` (FOX-97): its images
@@ -831,6 +850,7 @@ export class Runner {
 		this.ticketCall(undefined, "runner", "test.running", {
 			jobs: [...this.testJobs.running],
 		}).catch((e) => this.log(`test.running: ${(e as Error).message}`));
+		this.errorStops.publish();
 		// Turns may have ended while the hub was out of reach.
 		for (const [id, at] of this.reports.plannersUnsent)
 			this.reports.reportPlanner(id, at);

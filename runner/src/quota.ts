@@ -57,6 +57,9 @@ export const RESTART_TEXT =
 /** The same for a session killed because its sandbox lost a read-only mount (FOX-316). */
 export const SEALED_TEXT =
 	"The agent settings on this machine were changed, so your sandbox had to be made again, which cut off your last turn; the commands and subagents running then have all stopped. Check the current state first (git status, the files), then continue where you left off.";
+/** To a ticket session whose turn an error ended, once (FOX-357). */
+export const ERROR_TEXT =
+	"Your last turn was stopped by an error; commands and subagents running then may have stopped without finishing. Check the current state first (git status, the files), then continue where you left off.";
 /** To a ticket session mid-turn when its machine is about to shut down (FOX-262). */
 export const SHUTDOWN_TEXT = `This machine is shutting down soon. Finish only the step you are in the middle of, then stop: start no new step and no new subagent. Before you stop, record with "$FOX_RUNNER_BIN" ticket progress how far you got, what the next step is and the results your subagents have reported so far. Then end your turn; leave the ticket as it is (no blocker, no status change). You will get a message when it is time to go on.`;
 /** To the same sessions, and those the shutdown cut off, once the machine is back or the shutdown is called off. */

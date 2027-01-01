@@ -435,6 +435,8 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .wt-row .approve-note { flex-basis: 100%; white-space: pre-wrap; }
 .ticket .log { list-style: none; padding: 0; font-size: 13px; }
 .sub.bad { color: var(--bad); }
+.session-stop { border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; }
+.stop-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 div.merge-conflict { flex-basis: 100%; color: var(--bad); }
 div.merge-conflict ul { margin: 4px 0 0; padding-left: 1.5em; }
 /* The priority icon before a ticket's title (FOX-237, prioIcon() in ticket-util.ts). */
