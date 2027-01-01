@@ -145,7 +145,7 @@ test(
 			await page.reload();
 			await page
 				.locator("fox-runner-status")
-				.getByText("NOVA online")
+				.getByText(/NOVA \d\/\d/)
 				.waitFor({ timeout: 10_000 });
 
 			const { sessionId } = await device.request<

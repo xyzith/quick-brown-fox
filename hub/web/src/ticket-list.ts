@@ -13,10 +13,8 @@ import {
 	manualLeft,
 	mergeConflicts,
 	needsAttention,
-	pendingOn,
 	priorityOf,
 	runnersInOrder,
-	runningOn,
 	ticketRef,
 	unmetDependencies,
 } from "../../../shared/src/index.ts";
@@ -51,7 +49,6 @@ import {
 	repoTag,
 	rerunWhile,
 	runnerName,
-	runnerStatus,
 	STATUS,
 	statusTag,
 	stoppedTag,
@@ -60,9 +57,9 @@ import {
 
 /**
  * <fox-ticket-list>: the 工單 tab's left column. The stale-page button,
- * ＋ 新工單, one line per runner (its auto-start is switched on its Runner
- * tab card since FOX-105), the status /
- * repo filter (saved in `store`), the search box (not saved) and one row per ticket it lets through.
+ * ＋ 新工單, the way to the follow-ups, one line per runner that needs
+ * attention (FOX-367; its auto-start is switched on its Runner tab card
+ * since FOX-105), the status / repo filter (saved in `store`), the search box (not saved) and one row per ticket it lets through.
  * `<fox-tickets>` sets `tickets`, `active`, `stale` and `runner`; it fires
  * `fox-ticket-open` (a ticket id) and `fox-ticket-new`.
  *
@@ -75,13 +72,14 @@ export class FoxTicketList extends HTMLElement {
 	repos: readonly Repo[] = [];
 	#built = false;
 	#tickets: Ticket[] = [];
-	#active?: number;
+	/** What the right side shows: a ticket, or the follow-ups. */
+	#active?: number | "followups";
 	#stale = false;
 	#runner: RunnerBoard = NO_BOARD;
 	/** Each runner's standby as last received, and when (performance.now()). */
 	readonly #standby = new Map<RunnerId, { s: RunnerStandby; at: number }>();
-	/** Re-renders the runner lines every RERUN_MS while one is on standby (FOX-81). */
-	#standbyRerun?: ReturnType<typeof setInterval>;
+	/** Re-renders the runner lines every RERUN_MS while one is on standby (FOX-81) or out of quota. */
+	#linesRerun?: ReturnType<typeof setInterval>;
 	/** Re-renders every RERUN_MS while a ticket holds a place (FOX-73: its 保留名額 ends by time). */
 	#rerun?: ReturnType<typeof setInterval>;
 	#filter?: TicketFilter;
@@ -101,16 +99,16 @@ export class FoxTicketList extends HTMLElement {
 		},
 	);
 	/** The way to the follow-ups of all tickets, with how many are worth attention (FOX-362). */
-	readonly #followupCount = el("span.count");
+	readonly #followupCount = el("fox-tag.count", { faint: true });
 	readonly #followups = el(
 		"a.followups-entry",
 		{ href: followupsHref },
-		"Follow-ups ",
+		el("span", {}, "Follow-ups"),
+		" ",
 		this.#followupCount,
 	);
-	/** One line per runner (not revoked), in the owner's order (FOX-106). */
+	/** One line per runner that needs attention (FOX-367). */
 	readonly #linesBox = el("div.runner-lines");
-	readonly #lines = new Map<RunnerId, HTMLDivElement>();
 	readonly #filterRow = el("div.ticket-filter");
 	readonly #statuses = el("fox-multi-select");
 	readonly #repo = el("select");
@@ -150,8 +148,8 @@ export class FoxTicketList extends HTMLElement {
 	}
 
 	disconnectedCallback() {
-		clearInterval(this.#standbyRerun);
-		this.#standbyRerun = undefined;
+		clearInterval(this.#linesRerun);
+		this.#linesRerun = undefined;
 		clearInterval(this.#rerun);
 		this.#rerun = undefined;
 	}
@@ -160,7 +158,7 @@ export class FoxTicketList extends HTMLElement {
 		this.#tickets = list;
 		this.#render();
 	}
-	set active(id: number | undefined) {
+	set active(id: number | "followups" | undefined) {
 		this.#active = id;
 		this.#render();
 	}
@@ -214,6 +212,7 @@ export class FoxTicketList extends HTMLElement {
 		this.#followupCount.textContent = String(
 			followupViews(this.#tickets).filter(needsAttention).length,
 		);
+		this.#followups.ariaCurrent = this.#active === "followups" ? "page" : null;
 		reconcile(this, [
 			this.#stale && this.#staleButton,
 			this.#newButton,
@@ -326,75 +325,49 @@ export class FoxTicketList extends HTMLElement {
 	}
 
 	/**
-	 * 「 · running N/M」: tickets running on that runner and its limit (#54),
-	 * then 「 · K pending」 when K of its tickets hold no slot (FOX-170).
-	 */
-	#running(id: RunnerId): string {
-		const limit = runnerStatus(this.#runner, id).limit;
-		const pending = pendingOn(this.#tickets, id).length;
-		return ` · running ${runningOn(this.#tickets, id).length}/${limit}${pending ? ` · ${pending} pending` : ""}`;
-	}
-
-	/**
-	 * One line per runner (FOX-59: all alike): online, auto-start (switched on
-	 * the Runner tab's card, FOX-105), 執行中 N／M, quota pause, standby and environment problems.
-	 * Every runner that is not revoked, in the owner's order.
+	 * One line per runner that needs attention, in the owner's order (FOX-367):
+	 * the header has the rest (online or not, its tickets and limit).
 	 */
 	#renderRunner() {
 		if (!this.#built) return;
 		const r = this.#runner;
-		const ids = runnersInOrder(r.runners, r.order).map((x) => x.id);
-		for (const id of this.#lines.keys())
-			if (!ids.includes(id)) this.#lines.delete(id);
-		let standby = false;
-		for (const id of ids) standby = this.#renderLine(id) || standby;
-		reconcile(
-			this.#linesBox,
-			ids.map((id) => this.#lines.get(id) as HTMLDivElement),
-		);
-		this.#standbyRerun = rerunWhile(
-			this.#standbyRerun,
-			this.isConnected && standby,
+		const bad = (text: string) => el("span.sub.bad", {}, text);
+		let byTime = false;
+		const lines: HTMLElement[] = [];
+		for (const v of runnersInOrder(r.runners, r.order)) {
+			const standby = this.#standbyText(v.id, v.standby);
+			const quota = quotaPaused(v.quota);
+			// Offline, or online with nothing reported yet.
+			if (!v.online || v.autoStart === undefined) continue;
+			if (standby || quota) byTime = true;
+			const { claude, sandbox, repos = {}, migration } = v.env ?? {};
+			const why = [
+				standby,
+				!v.autoStart && "auto-start paused",
+				quota,
+				claude && bad(`incomplete setup (${claude})`),
+				sandbox && bad(`takes no tickets (${sandbox})`),
+				...Object.entries(repos).map(([name, reason]) =>
+					bad(`${name} unavailable (${reason})`),
+				),
+				migration && bad(`migration ${migration} failed`),
+			].filter((x) => !!x);
+			if (why.length)
+				lines.push(
+					el(
+						"div.autostart.sub",
+						{ "data-runner": v.id },
+						`${v.name}: `,
+						...why.flatMap((x, i) => (i ? [" · ", x] : [x])),
+					),
+				);
+		}
+		reconcile(this.#linesBox, lines);
+		this.#linesRerun = rerunWhile(
+			this.#linesRerun,
+			this.isConnected && byTime,
 			() => this.#renderRunner(),
 		);
-	}
-
-	/** Renders a runner's line; true while it shows a standby. */
-	#renderLine(id: RunnerId): boolean {
-		let line = this.#lines.get(id);
-		if (!line) {
-			line = el("div.autostart", { "data-runner": id });
-			this.#lines.set(id, line);
-		}
-		const r = runnerStatus(this.#runner, id);
-		const who = r.name;
-		const cls = "autostart";
-		if (!r.online || r.autoStart === undefined) {
-			line.className = `${cls} sub`;
-			reconcile(line, [`${who}: offline${this.#running(id)}`]);
-			return false;
-		}
-		const on = r.autoStart;
-		line.className = cls;
-		const standby = this.#standbyText(id, r.standby);
-		reconcile(line, [
-			el(
-				"span.sub",
-				{},
-				`${who}: ${standby ?? `online · auto-start ${on ? "on" : "paused"}`}${this.#running(id)}`,
-			),
-			quotaPaused(r.quota),
-			r.env?.claude &&
-				el("span.sub.bad", {}, `${who}: incomplete setup (${r.env.claude})`),
-			r.env?.sandbox &&
-				el("span.sub.bad", {}, `${who}: takes no tickets (${r.env.sandbox})`),
-			...Object.entries(r.env?.repos ?? {}).map(([name, why]) =>
-				el("span.sub.bad", {}, `${who}: ${name} unavailable (${why})`),
-			),
-			r.env?.migration &&
-				el("span.sub.bad", {}, `${who}: migration ${r.env.migration} failed`),
-		]);
-		return standby !== undefined;
 	}
 
 	/**
@@ -402,7 +375,7 @@ export class FoxTicketList extends HTMLElement {
 	 * before it in the order (FOX-56), counted on from when the frame came
 	 * (never this device's clock against the hub's); undefined once the
 	 * grace is over. Shows a new minute or the end up to RERUN_MS late
-	 * (`#standbyRerun`, FOX-81).
+	 * (`#linesRerun`, FOX-81).
 	 */
 	#standbyText(id: RunnerId, s: RunnerStandby | undefined): string | undefined {
 		if (!s) {

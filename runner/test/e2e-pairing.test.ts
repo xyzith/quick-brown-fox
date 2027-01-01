@@ -730,7 +730,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 	const onlineOn = (card: Locator) =>
 		card.locator("span.runner-online", { hasText: /^online$/ });
 	let rho: Runner | undefined;
-	const headerSays = (a: AdminPage, text: string) =>
+	const headerSays = (a: AdminPage, text: string | RegExp) =>
 		a.page
 			.locator("fox-app header .status")
 			.getByText(text, { exact: true })
@@ -807,7 +807,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			store.add(novaKey.pub, "NOVA", "nova");
 			await up(makeRunner());
 			const a = await freshAdmin();
-			await headerSays(a, "NOVA online");
+			await headerSays(a, /^NOVA 0\/\d$/);
 			assert.equal(await a.page.locator("nav.tabs").isVisible(), false);
 			await pairInPage(a.page, controlSocket(novaPaths), "Playwright 電腦");
 			const tabs = a.page.locator("nav.tabs");
@@ -826,13 +826,10 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			// The runner now trusts this browser's key: a reload stays paired.
 			await a.page.reload();
 			await tabs.waitFor({ state: "visible" });
-			await headerSays(a, "NOVA online");
-			// The 工單 tab's NOVA line says so too.
+			await headerSays(a, /^NOVA 0\/\d$/);
+			// The 工單 tab opens (a runner has a line there only when something is wrong).
 			await tabs.getByRole("link", { name: "Tickets", exact: true }).click();
-			await a.page
-				.locator("fox-ticket-list div.autostart")
-				.filter({ hasText: /^NOVA: online/ })
-				.waitFor();
+			await a.page.locator("fox-ticket-list a.followups-entry").waitFor();
 			assert.deepEqual(a.errors, []);
 		},
 	);
@@ -1048,7 +1045,7 @@ describe("the web UI in headless Chromium (tickets #24, #23, #25)", () => {
 			await a.page.locator("fox-app main > fox-pair + fox-runners").waitFor();
 			assert.equal(await a.page.locator("nav.tabs").isVisible(), false);
 			// NOVA comes online after the page loaded: the card follows in place.
-			await headerSays(a, "NOVA online");
+			await headerSays(a, /^NOVA 0\/\d$/);
 			await waitFor(
 				() => pairEl.getByRole("button", { name: "Pair" }).isEnabled(),
 				"開始配對 enabled",

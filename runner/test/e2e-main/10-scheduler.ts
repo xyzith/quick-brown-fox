@@ -862,7 +862,7 @@ export function register(ctx: MainCtx) {
 			const row = async () =>
 				(await runnerRows(p)).find((r) => !r.rho)?.text ?? "";
 			await reloadTickets(p);
-			await waitFor(async () => /auto-start on/.test(await row()), "開");
+			await waitFor(async () => !/auto-start/.test(await row()), "開");
 			// The switch is on the Runner tab's card since FOX-105.
 			const novaCard = p.locator(
 				'fox-runners article.runner-card[data-runner="nova"]',

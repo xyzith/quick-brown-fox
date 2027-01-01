@@ -103,7 +103,7 @@ export async function plannerLinked(scope: Locator) {
 	return (href ?? "").slice("#/chat/".length);
 }
 
-/** The NOVA and Rho lines over the list, as text. */
+/** The NOVA and Rho lines over the list, as text; a runner has one only while it needs attention (FOX-367). */
 export async function runnerRows(page: Page) {
 	return ticketList(page)
 		.locator("div.autostart")

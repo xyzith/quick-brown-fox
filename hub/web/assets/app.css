@@ -421,7 +421,12 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .decision, .followup { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
 .followup strong fox-tag { margin-left: 6px; font-size: 12px; }
 .followup summary { cursor: pointer; font-size: 13px; }
-.followups-entry { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; margin: 4px 0; }
+/* A link that looks like the column's rows (button.row, FOX-367). */
+.followups-entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--text); text-decoration: none; }
+.followups-entry:hover { background: var(--hover); }
+.followups-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.followups-entry[aria-current="page"] { border-color: var(--accent); background: var(--accent-tint); }
+.followups-entry .count { font-size: 12px; }
 .followup-list, .followup-repo { display: grid; gap: 10px; min-width: 0; }
 .followup-list { gap: 20px; }
 .followup-repo-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -456,7 +461,7 @@ div.depends, div.booking { margin: 8px 0; }
 :is(div.depends, div.booking) .wt-row label { display: flex; gap: 8px; align-items: center; flex: 1; }
 button.session .depends { display: block; }
 .runner-lines { display: contents; }
-.autostart { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+.autostart { margin: 4px 0; overflow-wrap: anywhere; }
 .ticket-filter { display: flex; gap: 4px 10px; align-items: center; flex-wrap: wrap; margin: 4px 0; font-size: 13px; }
 .ticket-filter label { display: inline-flex; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
 .ticket-filter input[type="search"] { flex: 1 1 100%; min-width: 0; }

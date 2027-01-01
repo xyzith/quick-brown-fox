@@ -126,9 +126,9 @@ class FoxApp extends HTMLElement {
 			this.#chat.conn = this.#panes.concepts.conn = this.#conn;
 			Object.assign(this.#panes.daily, { key, conn: this.#conn });
 			Object.assign(this.#panes.repos, { key, conn: this.#conn });
-			this.#chat.store = LS;
 			this.#tickets.conn = this.#runners.conn = this.#conn;
-			this.#tickets.store = LS;
+			this.#chat.store = this.#tickets.store = LS;
+			this.#tickets.onList = (list) => this.#runnerStatus.setTickets(list);
 			const newest = () => this.#runners.devices.newest();
 			this.#runners.pair = pairAndSave(this.#conn, newest);
 			this.#pair.pair = async (name) => {
@@ -188,12 +188,12 @@ class FoxApp extends HTMLElement {
 	#onStatus() {
 		// Back online (our own reconnect too), or a runner came or went.
 		const online = this.#conn.usableIds;
-		if (online && online !== this.#wasOnline && this.#view === "ready")
-			void this.#chat.refresh();
+		const back = online !== "" && online !== this.#wasOnline;
+		if (back && this.#view === "ready") void this.#chat.refresh();
 		this.#wasOnline = online;
 		this.#chat.statusChanged();
 		this.#renderStatus();
-		this.#tickets.runnerChanged();
+		this.#tickets.runnerChanged(back);
 		this.#runners.statusChanged();
 		this.#panes.daily.statusChanged();
 		this.#panes.repos.runnersChanged();

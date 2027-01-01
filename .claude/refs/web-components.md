@@ -258,8 +258,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/runner-status.ts`
 - DOM：light
-- 用途：header 狀態列的 runner 部分（FOX-106）：每台沒撤銷的 runner 一段「<名稱> online／offline」，後面接一份用量（FOX-230）：agent 順序中第一個在線上且有用量的 agent，標出「<runner> <agent id>」再接它的 `fox-quota`；金鑰與這個頁面 pin 的不同時，警告該台並提供「Trust new key」。手機（760px 以下，FOX-139）把名稱與額度收進一顆開關（每台一個圓點，加那份用量的一個百分比，`button[aria-expanded]`），點一下展開、再點收合；警告照舊直接顯示。
-- 介面：property `status: DeviceStatus | undefined`、`trust?: (id: RunnerId) => Promise<void>`。
+- 用途：header 狀態列的 runner 部分（FOX-106）：每台沒撤銷的 runner 一段，在線的「<名稱> 2/5」（在跑的工單數／上限，有 pending 時接「(1 pending)」；工單清單載入前寫 online；FOX-367），離線的「<名稱> offline」，後面接一份用量（FOX-230）：agent 順序中第一個在線上且有用量的 agent，標出「<runner> <agent id>」再接它的 `fox-quota`；金鑰與這個頁面 pin 的不同時，警告該台並提供「Trust new key」。手機（760px 以下，FOX-139）把名稱與額度收進一顆開關（每台一個圓點，加那份用量的一個百分比，`button[aria-expanded]`），點一下展開、再點收合；警告照舊直接顯示。
+- 介面：property `status: DeviceStatus | undefined`、`trust?: (id: RunnerId) => Promise<void>`；method `setTickets(list)`（每次載入的工單清單，由 `fox-tickets` 的 `onList` 交來）。
 
 ### `fox-quota`
 
@@ -342,8 +342,8 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/ticket-list.ts`
 - DOM：light
-- 用途：工單分頁左欄：過期提示、＋ 新工單、每台沒撤銷的 runner 一行（`div.autostart[data-runner]`，依 owner 的順序，以名稱開頭，FOX-106；在線、自動開工（開關在 Runner 分頁的卡上，FOX-105）、「執行中 N／M」、額度暫停、環境問題、「待命（Lab 離線 N 分，滿 30 分接手）」，FOX-56／FOX-59）、篩選、工單列（進行中或待開工而 `ranOn` 的 runner 離線時整列變淡，仍可點：`button.row.away`，FOX-262）。
-- 介面：property `store: Store`、`repos: readonly Repo[]`、`tickets: Ticket[]`、`active: number | undefined`、`stale: boolean`、`runner: RunnerBoard`（`{runners, order}`）；event `fox-ticket-open`（`number`）、`fox-ticket-new`（`null`）。
+- 用途：工單分頁左欄：過期提示、＋ 新工單、Follow-ups 入口（`a.followups-entry`，樣式同清單列，打開時 `aria-current="page"`）、在線但需要注意的 runner 各一行並寫出原因（`div.autostart[data-runner]`，依 owner 的順序，以名稱開頭；自動開工暫停（開關在 Runner 分頁的卡上，FOX-105）、額度暫停、環境問題、「待命（Lab 離線 N 分，滿 30 分接手）」；正常的和離線的只在 header，FOX-367）、篩選、工單列（進行中或待開工而 `ranOn` 的 runner 離線時整列變淡，仍可點：`button.row.away`，FOX-262）。
+- 介面：property `store: Store`、`repos: readonly Repo[]`、`tickets: Ticket[]`、`active: number | "followups" | undefined`、`stale: boolean`、`runner: RunnerBoard`（`{runners, order}`）；event `fox-ticket-open`（`number`）、`fox-ticket-new`（`null`）。
 
 ### `fox-ticket-new`
 
@@ -357,7 +357,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/tickets.ts`
 - DOM：light
 - 用途：工單分頁：持有工單資料（`/admin/api/tickets`）並決定右側顯示詳細頁、編輯器或新工單。
-- 介面：property `conn: DeviceConn`、`store: Store`、`repos: readonly Repo[]`；method `show(id?)`（路由）、`load()`、`changed(id)`、`runnerChanged()`；event `fox-open-session`（`string`）。
+- 介面：property `conn: DeviceConn`、`store: Store`、`repos: readonly Repo[]`、`onList?: (list: Ticket[]) => void`（每次載入清單後呼叫；有 runner 可用時不論哪個分頁都會載入，FOX-367）；method `show(id?)`（路由）、`load()`、`changed(id)`、`runnerChanged(back)`；event `fox-open-session`（`string`）。
 
 ### `fox-usage`
 

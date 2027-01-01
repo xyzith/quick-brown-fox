@@ -50,7 +50,6 @@ import {
 	button,
 	detailSub,
 	openTicket,
-	reloadTickets,
 	ticketDetail,
 	ticketList,
 } from "./fixtures/tickets-ui.ts";
@@ -647,11 +646,9 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 			"stored as Berry",
 		);
 		await showsIn(cardFor(page, "rho"), /Berry/, "the card says Berry");
-		await showsIn(headerStatus(page), /Berry online/, "the header says Berry");
+		await showsIn(headerStatus(page), /Berry \d\/\d/, "the header says Berry");
 		await openTicket(page, t);
 		await showsIn(detailSub(page), /ran on Berry/, "ran on Berry");
-		await reloadTickets(page);
-		await showsIn(lineOf(page, "rho"), /^Berry: /, "the 工單 line says Berry");
 		await toTab(page, "Chat");
 		await showsIn(
 			chatTab(page).locator(
@@ -875,7 +872,7 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 		await deviceSees(d, "lab");
 		const a = await pairedNova(w);
 		const page = a.page;
-		await showsIn(headerStatus(page), /Lab online/, "Lab seen and pinned");
+		await showsIn(headerStatus(page), /Lab \d\/\d/, "Lab seen and pinned");
 		const oldPub = await pubOf(w, "lab");
 		await takeOff(w, "lab");
 		const rev = await adminApi(
@@ -920,7 +917,7 @@ describe("any number of runners, one per pairing record (FOX-106)", () => {
 		assert.match(await textIn(headerStatus(page)), /Lab/);
 		await trust.click();
 		await waitFor(async () => (await trust.count()) === 0, "warning gone");
-		await showsIn(headerStatus(page), /Lab online/, "Lab back to normal");
+		await showsIn(headerStatus(page), /Lab \d\/\d/, "Lab back to normal");
 		await d.trust(newId);
 		assert.equal(d.keyMismatch(newId), false);
 	});

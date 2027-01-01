@@ -425,9 +425,7 @@ describe("every runner works alike (FOX-59)", () => {
 		);
 		await waitFor(
 			async () =>
-				/Rho: online · auto-start paused/.test(
-					(await rhoLine.textContent()) ?? "",
-				),
+				/Rho: auto-start paused/.test((await rhoLine.textContent()) ?? ""),
 			"the Rho line says 暫停",
 		);
 		// Switched on the Rho's card since FOX-105.
@@ -683,11 +681,12 @@ describe("every runner works alike (FOX-59)", () => {
 			"Resume auto-start",
 		).click();
 		await reloadTickets(page);
+		// A runner that needs no attention has no line (FOX-367).
 		const rhoLine = ticketList(page).locator(
 			"div.autostart[data-runner='rho']",
 		);
 		await waitFor(
-			async () => /auto-start on/.test((await rhoLine.textContent()) ?? ""),
+			async () => (await rhoLine.count()) === 0,
 			"the Rho took the page's command",
 		);
 	});

@@ -91,7 +91,7 @@ test("a new status redraws the header while focus is on 「Trust new key」: it 
 	w.relay.rename("nova", name);
 	await header
 		.locator('[data-runner="nova"]')
-		.filter({ hasText: `${name} online` })
+		.filter({ hasText: new RegExp(`^${name} \\d/\\d`) })
 		.waitFor({ state: "attached" });
 
 	const now = await trust.evaluate(

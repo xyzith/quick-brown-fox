@@ -293,7 +293,7 @@ export function firstHoldEnd(
 /**
  * A running ticket that holds no slot on its runner, shown as Pending
  * (FOX-170): today only one whose test job waits (FOX-161, `waitsForTest`).
- * The list, the detail and the runner line use this, `runningOn` its
+ * The list, the detail and the header use this, `runningOn` its
  * complement.
  */
 export const isPending = (t: Ticket): boolean => waitsForTest(t);

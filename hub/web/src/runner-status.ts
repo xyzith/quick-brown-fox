@@ -3,7 +3,9 @@ import type {
 	DeviceStatus,
 	RunnerId,
 	RunnerView,
+	Ticket,
 } from "../../../shared/src/index.ts";
+import { pendingOn, runningOn } from "../../../shared/src/index.ts";
 import { busyUntil, el, reconcile } from "./dom.ts";
 import "./quota.ts";
 
@@ -12,18 +14,21 @@ const PHONE = matchMedia("(max-width: 760px)");
 
 /**
  * <fox-runner-status>: the runners' part of the header's status line
- * (FOX-106: every runner alike, by name): 「Den online」 / 「Lab offline」
- * for each runner that is not revoked, then one agent's use with its name
+ * (FOX-106: every runner alike, by name): 「Den 2/5」 (the tickets it runs
+ * and its limit, 「 (1 pending)」 after it when some hold no slot; FOX-367) /
+ * 「Lab offline」 for each runner that is not revoked, then one agent's use with its name
  * (FOX-230): the first in the owner's agent order that is online and has
  * any. A runner whose key differs from the one this page pinned gets a
  * warning with 「Trust new key」 (its messages are ignored until then). On a
  * phone (FOX-139) all that folds into one button, a dot per runner and one
  * percentage, which opens and closes it; a warning always shows. `FoxApp`
- * sets `trust` and `status`.
+ * sets `trust` and `status`, and passes each loaded ticket list to
+ * `setTickets`; before the first one an online runner says 「online」.
  */
 export class FoxRunnerStatus extends HTMLElement {
 	trust?: (id: RunnerId) => Promise<void>;
 	#status?: DeviceStatus;
+	#tickets?: readonly Ticket[];
 	/** The use shown, kept so a re-render does not rebuild it. */
 	readonly #quota = el("fox-quota");
 	readonly #brief = Object.assign(el("fox-quota"), { brief: true });
@@ -65,6 +70,11 @@ export class FoxRunnerStatus extends HTMLElement {
 		this.#render();
 	}
 
+	setTickets(list: readonly Ticket[]) {
+		this.#tickets = list;
+		this.#render();
+	}
+
 	#render() {
 		const runners = (this.#status?.runners ?? []).filter((r) => !r.revoked);
 		const used = this.#used(runners);
@@ -82,7 +92,7 @@ export class FoxRunnerStatus extends HTMLElement {
 		reconcile(this, [
 			...runners.flatMap((r, i) => {
 				const warning = this.#warning(r);
-				return [i > 0 && " · ", stateOf(r), warning && " ", warning];
+				return [i > 0 && " · ", this.#stateOf(r), warning && " ", warning];
 			}),
 			usage.length > 0 && " · ",
 			...usage,
@@ -94,13 +104,13 @@ export class FoxRunnerStatus extends HTMLElement {
 			...runners.map((r) =>
 				el(`span.dot.${r.online ? "good" : "bad"}`, {
 					role: "img",
-					"aria-label": stateText(r),
+					"aria-label": `${r.name} ${r.online ? "online" : "offline"}`,
 				}),
 			),
 			usage.length > 0 && this.#brief,
 		]);
 		reconcile(this.#details, [
-			...runners.map((r) => el("div", {}, stateOf(r))),
+			...runners.map((r) => el("div", {}, this.#stateOf(r))),
 			usage.length > 0 && el("div", {}, ...usage),
 		]);
 		reconcile(this, [
@@ -108,6 +118,21 @@ export class FoxRunnerStatus extends HTMLElement {
 			this.#details,
 			...runners.map((r) => this.#warning(r)),
 		]);
+	}
+
+	#stateOf(r: RunnerView): HTMLElement {
+		return el(
+			`span.${r.online ? "good" : "bad"}`,
+			{ "data-runner": r.id },
+			`${r.name} ${r.online ? this.#use(r) : "offline"}`,
+		);
+	}
+
+	/** 「2/5」, 「1/5 (1 pending)」: an online runner's tickets and its limit. */
+	#use(r: RunnerView): string {
+		if (!this.#tickets) return "online";
+		const pending = pendingOn(this.#tickets, r.id).length;
+		return `${runningOn(this.#tickets, r.id).length}/${r.limit}${pending ? ` (${pending} pending)` : ""}`;
 	}
 
 	/** The first agent in the owner's order that is online and has a use to show. */
@@ -156,16 +181,6 @@ export class FoxRunnerStatus extends HTMLElement {
 			void busyUntil(button, work).catch((e: Error) => alert(e.message));
 	}
 }
-
-const stateText = (r: RunnerView) =>
-	`${r.name} ${r.online ? "online" : "offline"}`;
-
-const stateOf = (r: RunnerView) =>
-	el(
-		`span.${r.online ? "good" : "bad"}`,
-		{ "data-runner": r.id },
-		stateText(r),
-	);
 
 customElements.define("fox-runner-status", FoxRunnerStatus);
 

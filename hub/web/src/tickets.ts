@@ -59,7 +59,7 @@ const INTRO =
  * (#/tickets, #/tickets/FOX-<id>, #/tickets/followups; going somewhere in here writes
  * the hash, the draft editor has none of its own), `load()` to reload,
  * `changed(id)` on the hub's {t:"tickets"} hint and
- * `runnerChanged()` when the runner status moves; the element fires
+ * `runnerChanged(back)` when the runner status moves; the element fires
  * `fox-open-session` (a session id) for the page to show.
  *
  * Every hint reloads and every pane is updated in place; a pane element is
@@ -69,6 +69,8 @@ const INTRO =
 export class FoxTickets extends HTMLElement {
 	conn!: DeviceConn;
 	store!: Store;
+	/** Given every loaded ticket list; the header counts from it (FOX-367). */
+	onList?: (list: Ticket[]) => void;
 	/** The hub's repo list, passed to the list, the editor and ＋ 新工單. */
 	get repos() {
 		return this.#repos;
@@ -220,6 +222,7 @@ export class FoxTickets extends HTMLElement {
 			if (n < this.#oldest) return;
 			this.#oldest = n;
 			this.#list = list;
+			this.onList?.(list);
 			if (this.#mode === m) {
 				this.#missing = detail ? undefined : id;
 				if (detail) this.#detail = { ...detail, list };
@@ -237,8 +240,13 @@ export class FoxTickets extends HTMLElement {
 		void this.#reload();
 	}
 
-	/** The runners' status (online, auto-start, quota, limits) changed. */
-	runnerChanged() {
+	/**
+	 * The runners' status (online, auto-start, quota, limits) changed. `back`: one
+	 * came or went, or the connection is back (hints may have been missed), so
+	 * the list is loaded whatever tab shows: the header needs it (FOX-367).
+	 */
+	runnerChanged(back: boolean) {
+		if (back) void this.#reload();
 		const r = this.#runner();
 		this.#nav.runner = r;
 		if (this.#pane.localName === "fox-ticket-detail")
@@ -511,7 +519,7 @@ export class FoxTickets extends HTMLElement {
 		if (!this.#built) return;
 		const m = this.#mode;
 		this.#nav.tickets = this.#list;
-		this.#nav.active = m.m === "view" || m.m === "edit" ? m.id : undefined;
+		this.#nav.active = "id" in m ? m.id : m.m === "followups" ? m.m : undefined;
 		this.#nav.runner = this.#runner();
 		this.#layout.className = `layout tickets${m.m === "list" ? "" : " has-chat"}`;
 		const key =

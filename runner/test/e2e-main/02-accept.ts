@@ -25,7 +25,6 @@ import {
 	button,
 	openTicket,
 	reloadTickets,
-	runnerRows,
 	ticketDetail,
 	ticketRow,
 } from "../fixtures/tickets-ui.ts";
@@ -915,10 +914,8 @@ export function register(ctx: MainCtx) {
 				await idle(sessionId);
 				await ctx.device.command("session.close", { sessionId });
 			};
-			const novaRow = async () => {
-				const p = await page();
-				return (await runnerRows(p)).find((r) => !r.rho)?.text ?? "";
-			};
+			const header = async () =>
+				(await (await page()).locator("fox-runner-status").textContent()) ?? "";
 			freeNova(); // earlier returns in this group still run
 			const a = await conflicting("AC10 return");
 			ctx.relay.setLimits({ nova: 1, rho: 1 });
@@ -964,7 +961,7 @@ export function register(ctx: MainCtx) {
 				);
 				await reloadTickets(await page());
 				await waitFor(
-					async () => (await novaRow()).includes("running 2/1"),
+					async () => (await header()).includes("NOVA 2/1"),
 					"執行中 2／1",
 				);
 				// Gate open again; still over its limit, then at it: nothing new.
