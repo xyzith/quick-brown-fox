@@ -15,15 +15,19 @@ function stops(o: { worker?: true; continued?: true; preparing?: true } = {}) {
 			o.worker ? undefined : { ticket: 1, authorization: "a" },
 		ticketSession: async () => "s",
 		mayContinue: async () => !meta.continued,
-		markContinued: async () => {
-			meta.continued = true;
-		},
 		keepUnsent: async (_: string, text: string) => {
 			meta.unsent = text;
 			return true;
 		},
 		unsentOf: async () => meta.unsent,
-		send: async (_: string, text: string) => {
+		send: async (
+			_: string,
+			text: string,
+			_uuid: undefined,
+			_images: undefined,
+			{ once }: { once?: boolean },
+		) => {
+			if (once) meta.continued = true;
 			did.push(`send ${text}`);
 			throw new Error("second reason");
 		},

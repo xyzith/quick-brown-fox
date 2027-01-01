@@ -503,6 +503,9 @@ export class SessionManager {
 	readonly #starting = new Map<string, Promise<Live>>();
 	/** Sessions whose worktree setup script runs; claude starts after it. */
 	readonly #settingUp = new Map<string, Promise<void>>();
+	/** Creates and sends in progress: closeAll closes what they start. */
+	readonly #opening = new Set<Promise<unknown>>();
+	#closing = false;
 	readonly #log?: (msg: string) => void;
 	readonly #controlTimeoutMs: number;
 	readonly #sandbox: Sandbox;
@@ -588,6 +591,14 @@ export class SessionManager {
 			/** Images of the first message, after `prompt` (FOX-95; checked by the caller). */
 			images?: ImageAttachment[];
 		} = {},
+	): Promise<string> {
+		return this.#opens(() => this.#create(cwd, prompt, opts));
+	}
+
+	async #create(
+		cwd: string,
+		prompt: string,
+		opts: NonNullable<Parameters<SessionManager["create"]>[2]>,
 	): Promise<string> {
 		if (!opts.concept) {
 			const st = await stat(cwd).catch(() => undefined);
@@ -841,6 +852,10 @@ export class SessionManager {
 
 	/** Sets up a ticket session's worktree again after setupCutOff, then starts its claude with the first message it never got. */
 	async setUpAgain(id: string) {
+		return this.#opens(() => this.#setUpAgain(id));
+	}
+
+	async #setUpAgain(id: string) {
 		this.#refuseWhileSettingUp(id);
 		const meta = await this.#meta(id);
 		if (!meta?.setupPending || !meta.worktree)
@@ -1097,9 +1112,23 @@ export class SessionManager {
 	 * Sends a user message. A session with no claude attached (ended, or the
 	 * runner restarted) is resumed first: `claude --resume` keeps the id and
 	 * its transcript, and output appends to the same out.jsonl, so seq goes on
-	 * where it stopped.
+	 * where it stopped. `once`: it uses up the session's one time to go on
+	 * after an error (mayContinue), unless the runner is stopping.
 	 */
 	async send(
+		id: string,
+		text: string,
+		uuid?: string,
+		images?: ImageAttachment[],
+		opts: { once?: boolean } = {},
+	) {
+		return this.#opens(async () => {
+			if (opts.once) await this.markContinued(id);
+			await this.#send(id, text, uuid, images);
+		});
+	}
+
+	async #send(
 		id: string,
 		text: string,
 		uuid?: string,
@@ -2655,8 +2684,27 @@ export class SessionManager {
 		return n;
 	}
 
+	/** No claude starts from now on, but for what is already in progress. */
+	refuseNew() {
+		this.#closing = true;
+	}
+
+	/** Runs `open`, which may start a claude. Refused once closing. */
+	async #opens<T>(open: () => Promise<T>): Promise<T> {
+		if (this.#closing) throw new Error("the runner is stopping");
+		const p = open();
+		this.#opening.add(p);
+		try {
+			return await p;
+		} finally {
+			this.#opening.delete(p);
+		}
+	}
+
 	/** Close stdin of every session: claude ends after the current turn. */
 	async closeAll() {
+		this.refuseNew();
+		await Promise.allSettled(this.#opening);
 		await Promise.all(this.#settingUp.values());
 		const live = [...this.#live.values()];
 		for (const s of live) {

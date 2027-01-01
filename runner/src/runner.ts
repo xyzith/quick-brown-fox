@@ -592,6 +592,7 @@ export class Runner {
 			this.starts.startIdle,
 			new Promise((r) => setTimeout(r, 30_000).unref()),
 		]);
+		this.sessions?.refuseNew();
 		clearInterval(this.#restartTimer);
 		clearInterval(this.#quotaTimer);
 		clearInterval(this.#cleanupTimer);

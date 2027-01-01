@@ -49,21 +49,7 @@ const WIN = "win-app";
 before(async () => {
 	await rrSetup("fox-e2e-chat-any-runner-", { web: true });
 });
-let cur: RrWorld | undefined;
-/** rrWorld, remembered for the teardown. */
-const newWorld = async (o?: Parameters<typeof rrWorld>[0]) =>
-	(cur = await rrWorld(o));
-afterEach(async () => {
-	// Every claude up before the runners stop: one spawned during a stop
-	// outlives it and keeps this file from ending.
-	const w = cur;
-	cur = undefined;
-	if (w)
-		for (const id of ["nova", "rho"] as const)
-			for (const sid of await sessionDirs(fw(w), id))
-				await sessionInitLine(fw(w), id, sid);
-	await rrTeardown();
-});
+afterEach(rrTeardown);
 after(async () => {
 	await closeBrowser();
 });
@@ -116,7 +102,7 @@ async function newChatIn(page: Page, repo: string) {
 
 describe("new chats and planners on any runner that takes chats (FOX-167)", () => {
 	test("Rho's Chat off, Rho first: in fox and win-app the Runner select has no Rho, Auto opens on NOVA, and a chat or planner sent to the Rho is refused [FOX-167 AC4]", async () => {
-		const w = await newWorld({ order: ["rho", "nova"] });
+		const w = await rrWorld({ order: ["rho", "nova"] });
 		await setCaps(w, "rho", { chat: false });
 		await rrRunner(w, "nova");
 		await rrRunner(w, "rho");
@@ -171,7 +157,7 @@ describe("new chats and planners on any runner that takes chats (FOX-167)", () =
 	});
 
 	test("a win-app draft made by a planner on the Rho, approved while the Rho does not handle win-app: not scheduled on the Rho; a manual start and a reassign to the Rho are refused naming Rho and win-app [FOX-167 AC5]", async () => {
-		const w = await newWorld({ order: ["rho", "nova"] });
+		const w = await rrWorld({ order: ["rho", "nova"] });
 		w.relay.setLimits({ nova: 2, rho: 2 });
 		await rrRunner(w, "rho");
 		const d = await rrDevice(w);

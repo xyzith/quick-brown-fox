@@ -331,7 +331,7 @@ describe("SessionManager", () => {
 	});
 
 	test("after exit: listed as not running, history still readable", async () => {
-		await sm.closeAll();
+		await sm.close(id);
 		await until(() => exits.includes(id));
 		const s = (await sm.list()).find((x) => x.sessionId === id);
 		assert.equal(s?.running, false);
@@ -1870,6 +1870,19 @@ describe("a turn stopped by an error (FOX-357)", () => {
 		const refused = await sm.create(tmp, `EMIT ${line}\nhello`);
 		await until(() => results(refused) === 1);
 		assert.equal(await sm.mayContinue(refused), false);
+	});
+
+	test("closeAll closes a claude still starting; a send refused after it uses nothing up", async () => {
+		const { sm: m } = manager();
+		const creating = m.create(tmp, "hello");
+		await m.closeAll();
+		const id = await creating;
+		assert.equal(m.state(id), "exited");
+		await assert.rejects(
+			m.send(id, "go on", undefined, undefined, { once: true }),
+			/the runner is stopping/,
+		);
+		assert.equal(await m.mayContinue(id), true);
 	});
 
 	test("an exit in a turn is cut, but not one the manager caused or one between turns", async () => {

@@ -328,7 +328,7 @@ export class QuotaWatch {
 			return true;
 		}
 		const unsent = await this.#r.sessions.unsentOf(sessionId);
-		if (stop || unsent) await this.#r.sessions.markContinued(sessionId);
+		const once = Boolean(stop || unsent);
 		const why = shutdown
 			? "stopped for a shutdown"
 			: stop || unsent
@@ -336,6 +336,7 @@ export class QuotaWatch {
 				: "cut off by a restart";
 		const gate = quota.gate();
 		if (!gate.ok && gate.resetsAt !== undefined) {
+			if (once) await this.#r.sessions.markContinued(sessionId);
 			await quota.addResume({
 				sessionId,
 				...m,
@@ -350,8 +351,12 @@ export class QuotaWatch {
 		}
 		const text =
 			unsent ?? (shutdown ? GO_ON_TEXT : stop ? ERROR_TEXT : RESTART_TEXT);
+		// Nothing used up: the next start finds it again.
+		if (this.#r.stopped) return false;
 		try {
-			await this.#r.sessions.send(sessionId, text);
+			await this.#r.sessions.send(sessionId, text, undefined, undefined, {
+				once,
+			});
 		} catch (e) {
 			const reason = (e as Error).message;
 			this.#r.log(`resume ${sessionId} after a restart: ${reason}`);

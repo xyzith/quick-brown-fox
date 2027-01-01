@@ -228,8 +228,9 @@ export class ErrorStops {
 				return false;
 			// The owner's own message came first.
 			if (!(await due())) return true;
-			await sessions.markContinued(sessionId);
-			await sessions.send(sessionId, text);
+			await sessions.send(sessionId, text, undefined, undefined, {
+				once: true,
+			});
 			this.#r.log(`session ${sessionId}: continued once after an error`);
 			void this.#r.runnerNote(m.ticket, sessionId, note);
 			return true;
