@@ -35,7 +35,18 @@ test("specNeeded: the spec goes again only once it changed or the session was co
 	await rm(out);
 	await write({ setupPending: true });
 	assert.equal(await why("a"), undefined);
-	await assert.rejects(sm.send(id, "hi"), /worktree setup was interrupted/);
+	await assert.rejects(
+		sm.send(id, "hi"),
+		/worktree setup was interrupted.*close it and start a new session/,
+	);
+	// A ticket's: closing it would leave the ticket running with nobody on it.
+	const first = join(dir, "first-message.json");
+	await writeFile(first, JSON.stringify({ prompt: "the ticket" }));
+	await assert.rejects(
+		sm.send(id, "hi"),
+		/worktree setup was interrupted.*sets it up again by itself.*do not close it/,
+	);
+	await rm(first);
 	await line({ type: "system", subtype: "init" });
 
 	// A session from before the spec it had was kept.

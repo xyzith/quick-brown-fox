@@ -238,9 +238,15 @@ export class TicketStarts {
 			// A conflict return goes to the session its 驗收 checked.
 			// Sessions from before an owner's reassign are never gone back to
 			// (FOX-65); with none of its own since, this runner takes it over.
-			let again =
-				held?.session ??
-				(await this.#r.sessions.ticketSession(id, t.handover?.sessions));
+			const last = () =>
+				this.#r.sessions.ticketSession(id, t.handover?.sessions);
+			let again = held?.session ?? (await last());
+			// Cut off in its worktree setup (FOX-389): claude never ran there, so
+			// it goes, and the one before it (if any) counts.
+			while (!held && again && (await this.#r.sessions.setupCutOff(again))) {
+				await this.#r.sessions.discard(again);
+				again = await last();
+			}
 			// Claude's safeguards refused that session for good: every
 			// message to it would be refused again, so a new session goes on
 			// from its branch (its worktree left as it is).

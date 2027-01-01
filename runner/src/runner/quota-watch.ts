@@ -250,15 +250,20 @@ export class QuotaWatch {
 	 * FOX-185: goes on with the sessions this start found cut off mid-turn,
 	 * under #interrupted's conditions, once the hub says their ticket still
 	 * runs here. Each is looked at once; with auto-start paused, none is.
+	 * One cut off in its worktree setup (FOX-389) takes no message from the
+	 * owner, so it waits for auto-start and for the quota gate instead.
 	 * FOX-262: also with those a shutdown stopped, paused or not; while
 	 * preparing for one, all wait.
 	 */
 	async #resumeCutOff() {
 		if (this.#r.shutdown.preparing) return;
 		for (const [id, c] of [...this.cutOff]) {
-			if (!this.#r.autoStart && !c.shutdown) {
-				this.cutOff.delete(id);
-				continue;
+			if (!this.#r.autoStart) {
+				if (await this.#r.sessions.setupCutOff(id)) continue;
+				if (!c.shutdown) {
+					this.cutOff.delete(id);
+					continue;
+				}
 			}
 			// Not now (hub away, about to restart): the next look.
 			if (
@@ -302,10 +307,26 @@ export class QuotaWatch {
 		// One asked to stop may still be idle, or in the turn it will stop.
 		if (!shutdown && this.#r.sessions.state(sessionId) !== "exited")
 			return true;
+		// That start made its ticket a new session.
+		if ((await this.#r.sessions.ticketSession(m.ticket)) !== sessionId)
+			return true;
 		const quota = this.#r.agents.get(agent)?.quota;
 		if (!quota) throw new Error("its agent is gone");
 		// Cut off by the rate limit before the restart: it has its resume.
 		if (quota.resumes.some((r) => r.sessionId === sessionId)) return true;
+		if (await this.#r.sessions.setupCutOff(sessionId)) {
+			if (!quota.gate().ok) return false;
+			await this.#r.sessions.setUpAgain(sessionId);
+			this.#r.log(
+				`setting up ${sessionId} (ticket ${ticketRef(m.ticket)}) again, cut off by a restart`,
+			);
+			void this.#r.runnerNote(
+				m.ticket,
+				sessionId,
+				"the runner restarted while this session's worktree was being set up, before claude started; setting it up again, then claude starts with the ticket.",
+			);
+			return true;
+		}
 		const unsent = await this.#r.sessions.unsentOf(sessionId);
 		if (stop || unsent) await this.#r.sessions.markContinued(sessionId);
 		const why = shutdown

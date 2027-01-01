@@ -79,7 +79,7 @@ import {
 	watchSettings,
 } from "./sandbox.ts";
 import { shellQuote } from "./shell.ts";
-import { ensurePrivateDir, writePrivate } from "./store.ts";
+import { ensurePrivateDir, readJson, writePrivate } from "./store.ts";
 import { writeTicketPlugin } from "./ticket-prompt.ts";
 import { referenceFile, type SpecAgain } from "./ticket-run.ts";
 import {
@@ -254,6 +254,12 @@ interface Meta {
 	 * (signed session.allowTickets); for good, resumes and restarts too.
 	 */
 	ticketDrafts?: true;
+}
+
+/** What `create` was to send first (see SessionManager.#firstMessage). */
+interface FirstMessage {
+	prompt: string;
+	images?: ImageAttachment[];
 }
 
 /** A session with no role of its own: the only kind that may be allowed to draft tickets. */
@@ -692,19 +698,11 @@ export class SessionManager {
 		if (meta.kind === "art") await this.saveReferences(id, opts.images ?? []);
 		if (worktree && (await hasSetup(worktree))) {
 			// Setup (npm ci …) can take minutes; the command's ack cannot wait.
+			const first: FirstMessage = { prompt, images: opts.images };
+			if (meta.authorization)
+				await writePrivate(this.#firstMessage(id), JSON.stringify(first));
 			await this.#updateMeta(id, () => ({ ...meta, setupPending: true }));
-			const p = this.#setupThenStart(
-				meta,
-				worktree,
-				prompt,
-				opts.images,
-			).finally(() => {
-				this.#settingUp.delete(id);
-				this.#on.state?.(id);
-			});
-			this.#settingUp.set(id, p);
-			// Setting up is work in progress too (FOX-105: the Runner tab asks first).
-			this.#on.state?.(id);
+			this.#beginSetup(meta, worktree, first);
 			return id;
 		}
 		let live: Live;
@@ -794,6 +792,39 @@ export class SessionManager {
 		return { ...(await this.#sandbox.wrap(claude.bin, args, env, box)), box };
 	}
 
+	/** A ticket session's first message, kept until its claude has it: a restart during the setup sends it (FOX-389). */
+	#firstMessage(id: string): string {
+		return join(this.#dir, id, "first-message.json");
+	}
+
+	#beginSetup(meta: Meta, wt: Worktree, { prompt, images }: FirstMessage) {
+		const { id } = meta;
+		const p = this.#setupThenStart(meta, wt, prompt, images).finally(() => {
+			this.#settingUp.delete(id);
+			this.#on.state?.(id);
+		});
+		this.#settingUp.set(id, p);
+		// Setting up is work in progress too (FOX-105: the Runner tab asks first).
+		this.#on.state?.(id);
+	}
+
+	/** Whether the session's worktree setup was interrupted, so its claude never started. */
+	async setupCutOff(id: string): Promise<boolean> {
+		if (this.#settingUp.has(id)) return false;
+		return (await this.#meta(id))?.setupPending === true;
+	}
+
+	/** Sets up a ticket session's worktree again after setupCutOff, then starts its claude with the first message it never got. */
+	async setUpAgain(id: string) {
+		this.#refuseWhileSettingUp(id);
+		const meta = await this.#meta(id);
+		if (!meta?.setupPending || !meta.worktree)
+			throw new Error(`session ${id}: no interrupted worktree setup`);
+		const first = await readJson<FirstMessage>(this.#firstMessage(id));
+		if (!first) throw new Error(`session ${id}: its first message is gone`);
+		this.#beginSetup(meta, meta.worktree, first);
+	}
+
 	async #setupThenStart(
 		meta: Meta,
 		wt: Worktree,
@@ -830,6 +861,7 @@ export class SessionManager {
 						images,
 					),
 				);
+			await rm(this.#firstMessage(meta.id), { force: true });
 		} catch (e) {
 			this.#log?.(`start ${meta.id} after setup: ${(e as Error).message}`);
 		}
@@ -1214,7 +1246,11 @@ export class SessionManager {
 			);
 		if (meta.setupPending)
 			throw new Error(
-				`session ${id}: its worktree setup was interrupted before claude started; close it and start a new session`,
+				`session ${id}: its worktree setup was interrupted before claude started; ${
+					existsSync(this.#firstMessage(id))
+						? "after a restart the runner sets it up again by itself, once auto-start is on and the quota allows it; do not close it"
+						: "close it and start a new session"
+				}`,
 			);
 		const already = this.#live.get(id);
 		if (already) return already;
@@ -2053,7 +2089,8 @@ export class SessionManager {
 	 * FOX-185: ticket sessions (startTicket's, the one its ticket works in)
 	 * with no claude whose last turn has no `result`: killed mid-turn; or was
 	 * stopped by an error, or has a message that could not be sent, and has
-	 * not gone on yet (FOX-357, FOX-370). Each with its agent (agentOf knows
+	 * not gone on yet (FOX-357, FOX-370); or was killed during its worktree
+	 * setup, before claude started (FOX-389). Each with its agent (agentOf knows
 	 * only sessions this process ran).
 	 */
 	async cutOffTicketSessions(): Promise<Map<string, string | undefined>> {
@@ -2066,7 +2103,8 @@ export class SessionManager {
 			if (this.#live.has(id) || (m.pid && claudeAlive(m.pid, id))) continue;
 			if ((await this.ticketSession(m.ticket)) !== id) continue;
 			const goesOnStill = (m.stopped || m.unsent) && !m.continued;
-			if (goesOnStill || (await this.#endsMidTurn(id))) out.set(id, m.agent);
+			if (goesOnStill || m.setupPending || (await this.#endsMidTurn(id)))
+				out.set(id, m.agent);
 		}
 		return out;
 	}
@@ -2271,6 +2309,23 @@ export class SessionManager {
 		});
 	}
 
+	/** out.jsonl's lines from byte `start` on; none while its claude never started (no file). */
+	async *#outLines(id: string, start = 0): AsyncGenerator<string> {
+		const file = await open(join(this.#dir, id, "out.jsonl")).catch(
+			(e: NodeJS.ErrnoException) => {
+				if (e.code === "ENOENT") return undefined;
+				throw e;
+			},
+		);
+		if (!file) return;
+		const input = file.createReadStream({ start });
+		try {
+			yield* createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
+		} finally {
+			input.destroy();
+		}
+	}
+
 	/**
 	 * The images the owner sent in the session, oldest first (FOX-97): the
 	 * image blocks of claude's replay of each owner message in out.jsonl.
@@ -2281,14 +2336,7 @@ export class SessionManager {
 	async ownerImages(id: string): Promise<ImageAttachment[]> {
 		if (!isSessionId(id)) return [];
 		const images: ImageAttachment[] = [];
-		const rl = createInterface({
-			input: createReadStream(join(this.#dir, id, "out.jsonl")).on(
-				"error",
-				() => {},
-			),
-			crlfDelay: Number.POSITIVE_INFINITY,
-		});
-		for await (const line of rl) {
+		for await (const line of this.#outLines(id)) {
 			if (!line.includes('"image"')) continue;
 			try {
 				const e = JSON.parse(line);
@@ -2328,19 +2376,10 @@ export class SessionManager {
 		subtype: string,
 		start = 0,
 	): Promise<boolean> {
-		const rl = createInterface({
-			input: createReadStream(join(this.#dir, id, "out.jsonl"), {
-				start,
-			}).on("error", () => {}),
-			crlfDelay: Number.POSITIVE_INFINITY,
-		});
-		for await (const line of rl) {
+		for await (const line of this.#outLines(id, start)) {
 			if (!line.includes(subtype)) continue;
 			try {
-				if (isSystem(JSON.parse(line), subtype)) {
-					rl.close();
-					return true;
-				}
+				if (isSystem(JSON.parse(line), subtype)) return true;
 			} catch {}
 		}
 		return false;
@@ -2350,14 +2389,7 @@ export class SessionManager {
 	async lastResult(id: string): Promise<string | undefined> {
 		if (!isSessionId(id)) return undefined;
 		let last: string | undefined;
-		const rl = createInterface({
-			input: createReadStream(join(this.#dir, id, "out.jsonl")).on(
-				"error",
-				() => {},
-			),
-			crlfDelay: Number.POSITIVE_INFINITY,
-		});
-		for await (const line of rl) {
+		for await (const line of this.#outLines(id)) {
 			if (!line.includes('"result"')) continue;
 			try {
 				const e = JSON.parse(line);
@@ -2395,14 +2427,7 @@ export class SessionManager {
 			peakContext: turns.peakContext,
 		});
 		if (!isSessionId(id)) return done();
-		const rl = createInterface({
-			input: createReadStream(join(this.#dir, id, "out.jsonl")).on(
-				"error",
-				() => {},
-			),
-			crlfDelay: Number.POSITIVE_INFINITY,
-		});
-		for await (const line of rl) {
+		for await (const line of this.#outLines(id)) {
 			// Results carry total_cost_usd, turns their message's usage.
 			if (!line.includes('"total_cost_usd"') && !line.includes('"usage"'))
 				continue;
