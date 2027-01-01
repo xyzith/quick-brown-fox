@@ -54,8 +54,6 @@ const live: { id: string; seq: number; event: { type: string } }[] = [];
 const exits: string[] = [];
 
 before(async () => {
-	// Fake claude puts this dir's settings in its init line, which must stay under maxLineBytes.
-	delete process.env.CLAUDE_CONFIG_DIR;
 	tmp = await mkdtemp(join(tmpdir(), "fox-sessions-"));
 	sm = new SessionManager(
 		tmp,

@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Ticket } from "@fox/shared";
 import { type PairedDevice, readJson } from "../../src/store.ts";
+import "./claude-dir.ts";
 
 /** Today (or `d`) as the local YYYY-MM-DD, as deploy/backup-db.mjs names snapshots. */
 export function localDate(d = new Date()): string {

@@ -22,6 +22,7 @@ import type { RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
 import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt } from "./fixtures/access.ts";
+import { outerClaudeDir } from "./fixtures/claude-dir.ts";
 import {
 	connectDevice,
 	restartTo,
@@ -57,6 +58,9 @@ describe("real claude", {
 	let runnerPub = "";
 
 	before(async () => {
+		// The real claude needs the login in there.
+		if (outerClaudeDir !== undefined)
+			process.env.CLAUDE_CONFIG_DIR = outerClaudeDir;
 		tmp = await mkdtemp(join(tmpdir(), "fox-e2e-claude-"));
 		paths = { configDir: join(tmp, "config"), stateDir: join(tmp, "state") };
 		deviceKey = await generateSigningKey();
