@@ -5,7 +5,7 @@
  * themselves.
  */
 import assert from "node:assert/strict";
-import type { SigningKey } from "@fox/shared";
+import type { ImageAttachment, SigningKey } from "@fox/shared";
 import { answerReceived } from "./art-answer.ts";
 import {
 	type FinishWorld,
@@ -48,7 +48,7 @@ export async function novaWorld() {
 export async function backTicket(
 	w: FinishWorld,
 	key: SigningKey,
-	o: { prompt?: string } = {},
+	o: { prompt?: string; images?: ImageAttachment[] } = {},
 ): Promise<BackTicket> {
 	const { id } = w.tickets.create(
 		{
@@ -56,6 +56,7 @@ export async function backTicket(
 			repo: "fox",
 			story: BACK_STORY,
 			acceptance: BACK_CRITERIA,
+			images: o.images,
 		},
 		"user",
 	);
@@ -78,12 +79,16 @@ export async function backBlock(t: BackTicket, where: string, need: string) {
 	assert.equal(finishTicket(t.w, t.id).status, "blocked");
 }
 
-/** Message `n` that the ticket's one session got. */
-export async function backMessage(t: BackTicket, n: number) {
-	const { text } = await answerReceived(t.w, "nova", t.sid, n);
+/** Message `n` that the ticket's one session got, with its images. */
+export async function backReceived(t: BackTicket, n: number) {
+	const message = await answerReceived(t.w, "nova", t.sid, n);
 	assert.equal(await runningOn(t.w, t.id, "nova"), t.sid, "the same session");
-	return text;
+	return message;
 }
+
+/** The text of message `n` that the ticket's one session got. */
+export const backMessage = async (t: BackTicket, n: number) =>
+	(await backReceived(t, n)).text;
 
 /** The message holds every one of `parts`. */
 export function hasAll(text: string, parts: string[]) {

@@ -831,6 +831,40 @@ describe("runTests", () => {
 		);
 	});
 
+	test("comeBackBrief with the whole spec says which images the ticket has now", () => {
+		const image = (type: string) => ({ mediaType: `image/${type}`, data: "" });
+		const events = [{ ...ev("s", "status", "ready → running"), at: "2" }];
+		const answers = [
+			{ at: "1", where: "Before", images: [image("webp")] },
+			{ at: "3", where: "Since", images: [image("png")] },
+		];
+		const brief = (o: object, opts: object) =>
+			comeBackBrief(T(o as Partial<Ticket>), auth(), "", events, {
+				answers,
+				...opts,
+			});
+		const images = [image("png"), image("jpeg")];
+		const again = { spec: "changed" };
+
+		const art = brief({ kind: "art", images }, again);
+		assert.match(art, /the first 2 image\(s\) attached .* replace/);
+		assert.match(
+			art,
+			/- 1\.png: the ticket's own [^\n]*\n- 2\.jpeg: the ticket's own [^\n]*\n- 3\.webp: [^\n]*"Before"[^\n]*not attached again\)\n- 4\.png: [^\n]*"Since"[^\n]*\(attached to this message\)\n/,
+		);
+		assert.doesNotMatch(art, /Images the owner sent with answers/);
+
+		const code = brief({ images }, again);
+		assert.match(code, /"Since": 1 image\(s\) \(attached/);
+		assert.doesNotMatch(code, /FOX_ART_DIR|"Before"/);
+
+		assert.match(brief({}, again), /no images now;[^\n]*no longer apply/);
+		assert.doesNotMatch(
+			brief({ kind: "art", images }, {}),
+			/replace the ticket|no images now|1\.png/,
+		);
+	});
+
 	test("comeBackBrief tells of a manual step another session recorded, not of the session's own (FOX-319)", () => {
 		const b = comeBackBrief(T(), auth(), "", [
 			ev("session:s", "status", "ready → running"),

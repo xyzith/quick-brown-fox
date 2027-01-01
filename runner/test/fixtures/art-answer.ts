@@ -56,6 +56,10 @@ export const MAGENTA: Rgb = [224, 32, 224];
 export const CYAN: Rgb = [0, 200, 200];
 
 const picture = (color: Rgb) => noisyPng(96, 96, 8, 1, color);
+export const pictureImage = (color: Rgb): ImageAttachment => ({
+	mediaType: "image/png",
+	data: picture(color).toString("base64"),
+});
 /** The owner's picture as a file to paste or choose. */
 export const ownerFile = () => ({
 	name: "reference.png",
@@ -88,10 +92,7 @@ export async function answerTicket(
 			story: "As the owner, I want a brass lamp.",
 			acceptance: ["Given the ticket is done, Then assets/lamp.png is there"],
 			kind,
-			images: (o.images ?? []).map((c) => ({
-				mediaType: "image/png",
-				data: picture(c).toString("base64"),
-			})),
+			images: (o.images ?? []).map(pictureImage),
 		},
 		"user",
 	);

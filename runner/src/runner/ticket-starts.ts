@@ -307,13 +307,11 @@ export class TicketStarts {
 						conflict: conflictBase,
 						answers,
 					});
-					await this.#r.sessions.send(
-						again,
-						brief,
-						undefined,
+					await this.#r.sessions.send(again, brief, undefined, [
+						...(need ? (t.images ?? []) : []),
 						// It has the earlier ones.
-						newAnswers(events, answers ?? []).flatMap((a) => a.images),
-					);
+						...newAnswers(events, answers ?? []).flatMap((a) => a.images),
+					]);
 					// Only once sent: a start that failed sends it again.
 					if (need)
 						await this.#r.sessions.specSent(again, { hash: spec, at: need.at });
