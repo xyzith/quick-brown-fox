@@ -4,6 +4,7 @@ import {
 } from "./authorization.ts";
 import { isRetentionDays, RETENTION_MAX_DAYS } from "./capacity.ts";
 import type { ConceptAt, ConceptRef } from "./concepts.ts";
+import { type DeviceList, isDeviceList } from "./device-list.ts";
 import type { ErrorStop } from "./error-stop.ts";
 import {
 	IMAGE_MAX_COUNT,
@@ -41,6 +42,8 @@ export interface PairRequest {
 	pub: string;
 	/** Label shown on the runner while pairing, e.g. "phone". */
 	name: string;
+	/** The newest shared list this browser verified; the runner starts from it. */
+	list?: DeviceList;
 }
 /** A concept's or followup's title (≤200) with what goes in front of it. */
 const MAX_SESSION_TITLE = 300;
@@ -574,6 +577,8 @@ export interface CommandBodies {
 	"session.archive": SessionArchive;
 	"session.mark": SessionMark;
 	"session.commands": SessionCommandsRequest;
+	/** This runner's devices (a read); one with no shared list yet starts from `list`. */
+	"runner.devices": { list?: DeviceList };
 	"runner.autostart": AutoStartSet;
 	/**
 	 * Prepare for its machine's shutdown (FOX-262): no new work, and ticket
@@ -662,11 +667,19 @@ const parsers: {
 	"pair.request": (o) => {
 		const pub = str(o, "pub", 200);
 		const name = str(o, "name", 64);
-		return pub && name
-			? { pub, name }
-			: "pair.request needs pub and name (≤64)";
+		if (!pub || !name) return "pair.request needs pub and name (≤64)";
+		if (o.list === undefined) return { pub, name };
+		return isDeviceList(o.list)
+			? { pub, name, list: o.list }
+			: "pair.request: malformed device list";
 	},
 	"pair.cancel": () => ({}),
+	"runner.devices": (o) => {
+		if (o.list === undefined) return {};
+		return isDeviceList(o.list)
+			? { list: o.list }
+			: "runner.devices: malformed device list";
+	},
 	"session.create": (o) => {
 		const cwd = str(o, "cwd", 4096);
 		const prompt = str(o, "prompt", MAX_TEXT);

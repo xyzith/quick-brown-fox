@@ -108,9 +108,9 @@ export class BrowserConn extends DeviceConn {
 		return super.command(type, body, timeoutMs, target);
 	}
 
-	override pair(name: string, runner: RunnerId, signal?: AbortSignal) {
+	override pair(...args: Parameters<DeviceConn["pair"]>) {
 		this.onCommand?.();
-		return super.pair(name, runner, signal);
+		return super.pair(...args);
 	}
 
 	/** A read checks the link for as long as it waits. */

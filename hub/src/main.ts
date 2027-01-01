@@ -10,6 +10,7 @@ import { createApp } from "./app.ts";
 import { ConceptStore } from "./concepts.ts";
 import { loadConfig } from "./config.ts";
 import { DailyStore } from "./daily.ts";
+import { DeviceListStore } from "./devices.ts";
 import { type HubMigration, MigrationError, migrateHub } from "./migrate.ts";
 import { RepoStore } from "./repos.ts";
 import { RunnerStore } from "./runners.ts";
@@ -65,6 +66,7 @@ export async function startHub(migrations: readonly HubMigration[]) {
 	const runners = new RunnerStore(db);
 	const daily = new DailyStore(db);
 	const weekly = new WeeklyStore(db);
+	const devices = new DeviceListStore(db);
 	const plannerUsage = new PlannerUsageStore(db);
 	const concepts = new ConceptStore(db);
 	runMigrations(db, migrations);
@@ -75,6 +77,7 @@ export async function startHub(migrations: readonly HubMigration[]) {
 		runners,
 		daily,
 		weekly,
+		devices,
 		plannerUsage,
 		concepts,
 		repos,

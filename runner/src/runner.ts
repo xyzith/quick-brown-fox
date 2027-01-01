@@ -2,11 +2,13 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
+import type { DeviceList } from "@fox/shared";
 import {
 	type AgentAdd,
 	type AgentDelete,
 	type AgentLabel,
 	type AutoStartSet,
+	type CommandBodies,
 	type CommandType,
 	type DependencyInfo,
 	type HubToRunnerFrame,
@@ -196,6 +198,13 @@ export interface RunnerOptions {
 	/** This boot's id (FOX-262; default the kernel's), tests: another boot. */
 	bootId?: string;
 }
+
+type SignedWork = Extract<
+	HubToRunnerFrame,
+	{
+		t: "start" | "daily" | "weekly" | "test.job" | "deploy.job" | "grant.check";
+	}
+>;
 
 /** Commands that start work, held off while the runner moves its code. */
 const NEW_WORK: ReadonlySet<string> = new Set([
@@ -754,6 +763,13 @@ export class Runner {
 		return { gate: q?.gate() ?? { ok: true }, resumes: q?.resumes ?? [] };
 	}
 
+	logLists(adopted: readonly DeviceList[]) {
+		for (const { body } of adopted)
+			this.log(
+				`device list v${body.version}: ${body.devices.map((d) => d.name).join(", ")}`,
+			);
+	}
+
 	/** A paired device's key by kid, for checking start grants. */
 	keyOf = (kid: string) => this.devices.key(kid);
 
@@ -873,6 +889,24 @@ export class Runner {
 		if (this.quotaWatch.cutOff.size) this.quotaWatch.look();
 	}
 
+	/** Work that rests on a signature the hub stored. */
+	async #onSigned(f: SignedWork) {
+		if (f.t === "start")
+			return this.starts.autoStart(f.ticket, f.resume === true, f.agent);
+		if (f.t === "daily") return this.testJobs.daily(f.repo, f.last, f.cloud);
+		if (f.t === "weekly") return this.weekly.check(f.repo, f.config);
+		if (f.t === "test.job") return this.testJobs.testJob(f);
+		if (f.t === "deploy.job") return this.deploys.job(f);
+		return this.hub.send({
+			t: "grant.checked",
+			rid: f.rid,
+			...(await this.starts.grantProblem(f.ticket, f.grant).then(
+				(error) => error && { error },
+				(e: Error) => ({ error: e.message }),
+			)),
+		});
+	}
+
 	async #onFrame(f: Exclude<HubToRunnerFrame, Pong>) {
 		if (f.t === "challenge") {
 			this.log(`hub: challenge received, pairing code ${this.#code}`);
@@ -883,13 +917,6 @@ export class Runner {
 		}
 		if (f.t === "auth.state")
 			return this.#onAuthState(f.state, f.id, f.name, f.hubCommit);
-		if (f.t === "start")
-			return this.starts.autoStart(f.ticket, f.resume === true, f.agent);
-		if (f.t === "daily") return this.testJobs.daily(f.repo, f.last, f.cloud);
-		if (f.t === "weekly") return this.weekly.check(f.repo, f.config);
-		if (f.t === "test.job") return this.testJobs.testJob(f);
-		if (f.t === "deploy.job") return this.deploys.job(f);
-		if (f.t === "deploy.state") return this.deploys.state(f);
 		if (f.t === "thresholds") {
 			// At once: a `start` may be the next frame.
 			this.agents.thresholds = new Map(
@@ -902,17 +929,16 @@ export class Runner {
 			void this.deploys.noteSettings();
 			return void this.agents.selfCheck();
 		}
+		if (f.t === "devices")
+			return this.logLists(
+				await this.devices.offer(f.list).catch((e: Error) => {
+					this.log(`device list not taken: ${e.message}`);
+					return [];
+				}),
+			);
 		if (f.t === "cancelled") return this.closings.cleanUpCancelled(f.ticket);
 		if (f.t === "planned") return this.closings.closePlanned(f.session);
-		if (f.t === "grant.check")
-			return this.hub.send({
-				t: "grant.checked",
-				rid: f.rid,
-				...(await this.starts.grantProblem(f.ticket, f.grant).then(
-					(error) => error && { error },
-					(e: Error) => ({ error: e.message }),
-				)),
-			});
+		if (f.t === "deploy.state") return this.deploys.state(f);
 		if (f.t === "ticket.result") {
 			const c = this.#ticketCalls.get(f.rid);
 			this.#ticketCalls.delete(f.rid);
@@ -920,12 +946,20 @@ export class Runner {
 			else c?.reject(new Error(f.error ?? "ticket op failed"));
 			return;
 		}
+		if (f.t !== "cmd") {
+			// A list sent before this frame may just have removed the device
+			// whose signature it rests on.
+			await this.devices.settled();
+			return this.#onSigned(f);
+		}
 		const { conn, env } = f;
 		try {
 			if (env.type === "pair.request")
 				return await this.control.onPairRequest(conn, env);
 			if (env.type === "pair.cancel")
 				return await this.control.onPairCancel(env);
+			// A list sent before this command may just have removed its sender.
+			await this.devices.settled();
 			const v = await this.#verifier.verify(env);
 			if (!v.ok) {
 				this.log(`refused ${env.type} from ${env.from}: ${v.reason}`);
@@ -1136,6 +1170,11 @@ export class Runner {
 				return this.agents.runLogin(body as RunnerLogin);
 			case "repo.init":
 				return this.repos.initRepo(body as RepoInit);
+			case "runner.devices": {
+				const { list } = body as CommandBodies["runner.devices"];
+				if (list) this.logLists(await this.devices.start(list));
+				return this.devices.state;
+			}
 			case "repo.lore":
 				return this.repos.lore(body as RepoLore);
 			case "repo.read":

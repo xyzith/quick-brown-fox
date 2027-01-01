@@ -25,6 +25,7 @@ import {
 	type RunnerId,
 	reassignBlock,
 	runningOn,
+	type SignedByDevice,
 	type Ticket,
 	type TicketOpFrame,
 	type TicketRef,
@@ -50,6 +51,7 @@ import {
 import { ConceptError, ConceptStore } from "./concepts.ts";
 import type { HubConfig } from "./config.ts";
 import { DailyError, DailyStore, DailyTimer } from "./daily.ts";
+import { DeviceListError, DeviceListStore } from "./devices.ts";
 import { FAVICON, manifest, THEME_COLOR } from "./manifest.ts";
 import { type Peer, Relay } from "./relay.ts";
 import { listRepos, RepoError, type RepoSource, RepoStore } from "./repos.ts";
@@ -103,6 +105,8 @@ export interface AppDeps {
 	daily?: DailyStore;
 	/** The weekly check's settings and results (default: empty, in memory). */
 	weekly?: WeeklyStore;
+	/** The shared device list (default: empty, in memory). */
+	devices?: DeviceListStore;
 	/** Planner sessions' usage (FOX-98; default: empty, in memory). */
 	plannerUsage?: PlannerUsageStore;
 	/** The owner's concepts (FOX-138; default: empty, in memory). */
@@ -204,6 +208,7 @@ export function createApp({
 	scheduleMs,
 	daily = new DailyStore(":memory:"),
 	weekly = new WeeklyStore(":memory:"),
+	devices = new DeviceListStore(":memory:"),
 	plannerUsage = new PlannerUsageStore(":memory:"),
 	concepts = new ConceptStore(":memory:"),
 	dailyMs,
@@ -224,6 +229,7 @@ export function createApp({
 		statusMs: scheduleMs,
 		hubCommit,
 		repos: () => repoList(),
+		deviceLists: () => devices.lists(),
 		log,
 	});
 	if (tickets) tickets.runnerName = (id) => relay.nameOf(id);
@@ -993,6 +999,22 @@ export function createApp({
 				: [],
 		),
 	);
+	admin.route(
+		"/api/devices",
+		devicesApi(devices, relay, (kid) => ({
+			repos: repoList()
+				.filter((r) => r.config?.from === kid)
+				.map((r) => r.name),
+			weekly: weekly.active()?.from === kid,
+			tickets: (tickets?.list() ?? [])
+				.filter(
+					(t) =>
+						(t.status === "ready" || t.status === "running") &&
+						t.authorization?.from === kid,
+				)
+				.map(({ id, title, status }) => ({ id, title, status })),
+		})),
+	);
 	admin.route("/api/weekly", weeklyApi(weeklyTimer, runners));
 	admin.route("/api/concepts", conceptApi(concepts, relay, tickets));
 	admin.get("/api/usage", (c) => c.json({ planners: plannerUsage.list() }));
@@ -1325,6 +1347,34 @@ function dailyApi(
 	api.post("/:id/plan", async (c) => {
 		const b = await c.req.json().catch(() => ({}));
 		return c.json({ record: store.plan(Number(c.req.param("id")), b.session) });
+	});
+	return api;
+}
+
+/** The shared device list: the hub keeps and passes on what browsers signed, and changes none of it. */
+function devicesApi(
+	store: DeviceListStore,
+	relay: Relay,
+	signedBy: (kid: string) => SignedByDevice,
+) {
+	const api = new Hono();
+	api.use("*", writeHeader);
+	api.onError((e, c) =>
+		e instanceof DeviceListError
+			? c.json({ error: e.message }, e.status)
+			: c.json({ error: "internal error" }, 500),
+	);
+	api.get("/", (c) => c.json({ lists: store.lists(), joins: store.joins() }));
+	api.post("/", async (c) => {
+		const { list } = await c.req.json().catch(() => ({}));
+		relay.devicesChanged(await store.add(list));
+		return c.json({ ok: true });
+	});
+	api.get("/:kid/signed", (c) => c.json(signedBy(c.req.param("kid"))));
+	api.post("/joins", async (c) => {
+		store.join(await c.req.json().catch(() => undefined));
+		relay.devicesChanged();
+		return c.json({ ok: true });
 	});
 	return api;
 }

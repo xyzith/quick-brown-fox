@@ -134,10 +134,20 @@ On each machine that should run sessions, as the user they should run as:
    If the checkout, Node or `claude` is somewhere else, add a drop-in instead of editing the unit; the header of `runner/deploy/fox-runner.service` shows it, and how to run a second runner on one machine.
 
 4. Open `https://fox.example.com/admin`, Runner tab. The runner waits under "Add runner": compare the pairing code with the one in `journalctl --user -u fox-runner`, name it and approve it.
-5. Pair the browser with it from its card. The browser makes a signing key that never leaves it; the runner obeys only paired browsers.
+5. Pair the browser with it from its card: that shows a code to type at `fox-runner pair` in the runner's terminal. The browser makes a signing key that never leaves it; the runner obeys only paired browsers.
 6. On the same card add an agent and log it in to your Claude account.
 
 After that a runner updates itself: when the hub is on a newer commit, it follows once it is idle.
+
+## Add a browser or another runner
+
+All runners share one list of paired browsers, so each new browser or runner is paired only once.
+
+1. Create the list once: in a browser that is paired with every runner, open the Runner tab and press "Create shared list" under Devices. It shows the devices of all runners; check that you know each one before you confirm. Any other browser you paired before then needs "Add from the runners" pressed in it once, at the same place.
+2. A new browser: open `/admin` in it and press "Request to join". It shows a 16-character code. In a browser on the list, the Runner tab shows the same request under Devices: only if the code is exactly the same, press Approve there and "The codes match" in the new browser. Every runner then takes its commands.
+3. A new runner: approve it as above and pair it with any one browser on the list. The others come along.
+
+A runner that is offline catches up when it reconnects.
 
 ## Add a repo
 
@@ -169,6 +179,8 @@ What protects it:
 - The hub listens on loopback only and checks the Access token of every request itself (signature, issuer, audience, expiry), then the email against `OWNER_EMAILS`.
 - The service token only lets a runner knock. Which runner it is comes from its own key, which you approve by hand.
 - Commands to a runner are signed by a paired browser and checked by the runner. The hub only passes them on: it cannot make up or change one.
+- The list of paired browsers is signed too, by a browser already on it, and each version names the one before it. A runner takes only a newer version signed by a device it already trusts. The hub stores and passes on the list but cannot add, remove or replace a device, or bring a removed one back with an old version. Being logged in through Access does not pair a browser.
+- The code you compare when a browser joins covers its key and the list. If the hub swaps either, the codes differ.
 - A repo's deploy script and its Deploy on runner are signed the same way. The runner that deploys checks that signature itself, that it names this runner when Deploy on is set, and, when another runner asks it to deploy, that the commit is already on the base branch.
 - Ticket sessions, the weekly check's session and the repos' `.fox/` scripts run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox. Nobody watches these while they work.
   - They can write their own git worktree, a temporary directory, the package caches (`~/.npm`, `~/.cache` except Playwright's browsers, and `registry` and `git` in `~/.cargo`) and the agent CLI's own state. In the repo's `.git` they can commit, but not change `config` or `hooks`. The rest of the home directory is read-only, the agent CLI's global settings included. The weekly check cannot write the repo at all.
@@ -189,7 +201,8 @@ What it does not protect against:
 - The hub also serves the page whose code does the signing. Someone who takes over the hub or its Cloudflare account can serve a changed page, and that page could sign commands the next time you open it.
 - A runner chosen in Deploy on does not check that you pressed Accept. Someone who takes over the hub can make it deploy the newest base branch again, but not another script, an older version or work you have not accepted. It also refuses repo settings older than ones it has already seen.
 - The hub sees what it relays: tickets are stored there and session content passes through it, readable by anyone who controls its machine. Cloudflare terminates TLS, so the traffic is readable to Cloudflare too.
-- A paired browser holds the power to run commands. Whoever controls that browser profile, and your Access login, controls your runners. To cut a browser off, delete its entry from `~/.config/fox-runner/devices.json` on each runner and restart it.
+- A paired browser holds the power to run commands. Whoever controls that browser profile, and your Access login, controls your runners. It can also add other devices to the list, which every runner then obeys, those it was never paired with itself included.
+- To cut a browser off, press Remove at its entry under Devices in the Runner tab. A runner that is offline still trusts it until it reconnects. The repo settings, Weekly check settings and ticket approvals it signed stop being valid; the dialog lists them, and you save or approve them again.
 
 ## Development
 

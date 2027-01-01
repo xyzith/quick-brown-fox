@@ -11,6 +11,7 @@ export * from "./daily.ts";
 export * from "./daily-prompt.ts";
 export * from "./deploy-script.ts";
 export * from "./device.ts";
+export * from "./device-list.ts";
 export * from "./envelope.ts";
 export * from "./error-stop.ts";
 export * from "./followup-prompt.ts";

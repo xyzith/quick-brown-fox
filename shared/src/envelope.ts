@@ -111,6 +111,9 @@ export interface VerifierOptions {
 	now?: () => number;
 }
 
+/** How far two machines' clocks may be apart. */
+export const CLOCK_SKEW_MS = 60_000;
+
 /** Full receive-side check: known key, fresh ts, valid signature, id not seen before. */
 export class Verifier {
 	readonly #lookup: VerifierOptions["lookup"];
@@ -121,7 +124,7 @@ export class Verifier {
 
 	constructor(opts: VerifierOptions) {
 		this.#lookup = opts.lookup;
-		this.#window = opts.windowMs ?? 60_000;
+		this.#window = opts.windowMs ?? CLOCK_SKEW_MS;
 		this.#notBefore = opts.notBefore ?? Number.NEGATIVE_INFINITY;
 		this.#now = opts.now ?? Date.now;
 	}

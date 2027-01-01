@@ -143,12 +143,13 @@ export async function pairInPage(
 		await new Promise((r) => setTimeout(r, 20));
 	}
 	// The select shows only while two or more runners are online.
-	const pick = page.locator("fox-pair").getByLabel("Runner");
+	const card = page.locator("fox-pair");
+	const pick = card.getByLabel("Runner");
 	if (runner && (await pick.isVisible())) await pick.selectOption(runner);
-	await page.getByLabel("Device name").fill(name);
-	const start = page.getByRole("button", { name: "Pair", exact: true });
+	await card.getByLabel("Device name").fill(name);
+	const start = card.getByRole("button", { name: "Pair", exact: true });
 	await start.click({ timeout: 10_000 });
-	const shown = await page.locator("section.card .code").textContent();
+	const shown = await card.locator(".code").textContent();
 	codeShown((shown ?? "").replace(/\s+/g, ""));
 	const ok = await cli;
 	if (!ok) throw new Error(`pairing failed: ${said.join(" / ")}`);

@@ -588,6 +588,12 @@ dialog.runner-dialog[open], dialog.pair-dialog[open] { display: grid; gap: 8px; 
 dialog.pair-dialog { width: min(480px, 95vw); }
 dialog.pair-dialog .card { max-width: none; margin: 0; padding: 0; border: 0; background: none; }
 dialog.pair-dialog > button { justify-self: end; }
+.devices-dialog li { overflow-wrap: anywhere; }
+fox-devices { display: grid; gap: 8px; }
+fox-devices [hidden] { display: none; }
+.device-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.device-row > button { margin-left: auto; }
+.join-code { font-size: 24px; }
 dialog.runner-dialog .runner-head > button.icon { margin-left: auto; }
 .runner-card .runner-head, .runner-card .runner-claude, .runner-card .runner-autostart, .runner-card .runner-actions, .repo-card .repo-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .runner-card .login-slot:empty { display: none; }

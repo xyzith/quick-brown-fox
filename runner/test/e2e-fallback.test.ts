@@ -45,7 +45,7 @@ import { buildWeb, closeBrowser, webDirs } from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
 import { namedRepos } from "./fixtures/repos.ts";
 import { pairedPage } from "./fixtures/tickets-ui.ts";
-import { homeIn, runnerCli, waitFor } from "./fixtures/util.ts";
+import { homeIn, runnerCli, storedDevices, waitFor } from "./fixtures/util.ts";
 
 const named = namedRepos();
 const REPOS = named.repos;
@@ -197,11 +197,7 @@ before(async () => {
 	await page();
 	// The test's own device, as if paired too; then the owner copies
 	// devices.json to the Rho.
-	const devices = JSON.parse(
-		await readFile(join(novaPaths.configDir, "devices.json"), "utf8").catch(
-			() => "[]",
-		),
-	) as unknown[];
+	const devices = await storedDevices(novaPaths.configDir);
 	devices.push({
 		kid: deviceKey.kid,
 		pub: deviceKey.pub,

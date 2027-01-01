@@ -15,6 +15,7 @@ import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Ticket } from "@fox/shared";
+import { type PairedDevice, readJson } from "../../src/store.ts";
 
 /** Today (or `d`) as the local YYYY-MM-DD, as deploy/backup-db.mjs names snapshots. */
 export function localDate(d = new Date()): string {
@@ -237,4 +238,14 @@ export function homeIn(dir: string): string {
 	const home = join(dir, "home");
 	mkdirSync(home, { recursive: true });
 	return home;
+}
+
+/** The devices in a runner's devices.json, also one from before the shared list; none while it has no such file. */
+export async function storedDevices(
+	configDir: string,
+): Promise<PairedDevice[]> {
+	const file = await readJson<PairedDevice[] | { devices: PairedDevice[] }>(
+		join(configDir, "devices.json"),
+	);
+	return Array.isArray(file) ? file : (file?.devices ?? []);
 }

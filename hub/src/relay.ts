@@ -12,6 +12,7 @@ import {
 	type DailyTestFrame,
 	type DeployJobFrame,
 	type DeployStateFrame,
+	type DeviceList,
 	DRAW_KINDS,
 	type HubToBrowserFrame,
 	type HubToRunnerFrame,
@@ -202,6 +203,8 @@ export interface RelayOptions {
 	hubCommit?: () => string | undefined;
 	/** The repo list every paired runner is sent (FOX-128). Default none. */
 	repos?: () => readonly Repo[];
+	/** Every version of the shared device list, oldest first. Default none. */
+	deviceLists?: () => readonly DeviceList[];
 	log?: (m: string) => void;
 }
 
@@ -248,6 +251,7 @@ export class Relay {
 	readonly #graceMs: number;
 	readonly #hubCommit?: () => string | undefined;
 	readonly #repos: () => readonly Repo[];
+	readonly #deviceLists: () => readonly DeviceList[];
 	/** When the hub started: offline since then, for a runner not connected since. */
 	readonly #startedAt: number;
 	/** Since when each runner is offline (FOX-56), once it has gone. */
@@ -279,6 +283,7 @@ export class Relay {
 		this.#graceMs = o.graceMs ?? OFFLINE_GRACE_MS;
 		this.#hubCommit = o.hubCommit;
 		this.#repos = o.repos ?? (() => []);
+		this.#deviceLists = o.deviceLists ?? (() => []);
 		this.#startedAt = this.#now();
 		this.#statusTimer = setInterval(
 			() => this.#broadcastStatus(true),
@@ -511,6 +516,8 @@ export class Relay {
 		const hubCommit = this.#hubCommit?.();
 		// Before it is paired: it may start or resume work right after that.
 		send(c.peer, this.#thresholdsFrame());
+		for (const list of this.#deviceLists())
+			send(c.peer, { t: "devices", list });
 		send(c.peer, {
 			t: "auth.state",
 			state: "paired",
@@ -1220,6 +1227,13 @@ export class Relay {
 		const f = this.#reposFrame();
 		for (const c of this.#live.values()) send(c.peer, f);
 		for (const b of this.#browsers.values()) send(b, { t: "repos" });
+	}
+
+	/** `list` is a new version of the shared device list; none = only the join requests changed. */
+	devicesChanged(list?: DeviceList) {
+		if (list)
+			for (const c of this.#live.values()) send(c.peer, { t: "devices", list });
+		for (const b of this.#browsers.values()) send(b, { t: "devices" });
 	}
 
 	/** Tell every browser a concept changed (FOX-138). */

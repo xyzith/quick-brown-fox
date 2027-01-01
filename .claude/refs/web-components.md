@@ -73,7 +73,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/app.ts`
 - DOM：light
 - 用途：整頁外殼：`BrowserConn`、分頁列、狀態列、配對／解除配對切換，依 hash 路由把畫面交給各分頁；未配對頁挑哪台 runner 是 `fox-pair` 的事。
-- 介面：無（自己讀 `location.hash` 與 `hashchange`；聽子元素的 `fox-paired`、`fox-unread`、`fox-open-session`）。
+- 介面：無（自己讀 `location.hash` 與 `hashchange`；聽子元素的 `fox-paired`、`fox-joined`、`fox-unread`、`fox-open-session`）。
 
 ### `fox-ask-card`
 
@@ -117,6 +117,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 用途：Tests 分頁（FOX-70、FOX-331）：最上面是 `<fox-test-places>`，接著每日測試的設定（執行的 runner、每天幾點，hub 當地時間；`<fox-form>`）、每個 repo 一行狀態（FOX-171：最近一筆的時間與 All passed／Failed／Did not run；點開看按工單分組的失敗 ACn、沒標籤的失敗測試與所屬 suite，或沒跑成的原因）與每日全量測試紀錄（新到舊：日期時間、repo、runner、commit 前 8 碼、unit／e2e 通過與失敗數、跳過幾項、失敗的測試名稱、可展開的輸出尾段）。失敗或沒跑成的那一行點開有 Make draft，之後改成規劃對話或工單的連結（FOX-245）。
 - 介面：property `conn`、`repos`（開規劃 session 用）、`key`（交給 `<fox-weekly>` 簽名用）；method `load()`（讀 `/admin/api/daily` 與 `/admin/api/tickets`（工單標題），也重讀 `<fox-test-places>`；分頁顯示時由 `FoxApp` 呼叫）、`statusChanged()`（runner 狀態變了，只重讀表格）。
 
+### `fox-devices`
+
+- 檔案：`hub/web/src/devices.ts`
+- DOM：light
+- 用途：Runner 分頁的 Devices 區塊（未配對頁上放在最前面，緊接配對卡）：共用裝置名單（每台一列 `[data-device]`，Remove 先開 dialog 列出它簽過、會失效的 repo 設定、Weekly check 設定與工單）、等待核准的瀏覽器（`[data-join]`，驗證碼與 Approve）、第一份名單或補上這個瀏覽器的合併 dialog（列出每台 runner 的裝置，owner 確認後才簽），以及不在名單上時的 `fox-join`。名單的驗證與簽章在 `shared-devices.ts`（`SharedDevices`）。
+- 介面：property `conn: BrowserConn`；method `statusChanged()`、`refresh()`、`newest(): Promise<DeviceList | undefined>`（配對新 runner 時一起簽出去的名單）；event `fox-joined`（這個瀏覽器剛被核准；`fox-app` 轉成已配對）、`fox-runner-error`。
+
 ### `fox-diff`
 
 - 檔案：`hub/web/src/diff-view.ts`
@@ -151,6 +158,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - DOM：light
 - 用途：所有送出型表單（FOX-61）：包原生 `<form novalidate>`；送出按鈕或 Ctrl/⌘+Enter 送出；送出前用 Constraint Validation 檢查，不合格的欄位紅框（`aria-invalid`）、焦點移到第一個、發事件給 toast；送出中按鈕停用，送出的那顆標忙碌（`aria-busy`，FOX-84）。
 - 介面：property `submit: (data: FormData) => unknown`（回傳 promise 就忙到它結束）、property `settled?: () => void`（送出結束、按鈕恢復後呼叫，讓擁有者重新決定送出鈕能不能按，FOX-303）、唯讀 `form`（內層原生 form，之後的子節點改這裡）；event `fox-form-invalid`（`string`，第一個問題）、`fox-form-valid`（無 detail：標紅的欄位都改好，或表單離開頁面；`ToastFeed` 就拿掉它的問題）。
+
+### `fox-join`
+
+- 檔案：`hub/web/src/join.ts`
+- DOM：light
+- 用途：這個瀏覽器請求加入共用裝置名單：裝置名稱、「Request to join」，送出後顯示要和已配對瀏覽器比對的 16 碼驗證碼與「The codes match」（按了才會用核准後的名單）。
+- 介面：property `ask?: (name: string) => Promise<unknown>`、`confirm?: () => Promise<unknown>`、`asking: { code?: string; confirmed?: boolean } | undefined`（請求中；還沒有共用名單時沒有 code）。
 
 ### `fox-listbox`
 
@@ -266,7 +280,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/runners.ts`
 - DOM：light
 - 用途：Runner 分頁（也在未配對頁下方，FOX-105）：最上面是能力表 `fox-ability-matrix`（FOX-224；FOX-331：有 repo 開了雲端時，表前一行寫出是哪些 repo：有上線的 runner 能送雲端時，它們的 e2e 不看這裡的 E2E tests；連到 Tests 分頁看現在在哪裡跑），每台核准的 runner 一張 `fox-runner-card`（FOX-106：任意台數，依 owner 的順序；FOX-165：抓卡片握把拖拉（滑鼠、觸控）或用 Tab 聚焦卡片按 ↑／↓ 改順序（點一下聚焦的卡片不算），存到 hub 的 /order），agent 的排程順序 `fox-agent-order`（FOX-178），以及「Add runner」（`button.add-runner` 開關 `div.add-runner-panel`：新機器上的安裝步驟 `ol.install-steps` 與待核准清單；有 runner 在等時自己打開）：待核准的名稱預填 runner 的提示（`RUNNER_NAME` 或主機名稱，重名時 hub 加後綴），核准不取代任何一台；「與這個瀏覽器配對」在 modal `dialog.pair-dialog` 裡開 `fox-pair`（FOX-59），配對完成自己關；Cancel、Esc 或離開分頁關掉時取消這次配對。
-- 介面：property `fetch: Fetch | undefined`（測試用）、`pair?: (name: string, runner: RunnerId, signal?: AbortSignal) => Promise<PairStart>`、`conn: DeviceConn`（runner 狀態與對 runner 的指令）、唯讀 `pending`、`paired`；method `load()`、`changed()`（hub 的 `{t:"runners"}` 提示）、`statusChanged()`（runner frame 變了）。
+- 介面：property `fetch: Fetch | undefined`（測試用）、`pair?: (name: string, runner: RunnerId, signal?: AbortSignal) => Promise<PairStart>`、`conn: BrowserConn`（runner 狀態與對 runner 的指令）、唯讀 `pending`、`paired`、`devices`（`fox-devices`）；method `load()`、`changed()`（hub 的 `{t:"runners"}` 提示）、`statusChanged()`（runner frame 變了）。
 
 ### `fox-session-list`
 

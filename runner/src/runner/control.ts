@@ -1,6 +1,7 @@
 import { chmod, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import {
+	type DeviceList,
 	type Envelope,
 	importPublicKey,
 	keyId,
@@ -22,6 +23,7 @@ interface PendingPair {
 	kid: string;
 	name: string;
 	code: string;
+	list?: DeviceList;
 	/** Runs out PAIR_TIMEOUT_MS after the request came. */
 	timer: NodeJS.Timeout;
 }
@@ -74,7 +76,7 @@ export class Control {
 		const parsed = parseCommandBody("pair.request", env.body);
 		if (!parsed.ok)
 			return this.#r.sendTo(conn, "pair.error", { reason: parsed.error });
-		const { pub, name } = parsed.body;
+		const { pub, name, list } = parsed.body;
 		const win = this.#pair;
 		if (!win)
 			return this.#r.sendTo(conn, "pair.error", {
@@ -112,7 +114,7 @@ export class Control {
 			void this.#r.sendTo(conn, "pair.error", { reason: "timed out" });
 			this.#closePair(win, "timed out waiting for the code");
 		}, PAIR_TIMEOUT_MS);
-		win.pending = { conn, pub, kid, name, code, timer };
+		win.pending = { conn, pub, kid, name, code, list, timer };
 		this.#controlSend(win, { t: "request", name, kid });
 	}
 
@@ -133,7 +135,7 @@ export class Control {
 		if (!p) return;
 		if (pairCodeMatches(typed, p.code)) {
 			clearTimeout(p.timer);
-			await this.#r.devices.add(p.pub, p.name);
+			this.#r.logLists(await this.#r.devices.add(p.pub, p.name, p.list));
 			this.#r.log(`paired device ${p.name} (${p.kid})`);
 			await this.#r.sendTo(p.conn, "pair.ok", {
 				device: p.kid,

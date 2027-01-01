@@ -7,23 +7,31 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
 	DEFAULT_RETENTION_DAYS,
+	type DeviceList,
+	type DeviceListState,
+	deviceListState,
 	exportPrivateJwk,
+	followDeviceLists,
 	generateSigningKey,
 	importPrivateJwk,
 	importPublicKey,
 	isRetentionDays,
 	keyId,
+	type ListedDevice,
 	type SigningKey,
 } from "@fox/shared";
 import { oneAtATime } from "./accept.ts";
 
-export interface PairedDevice {
+export interface PairedDevice extends ListedDevice {
 	kid: string;
-	pub: string;
-	name: string;
-	pairedAt: string;
+}
+
+/** devices.json; an older one is the bare device array. */
+interface DevicesFile extends DeviceListState {
+	devices: PairedDevice[];
 }
 
 export async function writePrivate(path: string, data: string) {
@@ -70,8 +78,10 @@ export async function loadOrCreateRunnerKey(
 /** Paired device public keys, in configDir/devices.json. Only these may send commands. */
 export class DeviceStore {
 	readonly #path: string;
-	#devices: PairedDevice[] = [];
-	readonly #keys = new Map<string, CryptoKey>();
+	#state: DevicesFile = { version: 0, digest: null, devices: [] };
+	#keys = new Map<string, CryptoKey>();
+	/** Lists the hub sent that are newer than ours: a pairing may make them count. */
+	#offered: DeviceList[] = [];
 
 	private constructor(configDir: string) {
 		this.#path = join(configDir, "devices.json");
@@ -80,39 +90,109 @@ export class DeviceStore {
 	static async open(configDir: string): Promise<DeviceStore> {
 		await ensurePrivateDir(configDir);
 		const s = new DeviceStore(configDir);
-		const list = (await readJson<PairedDevice[]>(s.#path)) ?? [];
-		for (const d of list) {
-			// Never trust a kid the file claims; derive it.
+		const saved = await readJson<PairedDevice[] | DevicesFile>(s.#path);
+		if (!saved) return s;
+		const state = Array.isArray(saved)
+			? { version: 0, digest: null, devices: saved }
+			: saved;
+		// Never trust a kid the file claims; derive it.
+		for (const d of state.devices)
 			if ((await keyId(d.pub)) !== d.kid)
 				throw new Error(`devices.json: kid mismatch for ${d.name}`);
-			s.#keys.set(d.kid, await importPublicKey(d.pub));
-		}
-		s.#devices = list;
+		s.#keys = await keysOf(state.devices);
+		s.#state = state;
 		return s;
 	}
 
 	get list(): readonly PairedDevice[] {
-		return this.#devices;
+		return this.#state.devices;
+	}
+
+	/** What a paired browser reads to make or recover the shared list. */
+	get state(): DeviceListState {
+		const { version, digest, devices } = this.#state;
+		return {
+			version,
+			digest,
+			devices: devices.map(({ pub, name, pairedAt }) => ({
+				pub,
+				name,
+				pairedAt,
+			})),
+		};
 	}
 
 	key(kid: string): CryptoKey | undefined {
 		return this.#keys.get(kid);
 	}
 
-	async add(pub: string, name: string): Promise<PairedDevice> {
-		const kid = await keyId(pub);
-		const d: PairedDevice = {
-			kid,
-			pub,
-			name,
-			pairedAt: new Date().toISOString(),
-		};
-		const next = [...this.#devices.filter((x) => x.kid !== kid), d];
-		await writePrivate(this.#path, `${JSON.stringify(next, null, 2)}\n`);
-		this.#devices = next;
-		this.#keys.set(kid, await importPublicKey(pub));
-		return d;
+	/** Resolves once every list offered so far is adopted or refused. */
+	async settled(): Promise<void> {
+		await oneAtATime(this.#path, async () => {});
 	}
+
+	/** A list from the hub: adopted only if the devices trusted now lead to it. */
+	offer(list: DeviceList): Promise<DeviceList[]> {
+		return oneAtATime(this.#path, () => {
+			// The hub sends every version again on each connect.
+			if (!this.#offered.some((l) => isDeepStrictEqual(l, list)))
+				this.#offered.push(list);
+			return this.#follow(this.state);
+		});
+	}
+
+	/** The terminal code vouches for the device, so the newest list it verified (`list`) replaces an older one. */
+	add(pub: string, name: string, list?: DeviceList): Promise<DeviceList[]> {
+		return oneAtATime(this.#path, async () => {
+			const newer = list && list.body.version > this.#state.version;
+			const base = newer ? await deviceListState(list) : this.state;
+			const listed = newer && base.devices.some((d) => d.pub === pub);
+			const pairedAt = new Date().toISOString();
+			const devices = listed
+				? base.devices
+				: [
+						...base.devices.filter((d) => d.pub !== pub),
+						{ pub, name, pairedAt },
+					];
+			const adopted = await this.#follow({ ...base, devices }, true);
+			return newer ? [list, ...adopted] : adopted;
+		});
+	}
+
+	/** With no list yet, takes the newest one a device trusted here verified. */
+	start(list: DeviceList): Promise<DeviceList[]> {
+		return oneAtATime(this.#path, async () => {
+			if (this.#state.version > 0) return [];
+			return [list, ...(await this.#follow(await deviceListState(list), true))];
+		});
+	}
+
+	async #follow(from: DeviceListState, changed = false): Promise<DeviceList[]> {
+		const { state, adopted } = await followDeviceLists(from, this.#offered);
+		if (changed || adopted.length > 0) await this.#save(state);
+		this.#offered = this.#offered.filter(
+			(l) => l.body.version > this.#state.version,
+		);
+		return adopted;
+	}
+
+	async #save(state: DeviceListState) {
+		const devices: PairedDevice[] = [];
+		for (const d of state.devices)
+			devices.push({ kid: await keyId(d.pub), ...d });
+		const keys = await keysOf(devices);
+		const { version, digest } = state;
+		const next: DevicesFile = { version, digest, devices };
+		await writePrivate(this.#path, `${JSON.stringify(next, null, 2)}\n`);
+		this.#state = next;
+		this.#keys = keys;
+	}
+}
+
+async function keysOf(devices: readonly PairedDevice[]) {
+	const keys = new Map<string, CryptoKey>();
+	for (const d of devices) keys.set(d.kid, await importPublicKey(d.pub));
+	return keys;
 }
 
 type UsedMap = Record<string, { ticket: number; at: string; why: string }>;

@@ -138,10 +138,20 @@ hub 的 log 用 `journalctl --user -u fox` 看。資料庫是 `~/.local/state/fo
    如果 checkout、Node 或 `claude` 放在別的位置，請加一個 drop-in，不要直接改 unit；寫法在 `runner/deploy/fox-runner.service` 的檔頭，那裡也說明怎麼在同一台機器上跑第二個 runner。
 
 4. 打開 `https://fox.example.com/admin` 的 Runner 分頁。runner 會在「Add runner」底下等候：把畫面上的配對碼和 `journalctl --user -u fox-runner` 裡的配對碼比對，確認一致後替它命名並核准。
-5. 從 runner 的卡片把瀏覽器和它配對。瀏覽器會產生一把永遠不會離開它的簽章金鑰；runner 只聽從已配對的瀏覽器。
+5. 從 runner 的卡片把瀏覽器和它配對：畫面會顯示一組配對碼，在 runner 的終端機執行 `fox-runner pair` 並輸入。瀏覽器會產生一把永遠不會離開它的簽章金鑰；runner 只聽從已配對的瀏覽器。
 6. 在同一張卡片上新增一個 agent，並讓它登入你的 Claude 帳號。
 
 之後 runner 會自己更新：hub 換到較新的 commit 時，runner 一閒下來就會跟著更新。
+
+## 加入瀏覽器或另一台 runner
+
+所有 runner 共用一份已配對瀏覽器的名單，所以每個新瀏覽器或新 runner 都只要配對一次。
+
+1. 先建立一次名單：在已經和每台 runner 配對的瀏覽器打開 Runner 分頁，在 Devices 底下按「Create shared list」。畫面會列出所有 runner 的裝置，確認每一個你都認得再按確認。之前配對過的其他瀏覽器，要各自在同一個地方按一次「Add from the runners」。
+2. 新瀏覽器：用它打開 `/admin`，按「Request to join」，畫面會顯示 16 個字元的驗證碼。在名單上的瀏覽器裡，Runner 分頁的 Devices 會出現同一個請求：驗證碼完全相同，才在那裡按 Approve，並在新瀏覽器按「The codes match」。之後每台 runner 都接受它的指令。
+3. 新 runner：照上面的步驟核准它，再和名單上任何一個瀏覽器配對，其他瀏覽器就會一起帶過去。
+
+離線的 runner 會在重新連線時補上名單的變更。
 
 ## 加入 repo
 
@@ -173,6 +183,8 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
 - hub 只在 loopback 上監聽，並且自己檢查每個請求的 Access token（簽章、issuer、audience、期限），再用 `OWNER_EMAILS` 核對 email。
 - service token 只能讓 runner 連得到 hub，不代表已獲核准。它是哪一個 runner，由它自己的金鑰決定，而那把金鑰要由你親手核准。
 - 給 runner 的指令由已配對的瀏覽器簽章，並由 runner 驗證。hub 只負責轉送，無法捏造或竄改指令。
+- 已配對瀏覽器的名單也有簽章，由已在名單上的瀏覽器簽署，每一版都指明它的前一版。runner 只接受由它已信任的裝置簽署、而且比較新的版本。hub 只存放和轉送名單，不能加入、移除或替換裝置，也不能用舊版名單讓已移除的裝置回來。通過 Access 登入不等於配對。
+- 瀏覽器加入時要比對的驗證碼涵蓋它的金鑰和名單。hub 換掉其中任何一個，兩邊的驗證碼就不一樣。
 - repo 的 deploy script 和 Deploy on 指定的 runner 也用同樣的方式簽章。負責部署的 runner 會自己驗證這個簽章；有設定 Deploy on 時，還會確認指定的就是它自己；由另一台 runner 請它部署時，也會確認那個 commit 已經在 base branch 上。
 - 工單 session、每週檢查的 session 和 repo 的 `.fox/` 腳本都在 [bubblewrap](https://github.com/containers/bubblewrap) 沙箱裡執行。它們工作時沒有人在旁邊看著。
   - 它們可以寫自己的 git worktree、一個暫存目錄、套件快取（`~/.npm`、`~/.cache`（Playwright 的瀏覽器除外）、`~/.cargo` 裡的 `registry` 和 `git`）和 agent CLI 自己的狀態。在 repo 的 `.git` 裡可以 commit，但不能改 `config` 和 `hooks`。家目錄的其他部分是唯讀的，包括 agent CLI 的全域設定。每週檢查完全不能寫 repo。
@@ -193,7 +205,8 @@ repo 的每日完整測試和工單的 e2e 測試可以改在 Claude 雲端任�
 - 負責簽章的網頁程式碼也是由 hub 提供的。如果有人控制了 hub 或它的 Cloudflare 帳號，就能送出被竄改的網頁，而你下次打開時，那個網頁就可能簽署指令。
 - Deploy on 指定的 runner 不會驗證你是否按過 Accept。控制了 hub 的人可以讓它重新部署 base branch 的最新版，但不能換成別的 script、舊版本或你還沒接受的成果。比它看過的更舊的 repo 設定，它也會拒絕。
 - hub 看得到它轉送的內容：工單存在 hub 上，session 的內容也會經過它，控制那台機器的人都讀得到。TLS 在 Cloudflare 終止，所以 Cloudflare 也讀得到這些流量。
-- 已配對的瀏覽器握有執行指令的權力。誰控制了那個瀏覽器的 profile 和你的 Access 登入，就控制了你的 runner。要取消某個瀏覽器的權限，請到每台 runner 的 `~/.config/fox-runner/devices.json` 刪除它的項目，並重新啟動 runner。
+- 已配對的瀏覽器握有執行指令的權力。誰控制了那個瀏覽器的 profile 和你的 Access 登入，就控制了你的 runner。它也能把別的裝置加進名單，之後每台 runner 都會聽從那些裝置，包括它自己從未配對過的 runner。
+- 要取消某個瀏覽器的權限，請在 Runner 分頁的 Devices 按它那一項的 Remove。離線的 runner 在重新連線之前仍然信任它。它簽過的 repo 設定、Weekly check 設定和工單核准都會失效；對話框會列出這些項目，由你重新儲存或核准。
 
 ## 開發
 

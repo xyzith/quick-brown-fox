@@ -10,7 +10,7 @@
  * and "a week later" then hold in any time zone and over any DST change.
  */
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	type Envelope,
@@ -36,7 +36,7 @@ import {
 } from "./repo-runners.ts";
 import type { RepoWorld } from "./repo-world.ts";
 import { button } from "./tickets-ui.ts";
-import { sleep, waitFor } from "./util.ts";
+import { sleep, storedDevices, waitFor } from "./util.ts";
 
 process.env.TZ = "UTC";
 
@@ -356,9 +356,7 @@ export function weeklySaves(page: Page): Envelope[] {
 
 /** `e` is signed by the paired page (rrPage's device "Playwright" at NOVA). */
 export async function weeklySignedByPage(w: RrWorld, e: Envelope) {
-	const devices = JSON.parse(
-		await readFile(join(w.paths.nova.configDir, "devices.json"), "utf8"),
-	) as { kid: string; pub: string; name: string }[];
+	const devices = await storedDevices(w.paths.nova.configDir);
 	const page = devices.find((x) => x.name === "Playwright");
 	assert.ok(page, "the page is a paired device");
 	assert.equal(e.from, page.kid, "signed by the page's device");

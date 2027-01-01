@@ -5,6 +5,7 @@ import {
 	type TicketAuthorization,
 } from "./authorization.ts";
 import { handlesRepo, type RunnerLimits } from "./capacity.ts";
+import type { DeviceList } from "./device-list.ts";
 import { type Envelope, signEnvelope, Verifier } from "./envelope.ts";
 import {
 	type AgentRef,
@@ -56,6 +57,8 @@ export interface RunnerPin {
 	id: RunnerId;
 	name?: string;
 	pub: string;
+	/** `pairing`: the owner compared its code. Not set: saved before this was noted. */
+	via?: "pairing" | "hub";
 }
 
 export interface DeviceConnOptions {
@@ -117,6 +120,7 @@ export class DeviceConn {
 	readonly #ticketListeners = new Set<(id: number) => void>();
 	readonly #runnersListeners = new Set<() => void>();
 	readonly #reposListeners = new Set<() => void>();
+	readonly #devicesListeners = new Set<() => void>();
 	readonly #conceptsListeners = new Set<() => void>();
 	/** Pending commands by envelope id: who may answer, and the settle. */
 	readonly #acks = new Map<
@@ -246,12 +250,27 @@ export class DeviceConn {
 		return this.isOnline(id) && this.trusted(id);
 	}
 
+	/** Usable, and its key came from pairing with it here, not from the hub. */
+	paired(id: RunnerId): boolean {
+		return this.usable(id) && this.#via(id) === "pairing";
+	}
+
+	/** `paired`, or a key saved before pins noted where they came from. */
+	maybePaired(id: RunnerId): boolean {
+		return this.usable(id) && this.#via(id) !== "hub";
+	}
+
+	#via(id: RunnerId) {
+		const r = this.runner(id);
+		return r && this.#pinFor(r)?.via;
+	}
+
 	/** Pins `pub` for runner `r`, in place of the pin that spoke for it. */
-	#pin(r: Pick<RunnerView, "id" | "name">, pub: string) {
+	#pin(r: Pick<RunnerView, "id" | "name">, pub: string, via: RunnerPin["via"]) {
 		const old = this.#pinFor(r);
 		this.#pins = [
 			...this.#pins.filter((p) => p !== old && p.id !== r.id),
-			{ id: r.id, name: r.name, pub },
+			{ id: r.id, name: r.name, pub, via },
 		];
 		this.#learnKeys();
 		this.#onPins?.(this.pins);
@@ -279,7 +298,7 @@ export class DeviceConn {
 	async trust(id: RunnerId) {
 		const r = this.runner(id);
 		if (!r?.runnerPub) throw new Error(`${this.nameOf(id)} is offline`);
-		this.#pin(r, r.runnerPub);
+		this.#pin(r, r.runnerPub, "hub");
 		await this.#ready;
 		this.#statusChanged();
 	}
@@ -328,7 +347,7 @@ export class DeviceConn {
 				if (!r.runnerPub) continue;
 				const pin = this.#pinFor(r);
 				// First sight: pin it.
-				if (!pin) this.#pin(r, r.runnerPub);
+				if (!pin) this.#pin(r, r.runnerPub, "hub");
 				// The same key under its new name (a rename), or its old
 				// record's pin taken over by id: keep it current.
 				else if (
@@ -358,6 +377,10 @@ export class DeviceConn {
 		}
 		if (f.t === "repos") {
 			for (const l of this.#reposListeners) l();
+			return;
+		}
+		if (f.t === "devices") {
+			for (const l of this.#devicesListeners) l();
 			return;
 		}
 		if (f.t === "concepts") {
@@ -427,6 +450,12 @@ export class DeviceConn {
 		return () => this.#reposListeners.delete(l);
 	}
 
+	/** The shared device list or its join requests changed (a hint to reload them). */
+	onDevices(l: () => void): () => void {
+		this.#devicesListeners.add(l);
+		return () => this.#devicesListeners.delete(l);
+	}
+
 	/** A concept changed (FOX-138; a hint to reload them). */
 	onConcepts(l: () => void): () => void {
 		this.#conceptsListeners.add(l);
@@ -491,6 +520,7 @@ export class DeviceConn {
 		name: string,
 		runner: RunnerId,
 		signal?: AbortSignal,
+		list?: DeviceList,
 	): Promise<{ code: string; done: Promise<string> }> {
 		const r = this.runner(runner);
 		const offered = r?.runnerPub;
@@ -500,6 +530,7 @@ export class DeviceConn {
 		const env = await signEnvelope(this.key, "pair.request", {
 			pub: this.key.pub,
 			name,
+			...(list && { list }),
 		});
 		signal?.throwIfAborted();
 		const reply = this.next(
@@ -513,7 +544,7 @@ export class DeviceConn {
 			.then(async (m) => {
 				if (m.type !== "pair.ok")
 					throw new Error((m.body as { reason: string }).reason);
-				this.#pin(r, offered);
+				this.#pin(r, offered, "pairing");
 				await this.#ready;
 				this.#statusChanged();
 				return offered;
@@ -740,6 +771,7 @@ const READS = [
 	"session.history",
 	"repo.lore",
 	"repo.read",
+	"runner.devices",
 	"repo.gallery",
 ] as const;
 

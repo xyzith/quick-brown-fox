@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { generateSigningKey, type RunnerId } from "@fox/shared";
 import type { Page } from "playwright";
@@ -20,7 +18,7 @@ import {
 	finishTeardown,
 	finishWorld,
 } from "./fixtures/finish-world.ts";
-import { sleep, waitFor } from "./fixtures/util.ts";
+import { sleep, storedDevices, waitFor } from "./fixtures/util.ts";
 
 const SPARES = 12;
 const DEVICE = "Pair dialog browser";
@@ -155,11 +153,7 @@ const shownCode = async () =>
 	);
 
 const devicesOf = async (id: RunnerId) =>
-	(
-		JSON.parse(
-			await readFile(join(w.paths[id].configDir, "devices.json"), "utf8"),
-		) as { name: string }[]
-	).map((d) => d.name);
+	(await storedDevices(w.paths[id].configDir)).map((d) => d.name);
 
 const cancelButton = () =>
 	page

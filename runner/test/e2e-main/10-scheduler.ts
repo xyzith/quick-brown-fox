@@ -34,7 +34,7 @@ import {
 	ticketRow,
 	ticketToast,
 } from "../fixtures/tickets-ui.ts";
-import { gitRepo, sleep, waitFor } from "../fixtures/util.ts";
+import { gitRepo, sleep, storedDevices, waitFor } from "../fixtures/util.ts";
 
 export function register(ctx: MainCtx) {
 	const {
@@ -165,9 +165,7 @@ export function register(ctx: MainCtx) {
 			assert.equal(a.body.ticket, t.id);
 			assert.equal(a.body.specHash, await specHash(now));
 			assert.match(a.id, /^[0-9a-f-]{36}$/);
-			const devices = JSON.parse(
-				await readFile(join(ctx.paths.configDir, "devices.json"), "utf8"),
-			) as { kid: string; pub: string }[];
+			const devices = await storedDevices(ctx.paths.configDir);
 			const paired = devices.find((d) => d.kid === a.from);
 			assert.ok(paired, "signed by a paired device");
 			const pub = await importPublicKey(paired.pub);

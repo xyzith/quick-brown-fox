@@ -68,7 +68,6 @@ class FoxApp extends HTMLElement {
 	#tickets = el("fox-tickets");
 	#main = el("main");
 	#mascot = el("fox-mascot");
-	/** The element that is a tab's pane. */
 	#panes = {
 		chat: this.#chat,
 		tickets: this.#tickets,
@@ -81,10 +80,10 @@ class FoxApp extends HTMLElement {
 
 	constructor() {
 		super();
-		// The first pairing (any runner, FOX-106) shows the tabs.
-		this.addEventListener("fox-paired", () => {
-			if (this.#view !== "ready") this.#paired();
-		});
+		for (const type of ["fox-paired", "fox-joined"])
+			this.addEventListener(type, () => {
+				if (this.#view !== "ready") this.#paired();
+			});
 		// On #chat itself: it is detached while another tab shows.
 		this.#chat.addEventListener("fox-unread", (e) => {
 			document.title = e.detail ? `(${e.detail}) ${APP_NAME}` : APP_NAME;
@@ -130,11 +129,11 @@ class FoxApp extends HTMLElement {
 			this.#chat.store = LS;
 			this.#tickets.conn = this.#runners.conn = this.#conn;
 			this.#tickets.store = LS;
-			this.#runners.pair = pairAndSave(this.#conn);
+			const newest = () => this.#runners.devices.newest();
+			this.#runners.pair = pairAndSave(this.#conn, newest);
 			this.#pair.pair = async (name) => {
 				const p = await (this.#runners.pair as PairFn)(name, this.#pair.runner);
-				// While the code shows, the card stands alone (as before #25);
-				// a failed pairing brings the runner list back with the form.
+				// The card stands alone while the code shows; a failure restores the list.
 				this.#runners.remove();
 				const done = p.done.catch((e) => {
 					this.#renderPair();
@@ -155,7 +154,6 @@ class FoxApp extends HTMLElement {
 				this.#runners.changed();
 				this.#panes.repos.runnersChanged();
 			});
-			// The hub's repo list changed (FOX-128): pickers drawn from now on, and the tab.
 			this.#conn.onRepos(() => {
 				void reloadRepos([
 					this.#chat,
@@ -188,8 +186,7 @@ class FoxApp extends HTMLElement {
 
 	/** Runner on/offline: the status line, the tabs and the pair card. */
 	#onStatus() {
-		// Back online (also our own reconnect: its first frame is the runner
-		// status) or a runner came or went: reload the merged list.
+		// Back online (our own reconnect too), or a runner came or went.
 		const online = this.#conn.usableIds;
 		if (online && online !== this.#wasOnline && this.#view === "ready")
 			void this.#chat.refresh();

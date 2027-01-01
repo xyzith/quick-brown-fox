@@ -7,6 +7,7 @@ import {
 	type RunnerCaps,
 	type StopThresholds,
 } from "./capacity.ts";
+import { type DeviceList, isDeviceList } from "./device-list.ts";
 import { type Envelope, isEnvelope } from "./envelope.ts";
 import {
 	AGENT_LABEL_MAX,
@@ -660,6 +661,7 @@ export type HubToRunnerFrame =
 	| CancelledTicketFrame
 	| PlannedFrame
 	| ReposFrame
+	| DevicesFrame
 	| ThresholdsFrame
 	| GrantCheckFrame
 	| TestJobFrame
@@ -829,6 +831,12 @@ export type ThresholdsFrame = {
 
 export type AccountThresholds = StopThresholds & { account: string };
 
+/**
+ * One signed version of the shared device list: all of them once a runner is
+ * paired, each new one as it is made. The runner checks each itself.
+ */
+export type DevicesFrame = { t: "devices"; list: DeviceList };
+
 /** Most repos a list frame carries. */
 export const MAX_REPOS = 500;
 
@@ -870,6 +878,8 @@ export type HubToBrowserFrame =
 	| { t: "runners" }
 	/** The repo list changed (FOX-128); reload /admin/api/repos. */
 	| { t: "repos" }
+	/** The device list or the join requests changed; reload /admin/api/devices. */
+	| { t: "devices" }
 	/** A concept changed (FOX-138); reload /admin/api/concepts. */
 	| { t: "concepts" }
 	| Pong;
@@ -1044,6 +1054,8 @@ export function parseHubToRunnerFrame(
 		(f.ticket as number) > 0
 	)
 		return { t: "cancelled", ticket: f.ticket as number };
+	if (f?.t === "devices" && isDeviceList(f.list))
+		return { t: "devices", list: f.list };
 	if (f?.t === "planned" && isStr(f.session))
 		return { t: "planned", session: f.session };
 	if (
@@ -1206,6 +1218,7 @@ export function parseHubToBrowserFrame(
 		return { t: "tickets", id: f.id as number };
 	if (f?.t === "runners") return { t: "runners" };
 	if (f?.t === "repos") return { t: "repos" };
+	if (f?.t === "devices") return { t: "devices" };
 	if (f?.t === "concepts") return { t: "concepts" };
 	return undefined;
 }

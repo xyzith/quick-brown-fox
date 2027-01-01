@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -41,7 +41,13 @@ import {
 } from "./fixtures/hub.ts";
 import { namedRepos } from "./fixtures/repos.ts";
 import { pairedPage } from "./fixtures/tickets-ui.ts";
-import { gitRepo, homeIn, tamperTicket, waitFor } from "./fixtures/util.ts";
+import {
+	gitRepo,
+	homeIn,
+	storedDevices,
+	tamperTicket,
+	waitFor,
+} from "./fixtures/util.ts";
 
 const CN = "runner.access";
 const NO_SESSION = "00000000-0000-4000-8000-000000000000";
@@ -454,9 +460,7 @@ describe("runner ⇄ hub ⇄ device", () => {
 		assert.deepEqual(r.done, { status: "fulfilled", value: runner.pub });
 		assert.equal(device.trusted("nova"), true);
 		assert.ok(device.pins.some((p) => p.pub === runner.pub));
-		const saved = JSON.parse(
-			await readFile(join(paths.configDir, "devices.json"), "utf8"),
-		);
+		const saved = await storedDevices(paths.configDir);
 		assert.equal(saved[0].kid, device.key.kid);
 		assert.equal(
 			(await stat(join(paths.configDir, "devices.json"))).mode & 0o777,

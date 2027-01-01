@@ -14,6 +14,8 @@ import "./ability-matrix.ts";
 import type { FoxAgentOrder } from "./agent-order.ts";
 import "./agent-order.ts";
 import { type Api, api, type Fetch } from "./api.ts";
+import type { BrowserConn } from "./conn.ts";
+import "./devices.ts";
 import { answer, BusyKeys, el, setText } from "./dom.ts";
 import { formText } from "./form.ts";
 import type { PairStart } from "./pair.ts";
@@ -85,10 +87,13 @@ export class FoxRunners extends HTMLElement {
 	) => Promise<PairStart>;
 	/** The page's connection: runner status, and commands to a runner. */
 	#conn?: DeviceConn;
-	set conn(c: DeviceConn) {
+	set conn(c: BrowserConn) {
 		this.#conn = c;
+		this.devices.conn = c;
 		this.statusChanged();
 	}
+	readonly devices = el("fox-devices");
+	readonly #columns = el("div.tab-cols");
 	readonly #pairCard = el("fox-pair");
 	readonly #pairCancel = el("button", {}, "Cancel");
 	/** In the page only while open. */
@@ -202,9 +207,10 @@ export class FoxRunners extends HTMLElement {
 		);
 		this.addEventListener("fox-runner-pair", (e) => this.#showPair(e.detail));
 		this.#pairCancel.onclick = () => this.#pairDialog.close();
-		this.#pairCard.addEventListener("fox-paired", () =>
-			this.#pairDialog.close(),
-		);
+		this.#pairCard.addEventListener("fox-paired", () => {
+			this.#pairDialog.close();
+			void this.devices.refresh();
+		});
 		this.#pairDialog.addEventListener("close", () => {
 			this.#pairCard.cancel();
 			this.#pairDialog.remove();
@@ -277,6 +283,16 @@ export class FoxRunners extends HTMLElement {
 	}
 
 	connectedCallback() {
+		this.#build();
+		const unpaired = this.previousElementSibling?.localName === "fox-pair";
+		// Moving it reconnects it, which refreshes it once more.
+		if (unpaired) {
+			if (this.firstElementChild !== this.devices) this.prepend(this.devices);
+		} else if (this.#columns.nextElementSibling !== this.devices)
+			this.#columns.after(this.devices);
+	}
+
+	#build() {
 		if (this.#built) return;
 		this.#built = true;
 		this.classList.add("pane", "new", "runners");
@@ -324,34 +340,33 @@ export class FoxRunners extends HTMLElement {
 			this.#addPanel,
 			this.#cloudNote,
 			this.#matrix,
+			this.#columns,
+			this.#toasts.toast,
+		);
+		this.#columns.append(
 			el(
-				"div.tab-cols",
+				"div.tab-col",
 				{},
 				el(
-					"div.tab-col",
+					"p.sub",
 					{},
-					el(
-						"p.sub",
-						{},
-						"Drag a card by its grip (or focus it and press the up / down arrow) to reorder: new chats go to the first online runner that takes them.",
-					),
-					this.#cardList,
-					this.#pairedNone,
+					"Drag a card by its grip (or focus it and press the up / down arrow) to reorder: new chats go to the first online runner that takes them.",
 				),
-				el(
-					"div.tab-col",
-					{},
-					el("h3", {}, "Ticket order"),
-					el(
-						"p.sub",
-						{},
-						"A new ticket goes to the first agent here that can take it: one that is paused, out of quota or on a full runner is passed over. A started ticket stays with its agent. Drag to reorder, or focus a row and press the up / down arrow.",
-					),
-					this.#agentList,
-					this.#agentsNone,
-				),
+				this.#cardList,
+				this.#pairedNone,
 			),
-			this.#toasts.toast,
+			el(
+				"div.tab-col",
+				{},
+				el("h3", {}, "Ticket order"),
+				el(
+					"p.sub",
+					{},
+					"A new ticket goes to the first agent here that can take it: one that is paused, out of quota or on a full runner is passed over. A started ticket stays with its agent. Drag to reorder, or focus a row and press the up / down arrow.",
+				),
+				this.#agentList,
+				this.#agentsNone,
+			),
 		);
 		// The toast goes into an open details dialog, or the modal's backdrop
 		// would cover it (and make its dismiss button inert).
@@ -444,6 +459,7 @@ export class FoxRunners extends HTMLElement {
 
 	/** The runner frame changed (online, auto-start, claude, limits, caps). */
 	statusChanged() {
+		this.devices.statusChanged();
 		const c = this.#conn;
 		if (c?.runners.length) {
 			if (!this.#savingAgents) this.#agentOrder = c.agentOrder;

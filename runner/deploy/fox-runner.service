@@ -29,8 +29,8 @@
 #   4. systemctl --user daemon-reload && systemctl --user enable --now fox-runner
 #      sudo loginctl enable-linger $USER    # start at boot, without a login
 #   5. Approve it in /admin (Runner tab, Add runner: give it a name; compare the pairing code
-#      in journalctl --user -u fox-runner), then pair browsers with it
-#      (fox-runner pair, or the Runner tab), or copy devices.json (0600).
+#      in journalctl --user -u fox-runner), then pair one browser with it
+#      (fox-runner pair, or the Runner tab); the shared device list brings the others.
 # A second runner on the same machine, logged in to another Claude account
 # (FOX-107; one on the same account leaves CLAUDE_CONFIG_DIR out and skips step 5):
 #   1. Its own config and state dirs, e.g. ~/.config/fox-runner-b and

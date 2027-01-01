@@ -824,6 +824,18 @@ describe("DeviceConn with two runners (FOX-44)", () => {
 		await status(rho.pub);
 		assert.deepEqual(pinned.at(-1), [nova.pub, rho.pub]);
 		assert.equal(d.trusted("rho"), true);
+		assert.equal(d.paired("nova"), false, "it does not say who gave the key");
+		assert.equal(d.maybePaired("nova"), true);
+		assert.equal(d.maybePaired("rho"), false, "its key is the hub's word");
+		const renamed = new DeviceConn(await generateSigningKey(), [
+			{ id: "nova", name: "Old", pub: nova.pub, via: "pairing" },
+		]);
+		renamed.attach(() => {});
+		await renamed.receive(
+			JSON.stringify(frame({ id: "nova", runnerPub: nova.pub })),
+		);
+		assert.equal(renamed.pins[0].name, renamed.nameOf("nova"));
+		assert.equal(renamed.paired("nova"), true);
 		const from = async (
 			key: typeof nova,
 			type: "ack" | "session.state",
