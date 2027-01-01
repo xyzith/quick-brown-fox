@@ -37,6 +37,18 @@ export function assertAt(at: string, from: number) {
 	assert.ok(t >= from - 1000 && t <= Date.now() + 1000, `${at} is now-ish`);
 }
 
+/** Tells whether the system clock has got to `at`, also once it was set back again. */
+export function clockProof(at: number): () => boolean {
+	let offset = Number.NEGATIVE_INFINITY;
+	const reached = () => {
+		offset = Math.max(offset, Date.now() - performance.now());
+		return offset + performance.now() >= at;
+	};
+	const timer = setInterval(() => reached() && clearInterval(timer), 20);
+	timer.unref();
+	return reached;
+}
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Polls `f` every 20ms until it returns something truthy; throws after `ms`. */
@@ -53,6 +65,10 @@ export async function waitFor<T>(
 		await sleep(20);
 	}
 }
+
+/** The lines of `text` written to their end: the last one may still be half there. */
+export const wholeLines = (text: string) =>
+	text.split("\n").slice(0, -1).filter(Boolean);
 
 /** Writes a file with `mode`, making its directories. */
 export async function putFile(file: string, text: string, mode = 0o644) {

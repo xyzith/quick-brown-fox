@@ -343,7 +343,12 @@ describe("reassigning a ready ticket to the other runner (FOX-65)", () => {
 		assert.equal(r.status, 200, r.error ?? "");
 		const sidRho = await runningOn(w, id, "rho");
 		// NOVA comes back and sends its op start at last.
-		w.runners.add(nova.pub, "NOVA", "nova");
+		await waitFor(
+			async () =>
+				(await w.relay.runners()).pending.some((p) => p.pub === nova.pub),
+			"NOVA waits for approval",
+		);
+		assert.equal(w.relay.approve(nova.pub, "NOVA").id, "nova");
 		await waitFor(() => w.relay.runnerState("nova").online, "NOVA back");
 		await waitFor(
 			() =>

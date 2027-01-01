@@ -22,9 +22,9 @@ import { fileURLToPath } from "node:url";
 import {
 	generateSigningKey,
 	HOLD_MS,
-	hhmm,
 	type QuotaReport,
 	type Repo,
+	resetText,
 	type SessionHistory,
 	type SigningKey,
 	type Ticket,
@@ -46,7 +46,13 @@ import {
 	pairedPage,
 	ticketDetail,
 } from "./fixtures/tickets-ui.ts";
-import { git, sleep, tamperTicket, waitFor } from "./fixtures/util.ts";
+import {
+	clockProof,
+	git,
+	sleep,
+	tamperTicket,
+	waitFor,
+} from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -381,6 +387,7 @@ describe("a 續工 is not held off by quota use (FOX-120)", () => {
 	test("續工 while a window is rejected: neither the scheduler nor a signed 開工 starts it, the detail says quota paused with its reset; once it resets the ticket starts by itself [FOX-120 AC4]", async () => {
 		const { id, sid } = await blockedAfterStart("續工（rejected）");
 		const reset = await rejected(25);
+		const mayStart = clockProof(reset - 1_000);
 		await toReady(id);
 		await holds(() => isReady(id), "the scheduler leaves it", 2_000);
 		const refused = await start(id);
@@ -390,12 +397,12 @@ describe("a 續工 is not held off by quota use (FOX-120)", () => {
 		const p = await page();
 		await openTicket(p, id);
 		await blockNote(p)
-			.filter({ hasText: `Quota paused, resets at ${hhmm(reset)}` })
+			.filter({ hasText: `Quota paused, resets at ${resetText(reset)}` })
 			.waitFor();
 		assert.equal(await goButton(p).isDisabled(), true);
 		assert.ok(Date.now() < reset, "checked before the reset");
 		const t = await startedOn(id, 120_000);
-		assert.ok(Date.now() >= reset - 1_000, "not before the reset");
+		assert.ok(mayStart(), "not before the reset");
 		assert.equal(t.sessions.at(-1), sid, "the same session goes on");
 	});
 

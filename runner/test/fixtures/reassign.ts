@@ -19,7 +19,7 @@ import { controlSocket } from "../../src/paths.ts";
 import { ticketCall } from "../../src/worker-cli.ts";
 import { ownerHeaders } from "./access.ts";
 import { type FinishWorld, finishReady, finishTicket } from "./finish-world.ts";
-import { git, waitFor } from "./util.ts";
+import { git, waitFor, wholeLines } from "./util.ts";
 
 /** What FOX-65 adds to a ticket: where it was moved from and to. */
 export type Handover = {
@@ -170,9 +170,9 @@ export const sessionOut = (w: FinishWorld, role: RunnerId, sid: string) =>
 /** The fake claude's first line in a session: cwd, argv, FOX_ env. */
 export function sessionInitLine(w: FinishWorld, role: RunnerId, sid: string) {
 	return waitFor(async () => {
-		const out = await sessionOut(w, role, sid);
-		if (!out) return undefined;
-		return JSON.parse(out.split("\n")[0]) as {
+		const [line] = wholeLines(await sessionOut(w, role, sid));
+		if (!line) return undefined;
+		return JSON.parse(line) as {
 			cwd: string;
 			argv: string[];
 			foxEnv: Record<string, string>;
@@ -226,10 +226,9 @@ export async function handInFrom(w: FinishWorld, role: RunnerId, sid: string) {
 /** Whether the session's last turn has its result (nothing in flight). */
 export function sessionIdle(w: FinishWorld, role: RunnerId, sid: string) {
 	return waitFor(async () => {
-		const lines = (await sessionOut(w, role, sid))
-			.split("\n")
-			.filter(Boolean)
-			.map((l) => JSON.parse(l) as { type?: string });
+		const lines = wholeLines(await sessionOut(w, role, sid)).map(
+			(l) => JSON.parse(l) as { type?: string },
+		);
 		const lastUser = lines.findLastIndex((l) => l.type === "user");
 		return lines.findIndex((l, i) => i > lastUser && l.type === "result") > 0;
 	}, `the last turn of ${sid}`);

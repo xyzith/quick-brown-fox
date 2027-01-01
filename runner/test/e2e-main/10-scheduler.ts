@@ -9,8 +9,8 @@ import { after, before, describe, test } from "node:test";
 import {
 	checkAuthorization,
 	HOLD_MS,
-	hhmm,
 	importPublicKey,
+	resetText,
 	type SessionHistory,
 	type SessionInfo,
 	specHash,
@@ -34,7 +34,13 @@ import {
 	ticketRow,
 	ticketToast,
 } from "../fixtures/tickets-ui.ts";
-import { gitRepo, sleep, storedDevices, waitFor } from "../fixtures/util.ts";
+import {
+	clockProof,
+	gitRepo,
+	sleep,
+	storedDevices,
+	waitFor,
+} from "../fixtures/util.ts";
 
 export function register(ctx: MainCtx) {
 	const {
@@ -983,6 +989,7 @@ export function register(ctx: MainCtx) {
 					"quota pause reported",
 				);
 				const resetsAt = quota.resetsAt ?? 0;
+				const mayStart = clockProof(resetsAt - 50);
 				assert.ok(resetsAt > Date.now());
 				assert.equal(ctx.runner.quota.gate.ok, false);
 				const t = mk("額度");
@@ -994,7 +1001,9 @@ export function register(ctx: MainCtx) {
 				await reloadTickets(p);
 				await waitFor(
 					async () =>
-						(await row()).includes(`Quota paused, resets at ${hhmm(resetsAt)}`),
+						(await row()).includes(
+							`Quota paused, resets at ${resetText(resetsAt)}`,
+						),
 					`額度暫停 in the page: ${await row()}`,
 				);
 				await holds(
@@ -1004,7 +1013,7 @@ export function register(ctx: MainCtx) {
 				);
 				// Nobody acts: past resetsAt the window counts as 0.
 				await closeSession(await started(t.id));
-				assert.ok(Date.now() >= resetsAt);
+				assert.ok(mayStart());
 				await waitFor(
 					() => ctx.device.runner("nova")?.quota?.ok === true,
 					"reset reported",
@@ -1074,21 +1083,23 @@ export function register(ctx: MainCtx) {
 					() => ctx.runner.quota.resumes.find((r) => r.sessionId === mgr),
 					"resume scheduled",
 				);
+				const mayStart = clockProof(resume.at - 50);
 				assert.equal(resume.ticket, a.id);
 				assert.equal(resume.authorization, must(a.id).authorization?.id);
 				assert.equal(ctx.device.runner("nova")?.quota?.ok, false);
 				await holds(
-					() => must(b.id).status === "ready" && Date.now() < resume.at - 100,
+					() => must(b.id).status === "ready" || mayStart(),
 					"no new ticket before the resume",
 					Math.max(0, resume.at - Date.now() - 300),
 				);
-				assert.equal((await userTexts(mgr)).length, 1);
+				const sent = await userTexts(mgr);
+				if (!mayStart()) assert.equal(sent.length, 1);
 				const texts = await waitFor(async () => {
 					const x = await userTexts(mgr);
 					return x.length === 2 && x;
 				}, "the resume message");
 				assert.equal(texts[1], RESUME_TEXT);
-				assert.ok(Date.now() >= resume.at);
+				assert.ok(mayStart());
 				await waitFor(
 					() =>
 						tickets

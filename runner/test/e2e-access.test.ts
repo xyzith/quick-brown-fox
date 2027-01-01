@@ -494,18 +494,19 @@ describe("background Access renewal in headless Chromium", () => {
 		"a renewal tried while the JWT was still valid does not hold back the first one after its exp [FOX-53 AC2]",
 		async () => {
 			const born = 6 * MIN;
-			const token = await ownerJwt(born, born + 12);
-			const { page, context, w } = await freshPage(born, born + 12);
-			await context.setExtraHTTPHeaders({ "Cf-Access-Jwt-Assertion": token });
-			// Before exp Access keeps the cookie it has; after, it re-issues.
-			let reissue = false;
-			await onRenew(async () => (reissue ? ownerJwt() : token));
+			const { page, w } = await freshPage(born);
+			// Signed at the first renewal, so that its exp is still ahead however long the page took.
+			let token = "";
+			await onRenew(async () => {
+				if (token) return ownerJwt();
+				token = await ownerJwt(born, born + 12);
+				return token;
+			});
 			await tab(page, "Runners").click();
 			await waitFor(() => w.readsAfterRenew() >= 1, "first renewal read");
 			assert.equal(w.renews.length, 1);
 			const exp = decodeJwt(token).exp ?? 0;
 			await sleep(exp * 1000 - Date.now() + 500);
-			reissue = true;
 			const answered = page.waitForResponse(
 				(r) => new URL(r.url()).pathname === "/admin/api/tickets",
 			);

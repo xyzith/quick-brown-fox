@@ -23,7 +23,7 @@ import { LEGACY_AGENT, writeAgents } from "../src/agents.ts";
 import type { RunnerPaths } from "../src/paths.ts";
 import { RESUME_TEXT } from "../src/quota.ts";
 import { Runner, type RunnerOptions } from "../src/runner.ts";
-import { homeIn, sleep, waitFor } from "./fixtures/util.ts";
+import { homeIn, sleep, waitFor, wholeLines } from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -37,7 +37,7 @@ let sock: WebSocket | undefined;
 let tmp: string;
 let key: SigningKey;
 let n = 0;
-/** Every frame the fake hub got, with when (Date.now()). */
+/** Every frame the fake hub got, with when (performance.now()). */
 const got: Frame[] = [];
 
 before(async () => {
@@ -49,7 +49,7 @@ before(async () => {
 		sock = ws as unknown as WebSocket;
 		ws.on("message", (d) => {
 			const f = JSON.parse(String(d));
-			got.push({ ...f, at: Date.now() });
+			got.push({ ...f, at: performance.now() });
 			if (f.t === "hello")
 				ws.send(
 					JSON.stringify({ t: "auth.state", state: "paired", id: "nova" }),
@@ -89,14 +89,12 @@ const runnerOpts = (
 
 /** The user texts claude got in the session's out.jsonl. */
 const userTexts = async (paths: RunnerPaths, sessionId: string) =>
-	(
+	wholeLines(
 		await readFile(
 			join(paths.stateDir, "sessions", sessionId, "out.jsonl"),
 			"utf8",
-		)
+		),
 	)
-		.split("\n")
-		.filter(Boolean)
 		.map((l) => JSON.parse(l))
 		.filter((e) => e.type === "user")
 		.map((e) =>
@@ -216,25 +214,29 @@ describe("the runner looks at due resumes and quota on a fixed interval (FOX-81)
 		const { paths, sessionId } = await sessionMade();
 		// Wide margins: a loaded machine (the full e2e run) starts slowly.
 		const PERIOD = 10_000;
-		const startAt = Date.now();
-		const due = startAt + 3_000;
-		await pendingResume(paths, sessionId, due);
+		const startAt = performance.now();
+		await pendingResume(paths, sessionId, Date.now() + 3_600_000);
 		const seen = got.length;
 		const r = new Runner(runnerOpts(paths, { quotaRerunMs: PERIOD }));
 		await r.start();
 		try {
-			const started = Date.now();
-			assert.ok(
-				started < due - 200,
-				`the runner started before the resume was due (${due - started}ms left)`,
-			);
+			const started = performance.now();
 			await waitFor(
 				() => quotaStatuses(seen).some((s) => s.quota.ok === false),
 				"status: gate held by the pending resume",
 			);
+			// Due only now: the look at start must not be the one that finds it.
+			const due = performance.now() + 3_000;
+			const store = r.agents.get()?.quota;
+			assert.ok(store);
+			const [pending] = store.resumes;
+			await store.addResume({ ...pending, at: Date.now() + 3_000 });
 			// Past the due moment, well before the first interval tick.
-			await sleep(due + 1_200 - Date.now());
-			assert.ok(Date.now() < startAt + PERIOD - 500, "still before the tick");
+			await sleep(due + 1_200 - performance.now());
+			assert.ok(
+				performance.now() < started + PERIOD - 500,
+				"still before the tick",
+			);
 			assert.deepEqual(
 				await userTexts(paths, sessionId),
 				["hello"],
@@ -249,8 +251,8 @@ describe("the runner looks at due resumes and quota on a fixed interval (FOX-81)
 				return x.length === 2 && x;
 			}, "the resume on the periodic re-run");
 			assert.ok(
-				Date.now() >= startAt + PERIOD - 50,
-				`resumed on the tick, ${Date.now() - startAt}ms after start`,
+				performance.now() >= startAt + PERIOD - 50,
+				`resumed on the tick, ${Math.round(performance.now() - startAt)}ms after start`,
 			);
 			assert.equal(texts[1], RESUME_TEXT);
 			await waitFor(

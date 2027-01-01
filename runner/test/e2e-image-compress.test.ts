@@ -48,7 +48,13 @@ import {
 	ticketsTab,
 	ticketToast,
 } from "./fixtures/tickets-ui.ts";
-import { gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
+import {
+	gitRepo,
+	homeIn,
+	sleep,
+	waitFor,
+	wholeLines,
+} from "./fixtures/util.ts";
 
 const FAKE = fileURLToPath(
 	new URL("./fixtures/fake-claude.mjs", import.meta.url),
@@ -192,8 +198,7 @@ async function claudeGot(id: string): Promise<Got[][]> {
 		"utf8",
 	).catch(() => "");
 	const lines: Got[][] = [];
-	for (const l of text.split("\n")) {
-		if (!l.trim()) continue;
+	for (const l of wholeLines(text)) {
 		const e = JSON.parse(l) as {
 			type?: string;
 			message?: { content?: unknown };

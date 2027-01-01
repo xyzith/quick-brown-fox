@@ -23,6 +23,7 @@ import type {
 } from "playwright";
 import type { WebDirs } from "../../../hub/src/app.ts";
 import { pair } from "../../src/pair-cli.ts";
+import { waitFor } from "./util.ts";
 
 export const INSTALL_HINT =
 	"Playwright 的 Chromium 沒裝：cd runner && npx playwright install chromium";
@@ -142,10 +143,19 @@ export async function pairInPage(
 		if (Date.now() > end) throw new Error("pairing window did not open");
 		await new Promise((r) => setTimeout(r, 20));
 	}
-	// The select shows only while two or more runners are online.
 	const card = page.locator("fox-pair");
-	const pick = card.getByLabel("Runner");
-	if (runner && (await pick.isVisible())) await pick.selectOption(runner);
+	if (runner) {
+		// The select shows only while two or more runners are online, and a Runner tab's card has none.
+		const pairsWith = () =>
+			card.evaluate((c) => (c as unknown as { runner: string }).runner);
+		const option = card.locator(`option[value="${runner}"]`);
+		await waitFor(
+			async () => (await pairsWith()) === runner || (await option.count()) > 0,
+			`the page knows ${runner} is online`,
+		);
+		if ((await pairsWith()) !== runner)
+			await card.getByLabel("Runner").selectOption(runner);
+	}
 	await card.getByLabel("Device name").fill(name);
 	const start = card.getByRole("button", { name: "Pair", exact: true });
 	await start.click({ timeout: 10_000 });
@@ -153,6 +163,8 @@ export async function pairInPage(
 	codeShown((shown ?? "").replace(/\s+/g, ""));
 	const ok = await cli;
 	if (!ok) throw new Error(`pairing failed: ${said.join(" / ")}`);
+	// The runner is done before the page is: only now has the page kept its pin.
+	await card.locator(".code").waitFor({ state: "hidden" });
 }
 
 /** Paste `file` into `box` the way a browser does (a ClipboardEvent). */

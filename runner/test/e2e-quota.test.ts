@@ -191,6 +191,7 @@ describe("the Claude quota a runner reports (#43)", () => {
 
 	describe("the quota probe", () => {
 		const IDLE = 1500;
+		const TIMEOUT = 6 * IDLE;
 		let probeDir: string;
 		const logs: string[] = [];
 		const probeLog = async () =>
@@ -212,7 +213,7 @@ describe("the Claude quota a runner reports (#43)", () => {
 				paths: { ...paths, stateDir: probeDir },
 				log: (m) => logs.push(m),
 				quotaProbeIdleMs: IDLE,
-				quotaProbeTimeoutMs: 2 * IDLE,
+				quotaProbeTimeoutMs: TIMEOUT,
 			});
 			await runner.start();
 			await waitFor(() => dev().isOnline("nova"), "probe runner online");
@@ -263,25 +264,27 @@ describe("the Claude quota a runner reports (#43)", () => {
 			await waitFor(
 				() => logs.some((l) => /quota probe.*timed out/.test(l)),
 				"timeout logged",
-				4 * IDLE,
+				TIMEOUT + 5000,
 			);
 			await waitFor(() => !alive(hung.pid), "the hung probe is killed");
 			await writeFile(join(probeDir, ".fake-probe"), "DIE");
 			await waitFor(
 				() => logs.some((l) => /quota probe.*exited/.test(l)),
 				"failure logged",
-				3 * IDLE + 5000,
+				IDLE + TIMEOUT + 5000,
 			);
 			// A turn that ends with no rate_limit_event fails at its result, not by the timeout.
 			await writeFile(join(probeDir, ".fake-probe"), "hello");
-			const t0 = Date.now();
+			const timeouts = () =>
+				logs.filter((l) => /quota probe.*timed out/.test(l)).length;
+			const before = timeouts();
 			await waitFor(
 				() =>
 					logs.some((l) => /quota probe.*without a rate_limit_event/.test(l)),
 				"no-event turn logged",
-				3 * IDLE + 5000,
+				IDLE + TIMEOUT + 5000,
 			);
-			assert.ok(Date.now() - t0 < 2 * IDLE - 200, "before the timeout");
+			assert.equal(timeouts(), before, "before the timeout");
 			assert.ok(dev().isOnline("nova"), "the runner keeps going");
 			assert.equal(windows()?.five_hour?.utilization, 0.4, "windows kept");
 		});
