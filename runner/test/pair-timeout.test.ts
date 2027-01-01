@@ -42,7 +42,7 @@ beforeEach(async () => {
 		o: { paths },
 		sandbox: { socketDir: join(dir, "box") },
 		log: () => {},
-		logLists: () => {},
+		devicesTaken: () => {},
 		devices: {
 			add: async (pub: string) => {
 				paired.push(pub);

@@ -48,7 +48,7 @@ describe("taking back a pairing request", () => {
 			sandbox: { socketDir: join(dir, "box") },
 			log: () => {},
 			devices: { add: async (pub: string) => void paired.push(pub) },
-			logLists: () => {},
+			devicesTaken: () => {},
 			sendTo: async (_conn: string, type: string, body: unknown) =>
 				void sent.push({ type, body }),
 		} as unknown as Runner);

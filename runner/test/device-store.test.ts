@@ -150,6 +150,10 @@ describe("devices.json and the shared list", () => {
 		await assert.rejects(s.offer(v2));
 		assert.equal(s.key(b.kid), undefined);
 		assert.ok(s.key(a.kid));
+		assert.deepEqual(
+			s.accepted.devices.map((d) => d.name),
+			["A"],
+		);
 		await assert.rejects(s.offer(v3));
 		assert.equal(s.key(b.kid), undefined);
 		await repair();

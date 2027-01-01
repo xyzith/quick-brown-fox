@@ -14,7 +14,7 @@ import {
 	type RunnerId,
 	signRepoConfig,
 } from "@fox/shared";
-import { loadOrCreateRunnerKey } from "../../src/store.ts";
+import { loadOrCreateRunnerKey, readJson } from "../../src/store.ts";
 import {
 	type RrWorld,
 	rrApi,
@@ -259,6 +259,14 @@ export async function doTamper(
 	set(body.deploy, { ...config, body });
 	return () => set(deploy, config);
 }
+
+/** The newest signing time that runner has noted for the repo's settings. */
+export const doNoted = async (w: RrWorld, id: RunnerId) =>
+	(
+		await readJson<Record<string, number>>(
+			join(w.paths[id].stateDir, "deploys", "signed.json"),
+		)
+	)?.[DO_REPO];
 
 /** The tampered script's marker: it would write this file. */
 export const doEvil = (w: RrWorld) => {

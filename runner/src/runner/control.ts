@@ -135,7 +135,7 @@ export class Control {
 		if (!p) return;
 		if (pairCodeMatches(typed, p.code)) {
 			clearTimeout(p.timer);
-			this.#r.logLists(await this.#r.devices.add(p.pub, p.name, p.list));
+			this.#r.devicesTaken(await this.#r.devices.add(p.pub, p.name, p.list));
 			this.#r.log(`paired device ${p.name} (${p.kid})`);
 			await this.#r.sendTo(p.conn, "pair.ok", {
 				device: p.kid,

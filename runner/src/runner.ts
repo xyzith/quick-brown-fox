@@ -767,11 +767,13 @@ export class Runner {
 		return { gate: q?.gate() ?? { ok: true }, resumes: q?.resumes ?? [] };
 	}
 
-	logLists(adopted: readonly DeviceList[]) {
+	/** One of the devices just taken may have signed the repo settings. */
+	devicesTaken(adopted: readonly DeviceList[]) {
 		for (const { body } of adopted)
 			this.log(
 				`device list v${body.version}: ${body.devices.map((d) => d.name).join(", ")}`,
 			);
+		void this.deploys.noteSettings();
 	}
 
 	/** A paired device's key by kid, for checking start grants. */
@@ -934,13 +936,14 @@ export class Runner {
 			void this.devices.settled().then(() => this.deploys.noteSettings());
 			return void this.agents.selfCheck();
 		}
-		if (f.t === "devices")
-			return this.logLists(
-				await this.devices.offer(f.list).catch((e: Error) => {
-					this.log(`device list not taken: ${e.message}`);
-					return [];
-				}),
-			);
+		if (f.t === "devices") {
+			const adopted = await this.devices.offer(f.list).catch((e: Error) => {
+				this.log(`device list not taken: ${e.message}`);
+				return [];
+			});
+			if (adopted.length) this.devicesTaken(adopted);
+			return;
+		}
 		if (f.t === "cancelled") return this.closings.cleanUpCancelled(f.ticket);
 		if (f.t === "planned") return this.closings.closePlanned(f.session);
 		if (f.t === "deploy.state") return this.deploys.state(f);
@@ -1177,8 +1180,9 @@ export class Runner {
 				return this.repos.initRepo(body as RepoInit);
 			case "runner.devices": {
 				const { list } = body as CommandBodies["runner.devices"];
-				if (list) this.logLists(await this.devices.start(list));
-				return this.devices.state;
+				const adopted = list ? await this.devices.start(list) : [];
+				if (adopted.length) this.devicesTaken(adopted);
+				return this.devices.accepted;
 			}
 			case "repo.lore":
 				return this.repos.lore(body as RepoLore);

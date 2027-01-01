@@ -189,9 +189,9 @@ export class SharedDevices {
 				try {
 					if (!this.#conn.isOnline(id)) throw new Error("offline");
 					if (!this.#conn.usable(id)) throw new Error("its key changed");
-					const state = await this.#read(id);
-					if (!this.#conn.maybePaired(id) && this.#news(state))
+					if (!this.#conn.maybePaired(id))
 						throw new Error("pair it with this browser first");
+					const state = await this.#read(id);
 					states.push({ ...state, runner: this.#conn.nameOf(id) });
 				} catch (e) {
 					const why = (e as Error).message;
@@ -257,15 +257,6 @@ export class SharedDevices {
 			newest > 0 &&
 			newest >= this.#state.version &&
 			this.#offeredDigest !== this.#state.digest
-		);
-	}
-
-	/** Whether `state` could add devices this browser has not verified. */
-	#news(state: DeviceListState): boolean {
-		return (
-			state.version === 0 ||
-			(state.version >= this.#state.version &&
-				state.digest !== this.#state.digest)
 		);
 	}
 

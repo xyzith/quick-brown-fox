@@ -384,6 +384,29 @@ test("a runner the hub made up vouches for no list and adds no device", async ()
 	);
 });
 
+test("a runner only the hub vouches for blocks signing, whatever list it says it follows", async () => {
+	const { hub, a, c, first } = await world();
+	const real = await deviceListState(first);
+	const devices = [device(a, "A"), device(c, "Hub")];
+	const none = { version: 1, digest: null, devices };
+	const cases = [
+		{ list: first, real, lie: { ...real, devices } },
+		{ list: first, real, lie: { ...real, version: 9, devices } },
+		{ list: undefined, real: { ...none, version: 0 }, lie: none },
+	];
+	for (const { list, real, lie } of cases) {
+		const runners = { real, fake: lie };
+		const A = page(hub, a, runners, list, { seen: ["fake"] }).shared;
+		await A.refresh();
+		const survey = await A.survey();
+		assert.deepEqual(
+			survey.missing.map((m) => [m.name, m.why]),
+			[["fake", "pair it with this browser first"]],
+		);
+		await assert.rejects(A.create(survey));
+	}
+});
+
 test("a runner key from before pins noted their source counts only where the owner confirms", async () => {
 	const { hub, a, b, first } = await world();
 	const runners = { one: await deviceListState(first) };

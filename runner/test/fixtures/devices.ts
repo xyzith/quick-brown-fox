@@ -6,6 +6,7 @@ import {
 	type CommandBodies,
 	type CommandType,
 	type DeviceListBody,
+	type DeviceListState,
 	type DevicesFrame,
 	deviceListDigest,
 	generateSigningKey,
@@ -13,12 +14,14 @@ import {
 	isEnvelope,
 	type PairingCommand,
 	type RunnerId,
+	type RunnerPin,
 	type SigningKey,
 	signEnvelope,
 } from "@fox/shared";
 import type { BrowserContext, Page } from "playwright";
 import WebSocket, { type RawData, WebSocketServer } from "ws";
 import { DeviceClient } from "../../src/devtools/device.ts";
+import { pair } from "../../src/pair-cli.ts";
 import { controlSocket } from "../../src/paths.ts";
 import { loadOrCreateRunnerKey } from "../../src/store.ts";
 import { ownerHeaders } from "./access.ts";
@@ -147,8 +150,15 @@ export async function newBrowser(
 }
 
 /** As if this page had paired with these runners, all online, itself. */
-export async function markPaired(
+export const markPaired = (b: PageBrowser, runners?: RunnerId[]) =>
+	markPins(b, { via: "pairing" }, runners);
+
+/** The same, before pins noted where their key came from. */
+export const markPairedLongAgo = (b: PageBrowser) => markPins(b, {});
+
+async function markPins(
 	b: PageBrowser,
+	origin: Pick<RunnerPin, "via">,
 	runners: RunnerId[] = ["nova", "rho"],
 ) {
 	await inPage(
@@ -158,7 +168,7 @@ export async function markPaired(
 			await new Promise((ok) => setTimeout(ok, 50));
 			({ pins } = await keys.loadPins());
 		}
-		await keys.savePins(pins.map((pin) => ({ ...pin, via: "pairing" })));
+		await keys.savePins(pins.map(({ via, ...pin }) => ({ ...pin, ...${JSON.stringify(origin)} })));
 		await keys.savePaired();`,
 	);
 	await b.page.reload();
@@ -192,29 +202,41 @@ export async function standIn(
 export const signerStandIn = (w: RrWorld, name: string) =>
 	standIn(w, name, rrDeviceKey());
 
+const savedDevices = (browsers: TestBrowser[]) =>
+	browsers.map(({ kid, pub, name }) => ({
+		kid,
+		pub,
+		name,
+		pairedAt: "2026-01-01T00:00:00.000Z",
+	}));
+const writeDevices = (w: RrWorld, id: RunnerId, saved: unknown) =>
+	writeFile(devicesFile(w, id), JSON.stringify(saved), { mode: 0o600 });
+
 export const pairedBefore = (
 	w: RrWorld,
 	id: RunnerId,
 	browsers: TestBrowser[],
-) =>
-	writeFile(
-		devicesFile(w, id),
-		JSON.stringify(
-			browsers.map(({ kid, pub, name }) => ({
-				kid,
-				pub,
-				name,
-				pairedAt: "2026-01-01T00:00:00.000Z",
-			})),
-		),
-		{ mode: 0o600 },
-	);
+) => writeDevices(w, id, savedDevices(browsers));
+
+/** Runner `id`, once started, says it follows this version, with these devices on it. */
+export const claimsList = (
+	w: RrWorld,
+	id: RunnerId,
+	{ version, digest }: Pick<DeviceListState, "version" | "digest">,
+	browsers: TestBrowser[],
+) => writeDevices(w, id, { version, digest, devices: savedDevices(browsers) });
 
 const devicesFile = (w: RrWorld, id: RunnerId) =>
 	join(w.paths[id].configDir, "devices.json");
 
 export const devicesText = (w: RrWorld, id: RunnerId) =>
 	readFile(devicesFile(w, id), "utf8");
+
+export const hasSharedList = (w: RrWorld, id: RunnerId) =>
+	waitFor(
+		async () => JSON.parse(await devicesText(w, id)).version === 1,
+		`${id} has the shared list`,
+	);
 
 export const breakDevicesFile = (w: RrWorld, id: RunnerId) =>
 	breakFile(devicesFile(w, id));
@@ -308,6 +330,25 @@ export async function pairAtTerminals(
 	for (const id of rest) await pairOnCard(w, b, id);
 }
 
+export async function pairClient(
+	d: DeviceClient,
+	name: string,
+	id: RunnerId,
+	socket: string,
+) {
+	const open = Promise.withResolvers<void>();
+	const shown = Promise.withResolvers<string>();
+	const cli = pair(socket, {
+		ask: () => shown.promise,
+		say: (l) => l.startsWith("Runner") && open.resolve(),
+	});
+	await open.promise;
+	const { code, done } = await d.pair(name, id);
+	shown.resolve(code);
+	assert.ok(await cli, `${name} paired with ${id}`);
+	await done;
+}
+
 const bare = (text: string | null) => (text ?? "").replace(/[\s-]/g, "");
 
 export async function requestJoin(b: PageBrowser) {
@@ -387,6 +428,28 @@ export async function createSharedList(b: PageBrowser, devices: TestBrowser[]) {
 	await confirmCreateList(b);
 	for (const n of names) await assertListed(b, n);
 }
+
+/** What the page read from the runners, whether or not it lets the owner sign. */
+export async function openSurvey(
+	b: PageBrowser,
+	button: "create" | "addFromRunners",
+) {
+	await openDevices(b);
+	await section(b)
+		.getByRole("button", { name: UI[button], exact: true })
+		.click();
+	await dialog(b).getByRole("heading").first().waitFor();
+	return {
+		lines: await dialog(b)
+			.locator("ul")
+			.first()
+			.locator("li")
+			.allTextContents(),
+		buttons: await dialog(b).getByRole("button").allTextContents(),
+		text: await dialogText(b),
+	};
+}
+export const closeSurvey = (b: PageBrowser) => pressInDialog(b, "Close");
 
 /** What the dialog says: the devices it will add, and everything else. */
 export async function openAddFromRunners(b: PageBrowser) {

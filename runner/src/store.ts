@@ -75,6 +75,16 @@ export async function loadOrCreateRunnerKey(
 	return importPrivateJwk(await exportPrivateJwk(fresh.privateKey));
 }
 
+const listState = ({
+	version,
+	digest,
+	devices,
+}: DevicesFile): DeviceListState => ({
+	version,
+	digest,
+	devices: devices.map(({ pub, name, pairedAt }) => ({ pub, name, pairedAt })),
+});
+
 /** Paired device public keys, in configDir/devices.json. Only these may send commands. */
 export class DeviceStore {
 	readonly #path: string;
@@ -108,18 +118,14 @@ export class DeviceStore {
 		return this.#state.devices;
 	}
 
-	/** What a paired browser reads to make or recover the shared list. */
 	get state(): DeviceListState {
-		const { version, digest, devices } = this.#state;
-		return {
-			version,
-			digest,
-			devices: devices.map(({ pub, name, pairedAt }) => ({
-				pub,
-				name,
-				pairedAt,
-			})),
-		};
+		return listState(this.#state);
+	}
+
+	/** What a paired browser reads: `state` less the devices already refused whose removal is not written yet. */
+	get accepted(): DeviceListState {
+		const devices = this.#state.devices.filter((d) => this.#keys.has(d.kid));
+		return listState({ ...this.#state, devices });
 	}
 
 	key(kid: string): CryptoKey | undefined {
