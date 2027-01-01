@@ -44,11 +44,16 @@ export interface CutoffWorld {
 
 let ctl: AcceptCtl | undefined;
 
-/** Only NOVA runs, as its own process; the setup script is held. */
-export async function cutoffWorld(): Promise<CutoffWorld> {
+const holdFile = (c: AcceptCtl) => join(c.dir, "hold");
+/** Setup scripts wait from now on, until `releaseSetup`. */
+export const holdSetup = (c: AcceptCtl) => writeFile(holdFile(c), "");
+export const releaseSetup = (c: AcceptCtl) => rm(holdFile(c));
+
+/** No runner yet; the setup script is held. */
+export async function heldSetupWorld(): Promise<Omit<CutoffWorld, "proc">> {
 	const c = await AcceptCtl.make();
 	ctl = c;
-	await writeFile(join(c.dir, "hold"), "");
+	await holdSetup(c);
 	const w = await finishWorld({
 		seed: async (work) => {
 			await putFile(
@@ -60,7 +65,13 @@ export async function cutoffWorld(): Promise<CutoffWorld> {
 			);
 		},
 	});
-	return { w, ctl: c, proc: await finishRunnerProcess(w, "nova") };
+	return { w, ctl: c };
+}
+
+/** Only NOVA runs, as its own process; the setup script is held. */
+export async function cutoffWorld(): Promise<CutoffWorld> {
+	const c = await heldSetupWorld();
+	return { ...c, proc: await finishRunnerProcess(c.w, "nova") };
 }
 
 /** `afterEach`: a held script goes first, a runner's stop may wait for it. */
@@ -71,7 +82,7 @@ export async function cutoffCleanup() {
 }
 
 /** An approved ticket with the marker spec and a picture. */
-export async function cutoffTicket({ w }: CutoffWorld) {
+export async function cutoffTicket({ w }: Pick<CutoffWorld, "w">) {
 	const { id } = w.tickets.create(
 		{
 			title: BACK_TITLE,
@@ -126,7 +137,7 @@ export async function leftInSetup(c: CutoffWorld) {
 	assert.deepEqual(await startedSessions(w), [], "claude never started");
 	assert.equal((await c.ctl.setups()).length, 1, "the setup ran once");
 	assert.deepEqual(await c.ctl.ended(), [], "and did not end");
-	await rm(join(c.ctl.dir, "hold"));
+	await releaseSetup(c.ctl);
 	return sids[0];
 }
 
@@ -160,6 +171,13 @@ export async function stillCutOff(c: CutoffWorld) {
 	);
 }
 
+/** The first message session `sid`'s claude got is the whole ticket, picture included. */
+export async function firstIsBrief(w: FinishWorld, sid: string) {
+	const first = await answerReceived(w, "nova", sid, 1);
+	hasAll(first.text, [BACK_TITLE, BACK_STORY, ...BACK_CRITERIA]);
+	assert.deepEqual(imageNames(first.images), ["old"], "the ticket's picture");
+}
+
 /**
  * Ticket `id`'s worktree is prepared again, then one claude starts and its
  * first message is the whole ticket, picture included; the ticket runs.
@@ -174,9 +192,7 @@ export async function startsWithBrief(c: CutoffWorld, id: number) {
 			`${e.message}; ticket ${finishTicket(w, id).status}, setup runs: ${(await c.ctl.setups()).length}, runner log: ${w.logs.nova.slice(-6).join(" | ")}`,
 		);
 	});
-	const first = await answerReceived(w, "nova", sid, 1);
-	hasAll(first.text, [BACK_TITLE, BACK_STORY, ...BACK_CRITERIA]);
-	assert.deepEqual(imageNames(first.images), ["old"], "the ticket's picture");
+	await firstIsBrief(w, sid);
 	assert.equal(await runningOn(w, id, "nova"), sid, "the ticket's session");
 	await sessionIdle(w, "nova", sid);
 	await finishHolds(

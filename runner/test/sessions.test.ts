@@ -1104,6 +1104,62 @@ describe("worktree sessions and close", () => {
 		}
 	});
 
+	test("what the owner typed for a manual Start stays with its ticket session", async () => {
+		const o = { ticket: 7, authorization: "a", startText: "typed" };
+		const id = await sm.create(tmp, "hi", o);
+		assert.deepEqual(await sm.authorizedTicketSession(id), o);
+	});
+
+	test("claude that did not open after the setup is not opened in the middle of a second setup", async () => {
+		const r = join(tmp, "setup-again-repo");
+		await mkdir(join(r, ".fox"), { recursive: true });
+		git(tmp, "init", "-q", "-b", "main", r);
+		git(r, "config", "user.email", "t@example.invalid");
+		git(r, "config", "user.name", "t");
+		await writeFile(join(r, ".fox", "worktree-setup"), "sleep 0.5\n");
+		git(r, "add", ".");
+		git(r, "commit", "-qm", "init");
+		let broken = true;
+		let again: (() => Promise<boolean>) | undefined;
+		const users: string[] = [];
+		const m = new SessionManager(
+			tmp,
+			() => {
+				if (broken) throw new Error("claude is broken");
+				return { bin: process.execPath, prefixArgs: [FAKE] };
+			},
+			{
+				event: (id, _seq, event) => {
+					if ((event as { type: string }).type === "user") users.push(id);
+				},
+				exit: () => {},
+				notOpened: (_id, _reason, a) => {
+					again = a;
+				},
+			},
+			{ sandbox: emptyHomeSandbox() },
+		);
+		try {
+			const id = await m.create(r, "go", { worktree: {} });
+			// Kept for ticket sessions only.
+			await writeFile(
+				join(tmp, "sessions", id, "first-message.json"),
+				JSON.stringify({ prompt: "go" }),
+			);
+			await waitFor(() => again !== undefined, "claude did not open");
+			broken = false;
+			await m.setUpAgain(id);
+			assert.equal(await again?.(), false);
+			assert.deepEqual(users, [], "the setup still runs");
+			assert.equal(m.state(id), "busy");
+			assert.equal(await m.waitIdle(id, 10_000), "idle");
+			assert.deepEqual(users, [id], "started once, after the setup");
+			assert.equal(await again?.(), false, "it has started");
+		} finally {
+			await m.closeAll();
+		}
+	});
+
 	test("a repo's worktree setup runs before claude; send waits for it", async () => {
 		const r = join(tmp, "setup-repo");
 		await mkdir(join(r, ".fox"), { recursive: true });

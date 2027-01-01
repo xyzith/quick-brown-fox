@@ -436,6 +436,8 @@ export class Runner {
 				goesOn: () => this.errorStops.publish(),
 				notSent: (sessionId, text, reason) =>
 					this.errorStops.notSent(sessionId, text, reason),
+				notOpened: (sessionId, reason, again) =>
+					this.errorStops.notOpened(sessionId, reason, again),
 				state: (sessionId) => {
 					void this.broadcast("session.state", { sessionId });
 					this.#workingChanged();

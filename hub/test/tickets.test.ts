@@ -906,6 +906,21 @@ describe("TicketStore", () => {
 		assert.equal(s.setStatusByUser(id, "cancelled").refusedText, undefined);
 	});
 
+	test("refuse of a ticket that runs already keeps what the owner wrote too", async () => {
+		const s = store();
+		const { id } = s.create(spec, "user");
+		s.setStatusByUser(
+			id,
+			"ready",
+			undefined,
+			await signAuthorization(key, s.get(id) as Ticket, { prompt: "note" }),
+		);
+		s.start(id, "s1");
+		const t = s.refuse(id, "no", "typed");
+		assert.equal(t.status, "blocked");
+		assert.equal(t.refusedText, "note\ntyped");
+	});
+
 	test("refuse keeps nothing when the owner wrote nothing", async () => {
 		const s = store();
 		const { id } = s.create(spec, "user");

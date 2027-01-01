@@ -1402,7 +1402,7 @@ export class TicketStore {
 		// #block would drop the pictures of the round the owner answered.
 		if (images?.length) t.blocker = blocker;
 		else this.#block(t, blocker);
-		if (t.status === "ready")
+		if (t.status !== "blocked")
 			t.refusedText =
 				[approvalNote(t), startText].filter(Boolean).join("\n") || undefined;
 		t.authorization = undefined;

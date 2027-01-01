@@ -112,8 +112,8 @@ export class TicketStarts {
 			agent?: string;
 		},
 	): Promise<{ sessionId: string; cwd: string }> {
-		const refuse = (why: string) =>
-			this.refuse(id, why, hasOwnerNote(o.prompt) ? o.prompt : undefined);
+		const startText = hasOwnerNote(o.prompt) ? o.prompt : undefined;
+		const refuse = (why: string) => this.refuse(id, why, startText);
 		if (this.#r.stopped) throw new Error("the runner is stopping");
 		if (this.#r.restarting) throw new Error(RESTARTING);
 		if (this.starting) throw new Error(ANOTHER_STARTING);
@@ -337,6 +337,7 @@ export class TicketStarts {
 						kind: kindOf(t),
 						repo: t.repo,
 						authorization: auth.id,
+						startText,
 						spec,
 						agent: agent.id,
 						// FOX-97: the signed images, in a new session's first message.

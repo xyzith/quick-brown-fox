@@ -121,6 +121,12 @@ export interface SessionEvents {
 	goesOn?(): void;
 	/** The runner's own message `text` could not be sent: its claude did not start. */
 	notSent?(sessionId: string, text: string, reason: string): void;
+	/** Its claude did not start after the worktree setup; `again` tries that once more (see #openAgain). */
+	notOpened?(
+		sessionId: string,
+		reason: string,
+		again: () => Promise<boolean>,
+	): void;
 	/** What list() says about the session changed: a turn began or ended, a question came or went, setup ended. */
 	state?(sessionId: string): void;
 }
@@ -224,6 +230,8 @@ interface Meta {
 	 * rate limit.
 	 */
 	authorization?: string;
+	/** What the owner typed for the manual Start that made this ticket session. */
+	startText?: string;
 	/**
 	 * The whole spec the ticket session was last sent (FOX-291): its hash, and
 	 * out.jsonl's size before it. Absent = from before that was kept.
@@ -571,6 +579,8 @@ export class SessionManager {
 			repo?: string;
 			/** See Meta.authorization (ticket sessions only). */
 			authorization?: string;
+			/** See Meta.startText. */
+			startText?: string;
 			/** The hash of the ticket's spec in `prompt` (see Meta.spec). */
 			spec?: string;
 			/** See Meta.agent (a worker takes its parent's). */
@@ -693,6 +703,7 @@ export class SessionManager {
 			...(opts.ticket &&
 				!opts.parent &&
 				opts.authorization && { authorization: opts.authorization }),
+			...(opts.startText && { startText: opts.startText }),
 			...(opts.spec && { spec: { hash: opts.spec, at: 0 } }),
 		};
 		if (meta.kind === "art") await this.saveReferences(id, opts.images ?? []);
@@ -798,14 +809,28 @@ export class SessionManager {
 	}
 
 	#beginSetup(meta: Meta, wt: Worktree, { prompt, images }: FirstMessage) {
-		const { id } = meta;
-		const p = this.#setupThenStart(meta, wt, prompt, images).finally(() => {
+		void this.#whileSettingUp(
+			meta.id,
+			this.#setupThenStart(meta, wt, prompt, images),
+		);
+	}
+
+	/** Its session lists as `setup` until `work` is over. */
+	#whileSettingUp<T>(id: string, work: Promise<T>): Promise<T> {
+		const p = work.finally(() => {
 			this.#settingUp.delete(id);
 			this.#on.state?.(id);
 		});
-		this.#settingUp.set(id, p);
+		this.#settingUp.set(
+			id,
+			p.then(
+				() => {},
+				() => {},
+			),
+		);
 		// Setting up is work in progress too (FOX-105: the Runner tab asks first).
 		this.#on.state?.(id);
+		return p;
 	}
 
 	/** Whether the session's worktree setup was interrupted, so its claude never started. */
@@ -845,7 +870,7 @@ export class SessionManager {
 		const note = ok
 			? ""
 			: `[fox] The worktree setup script (${SETUP_SCRIPT}) ${r.ran && r.timedOut ? "timed out" : `failed (${why || `exit ${r.ran ? r.code : "?"}`})`}. Log: ${logPath}. Fix the environment first if the task needs it.`;
-		try {
+		const open = async () => {
 			const live = await this.#spawn(meta, "new", { offset: 0, seq: 0 });
 			live.busy = true;
 			if (note && isSlashCommand(prompt)) {
@@ -862,9 +887,27 @@ export class SessionManager {
 					),
 				);
 			await rm(this.#firstMessage(meta.id), { force: true });
+		};
+		try {
+			await open();
 		} catch (e) {
-			this.#log?.(`start ${meta.id} after setup: ${(e as Error).message}`);
+			const reason = (e as Error).message;
+			this.#log?.(`start ${meta.id} after setup: ${reason}`);
+			this.#on.notOpened?.(meta.id, reason, async () =>
+				// Set up again meanwhile (setUpAgain): that one starts its claude.
+				this.#settingUp.has(meta.id)
+					? false
+					: this.#whileSettingUp(meta.id, this.#openAgain(meta.id, open)),
+			);
 		}
+	}
+
+	/** Claude after the setup once more, without the setup. False: it started meanwhile, or the worktree is gone. */
+	async #openAgain(id: string, open: () => Promise<void>): Promise<boolean> {
+		const now = await this.#meta(id);
+		if (!now?.setupPending || now.worktree?.removed) return false;
+		await open();
+		return true;
 	}
 
 	#refuseWhileSettingUp(id: string) {
@@ -1976,11 +2019,17 @@ export class SessionManager {
 	 */
 	async authorizedTicketSession(
 		id: string,
-	): Promise<{ ticket: number; authorization: string } | undefined> {
+	): Promise<
+		{ ticket: number; authorization: string; startText?: string } | undefined
+	> {
 		if (!isSessionId(id)) return undefined;
 		const m = await this.#meta(id);
 		return m?.ticket && !m.parent && m.authorization
-			? { ticket: m.ticket, authorization: m.authorization }
+			? {
+					ticket: m.ticket,
+					authorization: m.authorization,
+					...(m.startText && { startText: m.startText }),
+				}
 			: undefined;
 	}
 

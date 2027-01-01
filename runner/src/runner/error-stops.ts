@@ -42,6 +42,22 @@ export class ErrorStops {
 		);
 	}
 
+	/**
+	 * A ticket session's claude did not start after its worktree setup: `again`
+	 * once, then the ticket is blocked, since the session takes no message (FOX-396).
+	 */
+	notOpened(sessionId: string, reason: string, again: () => Promise<boolean>) {
+		setTimeout(
+			() =>
+				void this.#openAgain(sessionId, reason, again).catch((e: Error) =>
+					this.#r.log(
+						`session ${sessionId}: start after setup again: ${e.message}`,
+					),
+				),
+			this.#r.o.startRetryMs ?? START_RETRY_MS,
+		).unref();
+	}
+
 	/** Every stopped ticket session of this runner, told to the hub; again on each connect. */
 	publish() {
 		this.#published = this.#published
@@ -126,6 +142,58 @@ export class ErrorStops {
 			`Claude could not be started to continue this session (${reason}); the second try worked and sent it the message.`,
 		);
 		if (!goesOn) await this.#markUnsent(sessionId, reason);
+	}
+
+	async #openAgain(
+		sessionId: string,
+		reason: string,
+		again: () => Promise<boolean>,
+	) {
+		const ticket = await this.#runningTicket(sessionId);
+		// Stopped: the next start sets it up again (QuotaWatch.#resumeOneCutOff).
+		if (ticket === undefined || this.#r.stopped) return;
+		if (this.#r.restarting || this.#r.shutdown.preparing)
+			return this.notOpened(sessionId, reason, again);
+		try {
+			if (!(await again())) return;
+		} catch (e) {
+			return this.#blockNotOpened(sessionId, (e as Error).message);
+		}
+		this.#r.log(`session ${sessionId}: claude started at the second try`);
+		await this.#r.runnerNote(
+			ticket,
+			sessionId,
+			`Claude could not be started after the worktree setup (${reason}); the second try worked and it has the ticket.`,
+		);
+	}
+
+	async #blockNotOpened(sessionId: string, reason: string) {
+		// Cancelled or moved away during the second try: not blocked.
+		const ticket = await this.#runningTicket(sessionId);
+		if (ticket === undefined) return;
+		const m = await this.#r.sessions.authorizedTicketSession(sessionId);
+		// Not a `blocker`: a refusal keeps what the owner wrote for this start.
+		await this.#r.whenHub(() =>
+			this.#r.ticketCall(ticket, "runner", "refuse", {
+				reason: `Claude could not be started after the worktree setup, twice: ${reason.slice(0, MAX_STOP_REASON)}\nFix that on the runner, then approve the ticket again: it starts in a new session.`,
+				text: m?.startText,
+			}),
+		);
+		this.#r.log(
+			`session ${sessionId}: claude did not start after the setup, twice; ticket blocked: ${reason}`,
+		);
+	}
+
+	/** The ticket of an authorized session, if the hub has it running here in this session. */
+	async #runningTicket(sessionId: string): Promise<number | undefined> {
+		const { sessions } = this.#r;
+		const m = await sessions.authorizedTicketSession(sessionId);
+		if (!m || !this.#r.used.has(m.authorization)) return;
+		await this.#r.starts.startIdle;
+		const { ticket } = await this.#r.whenHub(() => this.#r.show(m.ticket));
+		if (ticket.status !== "running" || ticket.ranOn !== this.#r.id) return;
+		if ((await sessions.ticketSession(m.ticket)) !== sessionId) return;
+		return m.ticket;
 	}
 
 	async #markUnsent(sessionId: string, reason: string) {
