@@ -30,7 +30,7 @@ import {
 	rrTab,
 	rrTeardown,
 } from "./repo-runners.ts";
-import { sleep, waitFor } from "./util.ts";
+import { breakFile, sleep, waitFor } from "./util.ts";
 
 const UI_MS = 4000;
 const SPREAD_MS = 5000;
@@ -47,6 +47,7 @@ const UI = {
 	codesMatch: "The codes match",
 	approve: "Approve",
 	create: "Create shared list",
+	addFromRunners: "Add from the runners",
 	createConfirm: "Create list",
 	remove: "Remove",
 	removeConfirm: "Remove device",
@@ -145,12 +146,15 @@ export async function newBrowser(
 	};
 }
 
-/** As if this page had paired with NOVA and Rho, both online, itself. */
-export async function markPaired(b: PageBrowser) {
+/** As if this page had paired with these runners, all online, itself. */
+export async function markPaired(
+	b: PageBrowser,
+	runners: RunnerId[] = ["nova", "rho"],
+) {
 	await inPage(
 		b.page,
 		`let pins = [];
-		while (!["nova", "rho"].every((id) => pins.some((p) => p.id === id))) {
+		while (!${JSON.stringify(runners)}.every((id) => pins.some((p) => p.id === id))) {
 			await new Promise((ok) => setTimeout(ok, 50));
 			({ pins } = await keys.loadPins());
 		}
@@ -211,6 +215,16 @@ const devicesFile = (w: RrWorld, id: RunnerId) =>
 
 export const devicesText = (w: RrWorld, id: RunnerId) =>
 	readFile(devicesFile(w, id), "utf8");
+
+export const breakDevicesFile = (w: RrWorld, id: RunnerId) =>
+	breakFile(devicesFile(w, id));
+
+export const devicesWriteFailed = (w: RrWorld, id: RunnerId) =>
+	waitFor(
+		() => w.logs[id].some((l) => /EISDIR|ENOTEMPTY/.test(l)),
+		`${id} logs that devices.json could not be written`,
+		SPREAD_MS,
+	);
 
 export async function assertAccepts(id: RunnerId, b: TestBrowser) {
 	const end = performance.now() + SPREAD_MS;
@@ -282,6 +296,16 @@ export async function pairOnCard(w: RrWorld, b: PageBrowser, id: RunnerId) {
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+export async function pairAtTerminals(
+	w: RrWorld,
+	b: PageBrowser,
+	[first, ...rest]: RunnerId[],
+) {
+	await pairInPage(b.page, controlSocket(w.paths[first]), b.name, first);
+	await joined(b);
+	for (const id of rest) await pairOnCard(w, b, id);
 }
 
 const bare = (text: string | null) => (text ?? "").replace(/[\s-]/g, "");
@@ -362,6 +386,25 @@ export async function createSharedList(b: PageBrowser, devices: TestBrowser[]) {
 	await openCreateList(b, names);
 	await confirmCreateList(b);
 	for (const n of names) await assertListed(b, n);
+}
+
+/** What the dialog says: the devices it will add, and everything else. */
+export async function openAddFromRunners(b: PageBrowser) {
+	await openDevices(b);
+	await section(b)
+		.getByRole("button", { name: UI.addFromRunners, exact: true })
+		.click();
+	await dialog(b).locator("ul").first().getByText(b.name).waitFor();
+	return dialog(b).evaluate((d) => {
+		const rest = d.cloneNode(true) as Element;
+		rest.querySelector("ul")?.remove();
+		return {
+			adds: [...(d.querySelector("ul")?.children ?? [])].map(
+				(li) => li.textContent ?? "",
+			),
+			rest: rest.textContent ?? "",
+		};
+	});
 }
 
 export async function openRemove(b: PageBrowser, name: string) {

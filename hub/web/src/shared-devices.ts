@@ -47,6 +47,8 @@ export interface DeviceSurvey {
 	/** Runners that could not be asked; no list can be signed until there are none. */
 	missing: { name: string; why: string }[];
 	next: Omit<DeviceListBody, "v">;
+	/** Only on runners with no list yet, though there is one: perhaps removed from it. */
+	left: (ListedDevice & { runners: string[] })[];
 }
 
 type Conn = Pick<
@@ -181,7 +183,7 @@ export class SharedDevices {
 		const runners = this.#conn.runners.filter((r) => !r.revoked);
 		if (!runners.length) throw new Error("No runners to read devices from");
 		const missing: DeviceSurvey["missing"] = [];
-		const states: DeviceListState[] = [];
+		const states: (DeviceListState & { runner: string })[] = [];
 		await Promise.all(
 			runners.map(async ({ id }) => {
 				try {
@@ -190,7 +192,7 @@ export class SharedDevices {
 					const state = await this.#read(id);
 					if (!this.#conn.maybePaired(id) && this.#news(state))
 						throw new Error("pair it with this browser first");
-					states.push(state);
+					states.push({ ...state, runner: this.#conn.nameOf(id) });
 				} catch (e) {
 					const why = (e as Error).message;
 					missing.push({
@@ -201,21 +203,30 @@ export class SharedDevices {
 				}
 			}),
 		);
-		const top = states.reduce(
+		const top = states.reduce<DeviceListState>(
 			(a, b) => (b.version >= a.version ? b : a),
 			this.#state,
 		);
 		// A runner behind the newest version may still have a removed device.
 		const devices = new Map<string, ListedDevice>();
 		for (const s of [top, ...states])
-			if (s.version === top.version || s.version === 0)
-				for (const { pub, name, pairedAt } of s.devices)
-					if (!devices.has(pub))
-						devices.set(pub, {
-							pub,
-							name: name.slice(0, MAX_DEVICE_NAME) || "browser",
-							pairedAt,
-						});
+			for (const { pub, name, pairedAt } of s.devices)
+				if (
+					!devices.has(pub) &&
+					(s.version === top.version ||
+						(s.version === 0 && pub === this.#conn.key.pub))
+				)
+					devices.set(pub, {
+						pub,
+						name: name.slice(0, MAX_DEVICE_NAME) || "browser",
+						pairedAt,
+					});
+		const left = new Map<string, DeviceSurvey["left"][number]>();
+		for (const s of states.filter((s) => s.version === 0))
+			for (const d of s.devices.filter((d) => !devices.has(d.pub))) {
+				const on = left.get(d.pub)?.runners ?? [];
+				left.set(d.pub, { ...d, runners: [...on, s.runner] });
+			}
 		const last = this.#newest?.body.version ?? 0;
 		return {
 			missing,
@@ -224,6 +235,7 @@ export class SharedDevices {
 				prev: top.digest,
 				devices: [...devices.values()],
 			},
+			left: [...left.values()],
 		};
 	}
 
@@ -257,7 +269,7 @@ export class SharedDevices {
 		);
 	}
 
-	#has(state: DeviceListState): boolean {
+	#has(state: Pick<DeviceListState, "devices">): boolean {
 		return state.devices.some((d) => d.pub === this.#conn.key.pub);
 	}
 
@@ -453,6 +465,7 @@ export class SharedDevices {
 	async #publish(next: Omit<DeviceListBody, "v">) {
 		const list = await signDeviceList(this.#conn.key, next);
 		await this.#api("POST", "", { list });
+		if (this.#has(next)) this.#ask = undefined;
 		await this.#keep(list);
 		await this.#refresh();
 	}

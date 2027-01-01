@@ -11,7 +11,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Ticket } from "@fox/shared";
@@ -58,6 +58,20 @@ export async function putFile(file: string, text: string, mode = 0o644) {
 	await mkdir(dirname(file), { recursive: true });
 	await writeFile(file, text);
 	await chmod(file, mode);
+}
+
+/**
+ * Makes writes to `file` fail until the returned function is called: a
+ * non-empty directory in its place fails the rename even for root.
+ */
+export async function breakFile(file: string) {
+	const aside = `${file}.aside`;
+	await rename(file, aside);
+	await mkdir(join(file, "in-the-way"), { recursive: true });
+	return async () => {
+		await rm(file, { recursive: true });
+		await rename(aside, file);
+	};
 }
 
 /** `git -C cwd …` as the test identity, its output trimmed. */

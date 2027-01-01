@@ -280,6 +280,47 @@ test("a survey leaves out what only a runner behind the newest version still has
 	assert.equal(next.version, 3);
 });
 
+test("with a list, what only runners without one have is left out and named, but this browser is added", async () => {
+	const { hub, a, b, c, first } = await world();
+	const only = { ...NONE, devices: [device(b, "Removed"), device(c, "C")] };
+	const C = page(hub, c, {
+		one: await deviceListState(first),
+		two: only,
+		three: only,
+	}).shared;
+	const { next, left } = await C.survey();
+	assert.deepEqual(
+		next.devices.map((d) => d.name),
+		["A", "C"],
+	);
+	assert.deepEqual(left, [
+		{ ...device(b, "Removed"), runners: ["two", "three"] },
+	]);
+	const A = page(hub, a, { two: only }, first).shared;
+	await A.refresh();
+	assert.deepEqual(
+		(await A.survey()).left.map((d) => d.name),
+		["Removed", "C"],
+	);
+});
+
+test("a browser that adds itself from the runners ends its own request, a failed try does not", async () => {
+	const { hub, c, first } = await world();
+	const state = await deviceListState(first);
+	const C = page(hub, c, {
+		one: { ...state, devices: [...state.devices, device(c, "C")] },
+	});
+	await C.shared.ask("C");
+	const survey = await C.shared.survey();
+	const stale = { ...survey, next: { ...survey.next, version: 1 } };
+	await assert.rejects(C.shared.create(stale), /changed meanwhile/);
+	assert.ok(C.shared.asking?.code);
+	await C.shared.create(survey);
+	assert.equal(C.shared.asking, undefined);
+	assert.equal(C.store.saved?.ask, undefined);
+	assert.equal(C.shared.status, "listed");
+});
+
 test("a browser without a list takes the version its runners are on, not just the hub's newest", async () => {
 	const { hub, a, c, first } = await world();
 	hub.lists.push(

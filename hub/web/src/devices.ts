@@ -205,7 +205,9 @@ export class FoxDevices extends HTMLElement {
 	}
 
 	#showSurvey(survey: DeviceSurvey) {
-		const { missing, next } = survey;
+		const { missing, next, left } = survey;
+		const line = (d: ListedDevice) =>
+			`${d.name}, since ${dateTimeText(d.pairedAt)}`;
 		if (missing.length)
 			return this.#show(
 				"Not every runner could be read",
@@ -219,9 +221,25 @@ export class FoxDevices extends HTMLElement {
 			[
 				"These devices are paired with at least one runner. Once you confirm, every runner takes commands from all of them. Check that you know each one.",
 			],
-			next.devices.map((d) => `${d.name}, since ${dateTimeText(d.pairedAt)}`),
+			next.devices.map(line),
 			el("button.primary", {}, "Create list"),
 			(s) => s.create(survey),
+			left.length
+				? [
+						el(
+							"p",
+							{},
+							"Not added: these are only on runners that do not have the shared list yet, and may have been removed from it. To keep using one, press Request to join in that browser.",
+						),
+						el(
+							"ul",
+							{},
+							...left.map((d) =>
+								el("li", {}, `${line(d)}, on ${d.runners.join(", ")}`),
+							),
+						),
+					]
+				: [],
 		);
 	}
 
@@ -247,6 +265,7 @@ export class FoxDevices extends HTMLElement {
 		items: string[],
 		confirm?: HTMLButtonElement,
 		run?: (s: SharedDevices) => Promise<void>,
+		more: HTMLElement[] = [],
 	) {
 		const dialog = this.#dialog;
 		const cancel = el("button", {}, confirm ? "Cancel" : "Close");
@@ -258,6 +277,7 @@ export class FoxDevices extends HTMLElement {
 			el("h2", {}, title),
 			...texts.map((t) => el("p", {}, t)),
 			el("ul", {}, ...items.map((i) => el("li", {}, i))),
+			...more,
 			el("div.wt-row", {}, ...(confirm ? [confirm] : []), cancel),
 		);
 		dialog.onclose = () => dialog.remove();

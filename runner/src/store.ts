@@ -183,6 +183,9 @@ export class DeviceStore {
 		const keys = await keysOf(devices);
 		const { version, digest } = state;
 		const next: DevicesFile = { version, digest, devices };
+		// A removed device must be refused even when the write fails.
+		for (const kid of this.#keys.keys())
+			if (!keys.has(kid)) this.#keys.delete(kid);
 		await writePrivate(this.#path, `${JSON.stringify(next, null, 2)}\n`);
 		this.#state = next;
 		this.#keys = keys;

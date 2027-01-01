@@ -926,7 +926,8 @@ export class Runner {
 		}
 		if (f.t === "repos") {
 			this.repos.hubRepos = f.repos;
-			void this.deploys.noteSettings();
+			// A list sent before this frame may have added the settings' signer.
+			void this.devices.settled().then(() => this.deploys.noteSettings());
 			return void this.agents.selfCheck();
 		}
 		if (f.t === "devices")
