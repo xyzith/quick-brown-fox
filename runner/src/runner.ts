@@ -879,18 +879,18 @@ export class Runner {
 		// Turns may have ended while the hub was out of reach.
 		for (const [id, at] of this.reports.plannersUnsent)
 			this.reports.reportPlanner(id, at);
-		void this.sessions.tickets().then(async (ts) => {
-			for (const t of ts) this.reports.reportCost(t, "runner");
+		void this.sessions.idsByTicket().then(async (ids) => {
+			void this.reports.reportCosts(ids);
 			// Tickets the owner moved away while this runner was off (FOX-65).
-			for (const t of ts)
-				if (await this.sessions.ticketSession(t))
+			for (const [t, known] of ids)
+				if (await this.sessions.ticketSession(t, [], known))
 					await this.closings.dropIfMoved(t);
 			// Tickets cancelled while it was off, or before FOX-102: one list
 			// of the hub's cancelled tickets, not a show per ticket.
-			if (!ts.length) return;
+			if (!ids.size) return;
 			const cancelled = await this.closings.cancelledTickets();
-			for (const t of ts)
-				if (cancelled.has(t) && (await this.sessions.leftOf(t)))
+			for (const [t, known] of ids)
+				if (cancelled.has(t) && (await this.sessions.leftOf(t, known)))
 					await this.closings.cleanUpCancelled(t);
 		});
 		for (const id of this.closings.closedPlanners.ids)

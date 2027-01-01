@@ -2219,11 +2219,10 @@ export class SessionManager {
 		ticket: number,
 		/** Sessions it may not go back to (FOX-65: from before a reassign). */
 		skip: readonly string[] = [],
+		known?: readonly string[],
 	): Promise<string | undefined> {
 		let best: Meta | undefined;
-		for (const id of (await readdir(this.#dir).catch(() => [])).filter(
-			isSessionId,
-		)) {
+		for (const id of known ?? (await this.ticketSessions(ticket))) {
 			const m = await this.#meta(id);
 			if (
 				m?.ticket === ticket &&
@@ -2309,10 +2308,11 @@ export class SessionManager {
 	 * FOX-102: whether a session of ticket `ticket` is left here to clean
 	 * up: one not archived, or with a worktree not removed.
 	 */
-	async leftOf(ticket: number): Promise<boolean> {
-		for (const id of await this.ticketSessions(ticket)) {
+	async leftOf(ticket: number, known?: readonly string[]): Promise<boolean> {
+		for (const id of known ?? (await this.ticketSessions(ticket))) {
 			const m = await this.#meta(id);
-			if (!m?.archivedAt || (m.worktree && !m.worktree.removed)) return true;
+			if (m && (!m.archivedAt || (m.worktree && !m.worktree.removed)))
+				return true;
 		}
 		return false;
 	}
@@ -2526,13 +2526,15 @@ export class SessionManager {
 	 */
 	async ticketUsage(
 		ticket: number,
+		known?: readonly string[],
 	): Promise<{ usd: number; tokens: Tokens; sessions: SessionUsage[] }> {
 		const sessions: SessionUsage[] = [];
-		for (const id of await this.#idsOn(ticket)) {
+		for (const id of known ?? (await this.#idsOn(ticket))) {
 			const m = await this.#meta(id);
-			const role: UsageRole = m?.parent
+			if (!m) continue;
+			const role: UsageRole = m.parent
 				? "worker"
-				: m?.manager
+				: m.manager
 					? "manager"
 					: "ticket";
 			sessions.push({ session: id, role, ...(await this.usage(id)) });
@@ -2544,15 +2546,18 @@ export class SessionManager {
 		};
 	}
 
-	/** Tickets that have at least one session on this runner. */
-	async tickets(): Promise<number[]> {
+	/** Every ticket with a session on this runner → its sessions, in one scan. */
+	async idsByTicket(): Promise<Map<number, string[]>> {
 		const ids = await readdir(this.#dir).catch(() => [] as string[]);
-		const out = new Set<number>();
+		const out = new Map<number, string[]>();
 		for (const id of ids.filter(isSessionId)) {
 			const t = (await this.#meta(id))?.ticket;
-			if (t) out.add(t);
+			if (!t) continue;
+			const of = out.get(t);
+			if (of) of.push(id);
+			else out.set(t, [id]);
 		}
-		return [...out];
+		return out;
 	}
 
 	/**

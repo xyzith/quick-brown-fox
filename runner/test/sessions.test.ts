@@ -1699,7 +1699,19 @@ describe("session cost", () => {
 				tokens: tokens(0),
 				sessions: [],
 			});
-			assert.deepEqual(await m.tickets(), [7]);
+			const listed = await m.idsByTicket();
+			assert.deepEqual(
+				[...listed].map(([t, of]) => [t, of.toSorted()]),
+				[[7, [ids[0], ids[1]]]],
+			);
+			await rm(join(dir, "sessions", ids[1]), { recursive: true });
+			assert.deepEqual(
+				(await m.ticketUsage(7, listed.get(7))).sessions.map((s) => s.session),
+				[ids[0]],
+				"one deleted since the list",
+			);
+			await rm(join(dir, "sessions", ids[0]), { recursive: true });
+			assert.equal(await m.leftOf(7, listed.get(7)), false);
 			assert.deepEqual(await m.usage("nope"), {
 				usd: 0,
 				tokens: tokens(0),
