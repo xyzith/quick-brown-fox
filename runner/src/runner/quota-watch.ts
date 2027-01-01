@@ -306,10 +306,11 @@ export class QuotaWatch {
 		if (!quota) throw new Error("its agent is gone");
 		// Cut off by the rate limit before the restart: it has its resume.
 		if (quota.resumes.some((r) => r.sessionId === sessionId)) return true;
-		if (stop) await this.#r.sessions.markContinued(sessionId);
+		const unsent = await this.#r.sessions.unsentOf(sessionId);
+		if (stop || unsent) await this.#r.sessions.markContinued(sessionId);
 		const why = shutdown
 			? "stopped for a shutdown"
-			: stop
+			: stop || unsent
 				? "stopped by an error before a restart"
 				: "cut off by a restart";
 		const gate = quota.gate();
@@ -326,19 +327,27 @@ export class QuotaWatch {
 			);
 			return true;
 		}
-		await this.#r.sessions.send(
-			sessionId,
-			shutdown ? GO_ON_TEXT : stop ? ERROR_TEXT : RESTART_TEXT,
-		);
+		const text =
+			unsent ?? (shutdown ? GO_ON_TEXT : stop ? ERROR_TEXT : RESTART_TEXT);
+		try {
+			await this.#r.sessions.send(sessionId, text);
+		} catch (e) {
+			const reason = (e as Error).message;
+			this.#r.log(`resume ${sessionId} after a restart: ${reason}`);
+			this.#r.errorStops.notSent(sessionId, text, reason);
+			return true;
+		}
 		this.#r.log(`resumed ${sessionId} (ticket ${ticketRef(m.ticket)}), ${why}`);
 		void this.#r.runnerNote(
 			m.ticket,
 			sessionId,
 			shutdown
 				? `the shutdown is over (or was called off); sent this session a message to continue by itself${stop ? `, once: an error had stopped it (${stop.reason})` : ""}.`
-				: stop
-					? `the session was stopped by an error (${stop.reason}) before the runner restarted; sent it a message to continue by itself, once.`
-					: "the runner restarted and had cut this session off mid-turn; sent it a message to continue by itself.",
+				: unsent
+					? "claude could not be started to continue this session before the runner restarted; sent it that message now."
+					: stop
+						? `the session was stopped by an error (${stop.reason}) before the runner restarted; sent it a message to continue by itself, once.`
+						: "the runner restarted and had cut this session off mid-turn; sent it a message to continue by itself.",
 		);
 		return true;
 	}
@@ -350,7 +359,9 @@ export class QuotaWatch {
 				`resumed manager ${r.sessionId} (ticket ${ticketRef(r.ticket)})`,
 			);
 		} catch (e) {
-			this.#r.log(`resume ${r.sessionId}: ${(e as Error).message}`);
+			const reason = (e as Error).message;
+			this.#r.log(`resume ${r.sessionId}: ${reason}`);
+			this.#r.errorStops.notSent(r.sessionId, RESUME_TEXT, reason);
 			return;
 		}
 		// Not awaited: a slow hub must not hold up the next quota event.

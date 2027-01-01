@@ -1006,6 +1006,8 @@ describe("worktree sessions and close", () => {
 			assert.equal(await m.leftOf(41), true);
 			assert.equal(await m.leftOf(42), false, "another ticket");
 			await m.discard(id);
+			// A resume still queued for it fails: nothing to mark (FOX-370).
+			assert.equal(await m.markStopped(id, "gone", true), undefined);
 			assert.equal(await m.leftOf(41), true, "not archived yet");
 			await m.setArchived(id, new Date().toISOString());
 			assert.equal(await m.leftOf(41), false);
@@ -1759,6 +1761,20 @@ describe("a turn stopped by an error (FOX-357)", () => {
 		await sm.markStopped(id, "boom", false);
 		await sm.close(id);
 		assert.equal(await sm.stopOf(id), undefined);
+	});
+
+	test("a message that could not be sent is kept over a restart, until the next turn or the close", async () => {
+		const id = await sm.create(tmp, endings(null, null));
+		await until(() => results(id) === 1);
+		assert.equal(await sm.keepUnsent(id, "go on"), true);
+		assert.equal(await manager().sm.unsentOf(id), "go on");
+		await sm.send(id, "SLEEP 500");
+		assert.equal(await sm.unsentOf(id), undefined);
+		assert.equal(await sm.keepUnsent(id, "go on"), false);
+		await until(() => results(id) === 2);
+		assert.equal(await sm.keepUnsent(id, "go on"), true);
+		await sm.close(id);
+		assert.equal(await sm.unsentOf(id), undefined);
 	});
 
 	test("taking the stop off tells the hub and the page once", async () => {

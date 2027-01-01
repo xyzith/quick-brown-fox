@@ -119,6 +119,8 @@ export interface SessionEvents {
 	): void;
 	/** A session stopped by an error has a new turn. */
 	goesOn?(): void;
+	/** The runner's own message `text` could not be sent: its claude did not start. */
+	notSent?(sessionId: string, text: string, reason: string): void;
 	/** What list() says about the session changed: a turn began or ended, a question came or went, setup ended. */
 	state?(sessionId: string): void;
 }
@@ -237,6 +239,8 @@ interface Meta {
 	doneSize?: number;
 	/** Its last turn was stopped by an error (FOX-357); until the next one starts. */
 	stopped?: ErrorStop;
+	/** The runner's own message that could not be sent (FOX-370); until the next turn starts. */
+	unsent?: string;
 	/** The runner went on once after an error by itself; until a turn ends well. */
 	continued?: boolean;
 	/** When it was 封存ed (ISO); hidden while no activity came after. */
@@ -1120,9 +1124,10 @@ export class SessionManager {
 		void (async () => {
 			await s.exited;
 			if (!(await this.isWeekly(s.id))) await this.send(s.id, SEALED_TEXT);
-		})().catch((e: Error) =>
-			this.#log?.(`session ${s.id}: go on in a new sandbox: ${e.message}`),
-		);
+		})().catch((e: Error) => {
+			this.#log?.(`session ${s.id}: go on in a new sandbox: ${e.message}`);
+			this.#on.notSent?.(s.id, SEALED_TEXT, e.message);
+		});
 	}
 
 	/** The session's claude, which takes stdin; else an error. */
@@ -1943,18 +1948,18 @@ export class SessionManager {
 			: undefined;
 	}
 
-	/** A turn begins: the session is not stopped by an error any more. */
+	/** A turn begins: no stop and no unsent message any more. */
 	#turnBegan(id: string) {
 		void this.clearStopped(id).catch(() => {});
 	}
 
-	/** Nothing is stopped any more: a turn began or is due, or the session was closed. */
+	/** Nothing is stopped or unsent any more: a turn began or is due, or the session was closed. */
 	async clearStopped(id: string) {
 		let was = false;
 		await this.#updateMeta(id, (m) => {
-			if (!m?.stopped) return undefined;
+			if (!m?.stopped && !m?.unsent) return undefined;
 			was = true;
-			return { ...m, stopped: undefined };
+			return { ...m, stopped: undefined, unsent: undefined };
 		});
 		if (!was) return;
 		this.#on.goesOn?.();
@@ -1974,12 +1979,30 @@ export class SessionManager {
 		await this.#updateMeta(id, (m) => {
 			const s = this.#live.get(id);
 			if (!m || s?.busy || s?.unread.size) return undefined;
+			// Its ticket was cancelled or moved away; a queued resume may still come.
+			if (m.worktree?.removed) return undefined;
 			const at = exited || !m.doneAt ? new Date().toISOString() : m.doneAt;
 			const stop = { reason, at };
 			out = { stop, continued: m.continued === true };
 			return { ...m, stopped: stop, doneAt: at };
 		});
 		return out;
+	}
+
+	/** Keeps a message that could not be sent. False when a new turn runs already. */
+	async keepUnsent(id: string, text: string): Promise<boolean> {
+		let kept = false;
+		await this.#updateMeta(id, (m) => {
+			if (!m || this.#live.get(id)?.busy) return undefined;
+			kept = true;
+			return { ...m, unsent: text };
+		});
+		return kept;
+	}
+
+	async unsentOf(id: string): Promise<string | undefined> {
+		await this.#metaWrites.get(id)?.catch(() => {});
+		return (await this.#meta(id))?.unsent;
 	}
 
 	async stopOf(id: string): Promise<ErrorStop | undefined> {
@@ -2029,8 +2052,9 @@ export class SessionManager {
 	/**
 	 * FOX-185: ticket sessions (startTicket's, the one its ticket works in)
 	 * with no claude whose last turn has no `result`: killed mid-turn; or was
-	 * stopped by an error and has not gone on yet (FOX-357). Each with its
-	 * agent (agentOf knows only sessions this process ran).
+	 * stopped by an error, or has a message that could not be sent, and has
+	 * not gone on yet (FOX-357, FOX-370). Each with its agent (agentOf knows
+	 * only sessions this process ran).
 	 */
 	async cutOffTicketSessions(): Promise<Map<string, string | undefined>> {
 		const out = new Map<string, string | undefined>();
@@ -2041,7 +2065,7 @@ export class SessionManager {
 				continue;
 			if (this.#live.has(id) || (m.pid && claudeAlive(m.pid, id))) continue;
 			if ((await this.ticketSession(m.ticket)) !== id) continue;
-			const goesOnStill = m.stopped && !m.continued;
+			const goesOnStill = (m.stopped || m.unsent) && !m.continued;
 			if (goesOnStill || (await this.#endsMidTurn(id))) out.set(id, m.agent);
 		}
 		return out;

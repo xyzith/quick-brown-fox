@@ -104,12 +104,12 @@ export async function yieldTeardown() {
 }
 
 /** The fake e2e suite's one file. */
-const E2E_FILE = "fake.e2e.ts";
+export const E2E_FILE = "fake.e2e.ts";
 /** A ticket session's e2e run in this world. */
 export const YIELD_E2E = ["test", "e2e", "--file", E2E_FILE];
 
 /** A fake suite `kind`: notes start / end and where it ran, sleeps slow.txt, fails if fail.txt is 1. */
-const suite = (marker: string, kind: string) => `#!/usr/bin/env bash
+export const yieldSuite = (marker: string, kind: string) => `#!/usr/bin/env bash
 if [[ \${1:-} == --list ]]; then echo ${E2E_FILE}; exit 0; fi
 note() { echo "$1 ${kind} $PWD" >> ${JSON.stringify(marker)}; }
 note start
@@ -172,8 +172,8 @@ export async function yieldWorld(yieldMs: number): Promise<YieldWorld> {
 		"slow.txt": "0\n",
 		"fail.txt": "0\n",
 		[E2E_FILE]: "\n",
-		".fox/test-unit": suite(marker, "unit"),
-		".fox/test-e2e": suite(marker, "e2e"),
+		".fox/test-unit": yieldSuite(marker, "unit"),
+		".fox/test-e2e": yieldSuite(marker, "e2e"),
 	};
 	for (const [f, body] of Object.entries(files))
 		await writeFile(join(work, f), body);

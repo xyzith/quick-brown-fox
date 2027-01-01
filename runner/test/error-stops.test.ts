@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ErrorStops } from "../src/runner/error-stops.ts";
+import type { Runner } from "../src/runner.ts";
+
+/** ErrorStops of a runner whose claude never starts, and what it did. */
+function stops(o: { worker?: true; continued?: true; preparing?: true } = {}) {
+	const did: string[] = [];
+	const meta: { unsent?: string; continued?: boolean } = {
+		continued: o.continued,
+	};
+	const sessions = {
+		authorizedTicketSession: async () =>
+			o.worker ? undefined : { ticket: 1, authorization: "a" },
+		ticketSession: async () => "s",
+		mayContinue: async () => !meta.continued,
+		markContinued: async () => {
+			meta.continued = true;
+		},
+		keepUnsent: async (_: string, text: string) => {
+			meta.unsent = text;
+			return true;
+		},
+		unsentOf: async () => meta.unsent,
+		send: async (_: string, text: string) => {
+			did.push(`send ${text}`);
+			throw new Error("second reason");
+		},
+		markStopped: async (_: string, reason: string) => {
+			did.push(`mark ${reason}`);
+			return {};
+		},
+	};
+	const r = {
+		id: "r",
+		o: { startRetryMs: 20 },
+		sessions,
+		used: { has: () => true },
+		testJobs: { testWaits: { ids: [] } },
+		starts: { startIdle: Promise.resolve() },
+		shutdown: { preparing: o.preparing === true },
+		whenHub: (f: () => unknown) => f(),
+		show: async () => ({ ticket: { status: "running", ranOn: "r" } }),
+		log: () => {},
+		broadcast: async () => {},
+		runnerNote: async () => {},
+	};
+	return { stops: new ErrorStops(r as unknown as Runner), did, meta };
+}
+
+const afterNotSent = async (s: ReturnType<typeof stops>) => {
+	s.stops.notSent("s", "go on", "no claude");
+	await sleep(150);
+	return s.did;
+};
+
+test("a ticket session gets the same message once more, then the mark (FOX-370)", async () => {
+	assert.deepEqual(await afterNotSent(stops()), [
+		"send go on",
+		"mark no claude",
+	]);
+});
+
+test("a worker, or one that went on already, is marked with no retry (FOX-370)", async () => {
+	assert.deepEqual(await afterNotSent(stops({ worker: true })), [
+		"mark no claude",
+	]);
+	assert.deepEqual(await afterNotSent(stops({ continued: true })), [
+		"mark no claude",
+	]);
+});
+
+test("while preparing to shut down it is marked only, its message kept (FOX-370)", async () => {
+	const s = stops({ preparing: true });
+	assert.deepEqual(await afterNotSent(s), ["mark no claude"]);
+	assert.deepEqual(s.meta, { unsent: "go on", continued: undefined });
+});
+
+test("a turn that began before the retry leaves nothing to do (FOX-370)", async () => {
+	const s = stops();
+	s.stops.notSent("s", "go on", "no claude");
+	await sleep(5);
+	s.meta.unsent = undefined;
+	await sleep(100);
+	assert.deepEqual(s.did, []);
+});

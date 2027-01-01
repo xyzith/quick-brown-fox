@@ -42,8 +42,11 @@ export const endingsText = (...endings: TurnEnding[]) =>
 let world: FinishWorld | undefined;
 const pages: AdminPage[] = [];
 
-export async function stoppedWorld(novaLimit = 1) {
-	world = await finishWorld();
+export async function stoppedWorld(
+	novaLimit = 1,
+	o?: Parameters<typeof finishWorld>[0],
+) {
+	world = await finishWorld(o);
 	world.relay.setLimits({ nova: novaLimit, rho: 1 });
 	return world;
 }

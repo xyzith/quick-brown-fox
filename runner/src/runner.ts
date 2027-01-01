@@ -195,6 +195,8 @@ export interface RunnerOptions {
 	deployAwayMs?: number;
 	/** How often the runner looks whether a session that ended its turn for a test job can be woken (default `RERUN_MS`; FOX-161). */
 	testWakeMs?: number;
+	/** How long after an automatic message whose claude did not start it is sent once more (FOX-370; default 1 min). */
+	startRetryMs?: number;
 	/** This boot's id (FOX-262; default the kernel's), tests: another boot. */
 	bootId?: string;
 }
@@ -432,6 +434,8 @@ export class Runner {
 					this.#workingChanged();
 				},
 				goesOn: () => this.errorStops.publish(),
+				notSent: (sessionId, text, reason) =>
+					this.errorStops.notSent(sessionId, text, reason),
 				state: (sessionId) => {
 					void this.broadcast("session.state", { sessionId });
 					this.#workingChanged();

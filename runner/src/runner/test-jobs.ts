@@ -462,7 +462,9 @@ export class TestJobs {
 		try {
 			await this.#r.sessions.send(sessionId, text);
 		} catch (e) {
-			this.#r.log(`wake ${sessionId}: ${(e as Error).message}`);
+			const reason = (e as Error).message;
+			this.#r.log(`wake ${sessionId}: ${reason}`);
+			this.#r.errorStops.notSent(sessionId, text, reason);
 			return;
 		}
 		this.#r.log(

@@ -11,7 +11,14 @@ interface StoppedTurn {
 	exited?: boolean;
 }
 
-/** Turns stopped by an error (FOX-357): a ticket session goes on once, else the stop is shown. */
+/** Before a message whose claude did not start is sent once more. */
+const START_RETRY_MS = 60_000;
+
+/**
+ * Turns stopped by an error (FOX-357), and the runner's own messages whose
+ * claude did not start (FOX-370): a ticket session goes on once, else the
+ * stop is shown.
+ */
 export class ErrorStops {
 	readonly #r: Runner;
 
@@ -25,6 +32,13 @@ export class ErrorStops {
 	stopped(sessionId: string, turn: StoppedTurn) {
 		void this.#stopped(sessionId, turn).catch((e: Error) =>
 			this.#r.log(`session ${sessionId}: error stop: ${e.message}`),
+		);
+	}
+
+	/** The runner's own message `text` could not be sent. Not awaited, as above. */
+	notSent(sessionId: string, text: string, reason: string) {
+		void this.#notSent(sessionId, text, reason).catch((e: Error) =>
+			this.#r.log(`session ${sessionId}: message not sent: ${e.message}`),
 		);
 	}
 
@@ -55,46 +69,107 @@ export class ErrorStops {
 		);
 		if (!marked) return;
 		this.#r.log(`session ${sessionId}: stopped by an error: ${text}`);
-		if (!refused && !marked.continued)
-			try {
-				if (await this.#goOn(sessionId, marked.stop.at, text)) return;
-			} catch (e) {
-				this.#r.log(
-					`session ${sessionId}: not continued: ${(e as Error).message}`,
-				);
-			}
+		if (
+			!refused &&
+			!marked.continued &&
+			(await this.#goOn(
+				sessionId,
+				ERROR_TEXT,
+				async () =>
+					(await this.#r.sessions.stopOf(sessionId))?.at === marked.stop.at,
+				`the session was stopped by an error (${text}); sent it a message to continue by itself, once.`,
+			))
+		)
+			return;
+		await this.#show(sessionId);
+	}
+
+	async #show(sessionId: string) {
 		void this.#r.broadcast("session.state", { sessionId });
 		// The hub takes a stop only once it has the ticket running.
 		await this.#r.starts.startIdle;
 		this.publish();
 	}
 
-	/**
-	 * Sends the built-in ERROR_TEXT, under the conditions of a rate limit's
-	 * resume; no hub frame can ask for it. True: the session goes on.
-	 */
-	async #goOn(sessionId: string, at: string, reason: string) {
+	async #notSent(sessionId: string, text: string, reason: string) {
 		const { sessions } = this.#r;
+		// Its test job's end wakes it.
+		if (this.#r.testJobs.testWaits.ids.includes(sessionId)) return;
 		const m = await sessions.authorizedTicketSession(sessionId);
-		if (!m || !this.#r.used.has(m.authorization)) return false;
-		// A first turn may fail before the hub has the ticket running.
-		await this.#r.starts.startIdle;
-		const { ticket } = await this.#r.whenHub(() => this.#r.show(m.ticket));
-		if (ticket.status !== "running" || ticket.ranOn !== this.#r.id)
-			return false;
-		if ((await sessions.ticketSession(m.ticket)) !== sessionId) return false;
-		if (this.#r.stopped || this.#r.restarting || this.#r.shutdown.preparing)
-			return false;
-		// The owner's own message came first.
-		if ((await sessions.stopOf(sessionId))?.at !== at) return true;
-		await sessions.markContinued(sessionId);
-		await sessions.send(sessionId, ERROR_TEXT);
-		this.#r.log(`session ${sessionId}: continued once after an error`);
-		void this.#r.runnerNote(
-			m.ticket,
+		if (
+			!m ||
+			!this.#r.used.has(m.authorization) ||
+			!(await sessions.mayContinue(sessionId))
+		)
+			return this.#markUnsent(sessionId, reason);
+		// Kept in its meta: a restart before the retry sends it (QuotaWatch.#resumeOneCutOff).
+		if (!(await sessions.keepUnsent(sessionId, text))) return;
+		setTimeout(
+			() =>
+				void this.#retry(sessionId, text, reason).catch((e: Error) =>
+					this.#r.log(`session ${sessionId}: retry: ${e.message}`),
+				),
+			this.#r.o.startRetryMs ?? START_RETRY_MS,
+		).unref();
+	}
+
+	async #retry(sessionId: string, text: string, reason: string) {
+		if (this.#r.stopped) return;
+		// Gone once another turn began or the session was closed.
+		const waits = async () =>
+			(await this.#r.sessions.unsentOf(sessionId)) === text;
+		if (!(await waits())) return;
+		const goesOn = await this.#goOn(
 			sessionId,
-			`the session was stopped by an error (${reason}); sent it a message to continue by itself, once.`,
+			text,
+			waits,
+			`Claude could not be started to continue this session (${reason}); the second try worked and sent it the message.`,
 		);
-		return true;
+		if (!goesOn) await this.#markUnsent(sessionId, reason);
+	}
+
+	async #markUnsent(sessionId: string, reason: string) {
+		const text = reason.slice(0, MAX_STOP_REASON);
+		if (!(await this.#r.sessions.markStopped(sessionId, text, true))) return;
+		this.#r.log(`session ${sessionId}: stopped, claude did not start: ${text}`);
+		await this.#show(sessionId);
+	}
+
+	/**
+	 * Sends the runner's own `text`, under the conditions of a rate limit's
+	 * resume; no hub frame can ask for it. `due`: no other turn began
+	 * meanwhile. True: the session goes on; a failure is logged.
+	 */
+	async #goOn(
+		sessionId: string,
+		text: string,
+		due: () => Promise<boolean>,
+		note: string,
+	) {
+		try {
+			const { sessions } = this.#r;
+			const m = await sessions.authorizedTicketSession(sessionId);
+			if (!m || !this.#r.used.has(m.authorization)) return false;
+			// A first turn may fail before the hub has the ticket running.
+			await this.#r.starts.startIdle;
+			const { ticket } = await this.#r.whenHub(() => this.#r.show(m.ticket));
+			if (ticket.status !== "running" || ticket.ranOn !== this.#r.id)
+				return false;
+			if ((await sessions.ticketSession(m.ticket)) !== sessionId) return false;
+			if (this.#r.stopped || this.#r.restarting || this.#r.shutdown.preparing)
+				return false;
+			// The owner's own message came first.
+			if (!(await due())) return true;
+			await sessions.markContinued(sessionId);
+			await sessions.send(sessionId, text);
+			this.#r.log(`session ${sessionId}: continued once after an error`);
+			void this.#r.runnerNote(m.ticket, sessionId, note);
+			return true;
+		} catch (e) {
+			this.#r.log(
+				`session ${sessionId}: not continued: ${(e as Error).message}`,
+			);
+			return false;
+		}
 	}
 }

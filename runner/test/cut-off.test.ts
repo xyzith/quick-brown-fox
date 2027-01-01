@@ -13,7 +13,7 @@ const INIT = { type: "system", subtype: "init" };
 const RESULT = { type: "result", subtype: "success" };
 const TEXT = { type: "assistant", message: { content: [] } };
 
-test("cutOffTicketSessions: only the ticket's own started session whose last turn has no result, or an error stopped and that has not gone on (FOX-185, FOX-357)", async () => {
+test("cutOffTicketSessions: only the ticket's own started session whose last turn has no result, or an error stopped or a message is still to be sent to, and that has not gone on (FOX-185, FOX-357, FOX-370)", async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-cut-off-"));
 	let n = 0;
 	/** A session on disk as a dead runner left it; returns its id. */
@@ -50,6 +50,8 @@ test("cutOffTicketSessions: only the ticket's own started session whose last tur
 	const stopped = { reason: "boom", at: new Date(0).toISOString() };
 	const failed = await session([INIT, RESULT], { stopped });
 	await session([INIT, RESULT], { stopped, continued: true });
+	const unsent = await session([INIT, RESULT], { unsent: "go on" });
+	await session([INIT, RESULT], { unsent: "go on", continued: true });
 
 	await session([INIT, TEXT, RESULT]);
 	// Lines after a result that begin no turn.
@@ -79,5 +81,6 @@ test("cutOffTicketSessions: only the ticket's own started session whose last tur
 		[silent, undefined],
 		[newer, undefined],
 		[failed, undefined],
+		[unsent, undefined],
 	]);
 });
