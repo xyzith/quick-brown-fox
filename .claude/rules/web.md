@@ -27,16 +27,24 @@ How `hub/web/src` is written (FOX-23; `<fox-runners>` in `runners.ts` is the tem
 - **Toast (FOX-86).** Every tab shows its errors and form problems in one `<fox-toast>` of its own (`toast.ts`, shadow, fixed at the bottom centre, an x icon button to dismiss) fed by a `ToastFeed` (`toast-feed.ts`): `error(text, action?)` for an action's error ("" when the next one succeeds or a reload is fine; `action` puts a button next to it, FOX-344: a runner that refused a command because it does not know this browser), `failure(text)` for a background load (the chat's list) and a failed Make draft (FOX-295: it outlives the reloads that clear `error`; the next Make draft pressed clears it), form problems by event; `outcome(text, tone)` (FOX-205) for how a small action ended: it covers the other messages, which show again after it; `good` goes by itself after 2 s, `bad` stays until dismissed, and a newer error or form problem drops either (only the code block copy uses it, see 「Copy a code block」 in `.claude/rules/web-chat.md`; other actions say nothing on success); `reconnecting(on)` (FOX-276, Chat only) says 「Reconnecting…」 (tone `info`) while the page's hub link is down; priority reconnecting > outcome > action error > form problem > load failure. No tab writes its own toast or error line.
 - **Tests.** Front-end behavior is tested in a real browser with Playwright (the #24 fixture, `runner/test/fixtures/browser.ts`; see Browser e2e).
 
+## 連結（FOX-390）
+
+app.css 的 `:where(a)` 規則是每個連結的基本樣式，新連結不加 class 就對：字色 `--accent`（跟著主題，看過的不變色），平常沒有底線，滑鼠移上去才有；鍵盤焦點 2px `--accent` 外框。
+
+- `:where()` 沒有權重：不像文字連結的（`nav.tabs a`、`.followups-entry`、`a.repo-card`）自己寫 `color` 和 `text-decoration: none` 就蓋得過，hover 也不會冒出底線。別把它改成 `a { … }`，文字連結也別在別處再寫顏色或底線。
+- 只包住 `<fox-tag>` 的連結 hover 也看不到底線：標籤是 inline-block，底線不會畫到它上面。
+- `a.link` 只多了左右 4px 的間距和靠左，顏色與底線同基本樣式。
+
 ## 按鈕（FOX-84）
 
 原生 `<button>`，不做 shadow 元件（為什麼見 `.claude/refs/web-components.md` 的「按鈕不做 shadow」）。外觀集中在 app.css 的按鈕區塊（`/* === 按鈕 === */` 到 `/* === 按鈕 end === */`），按鈕用下面的變體 class 選外觀。
 
 - 變體：預設（不加 class）、`primary`、`danger`、`link`、`small`、`icon`、`row`、`plain`。可以疊（`small danger`）。
-  - 幽靈／外框式（FOX-110）：預設：一般按鈕，透明底＋細框（`--control-line`），hover 才有淡底（`--hover`）。`primary`：主要動作，全站唯一實心的按鈕（較深的 `--accent-strong` 底＋`--on-accent` 字，對比 ≥ 4.5:1）。`danger`：透明底＋紅字紅框（確認封存之類），hover 是淡紅底（`--bad-tint`）。`link`：像連結的文字按鈕（`a.link` 同款）。
+  - 幽靈／外框式（FOX-110）：預設：一般按鈕，透明底＋細框（`--control-line`），hover 才有淡底（`--hover`）。`primary`：主要動作，全站唯一實心的按鈕（較深的 `--accent-strong` 底＋`--on-accent` 字，對比 ≥ 4.5:1）。`danger`：透明底＋紅字紅框（確認封存之類），hover 是淡紅底（`--bad-tint`）。`link`：像連結的文字按鈕（主題色、一直有底線；連結見上面「連結」）。
   - `small`：列與標題旁的小按鈕（收掉、封存、中斷、撤回、全部封存…、worker 摺疊、展開其餘）。`icon`：只有圖示、沒有文字的按鈕（縮圖的移除、重新整理、附加圖片，FOX-88；返回清單，FOX-273，疊 `small` 讓它跟有字的小按鈕一樣大）；一定要帶 `aria-label`；疊在縮圖上的（`.thumb-box` 裡）有 `--panel` 底，不然淺色圖上看不到。`row`：對話列表與工單列表的整列按鈕（靠左、透明框線；選中加 `active`，未讀加 `unread-done`／`unread-ask` 閃爍）。`plain`：看起來就是一般文字（字色跟著外層、無框、無底線、無 padding；FOX-103 `<fox-table>` 的表頭排序鈕與展開列的列首鈕）。
   - 開著的切換鈕（`aria-pressed="true"`，如動畫的 Slow，FOX-293）是狀態不是變體，樣式在區塊裡；`plain` 的切換鈕（頁首 logo，FOX-318）不顯示狀態。
   - 分頁列的樣式與它的 `active`（accent 框與字＋淡 accent 底 `--accent-tint`，hover 稍濃 `--accent-tint-hover`，不實心）寫在區塊裡的 `nav.tabs a`，不算變體（分頁是長得像 `icon` 按鈕的連結，FOX-306）。
-  - 鍵盤焦點：每顆按鈕（與 `a.link`）在 `:focus-visible` 時畫 2px `--accent` 外框，滑鼠點擊不畫（`plain` 畫在框內，offset -2px）；輸入框、下拉、textarea 同色同寬的外框，畫在框內（offset -1px，區塊外）。輸入框與下拉（含 `<fox-multi-select>` 的框）的框線也是 `--control-line`、圓角 8px，和按鈕一致。
+  - 鍵盤焦點：每顆按鈕（與每個連結）在 `:focus-visible` 時畫 2px `--accent` 外框，滑鼠點擊不畫（`plain` 畫在框內，offset -2px）；輸入框、下拉、textarea 同色同寬的外框，畫在框內（offset -1px，區塊外）。輸入框與下拉（含 `<fox-multi-select>` 的框）的框線也是 `--control-line`、圓角 8px，和按鈕一致。
 - 區塊外的規則對按鈕只設版面（margin、flex、對齊、position、display…）；padding、字級／font、底色、框線、字色、圓角只在區塊裡設。按鈕上其他 class（`close`、`reassign`…）只當定位或版面用，不帶外觀。新外觀先想能不能用現有變體；真的要新變體，改本行、區塊與檢查一起改。`hub/test/web-rules.ts` 的 `checkButtonStyles`／`checkButtonClasses`（`hub/test/web-buttons.e2e.ts`）檢查這兩條，變體清單就讀本節「變體：」這一行。
 - 忙碌約定：按鈕送出請求後到回應前是忙碌的：`aria-busy="true"`＋`disabled`（按下當下就設，不延遲）；區塊對 `button[aria-busy="true"]` 畫 CSS 轉圈（字留著但透明，寬度不跳），結束後拿掉 `aria-busy`、`disabled` 回到按下前的值。失敗沒有另外的外觀：按鈕還原，錯誤照舊由 toast 說（FOX-86：分頁的 `<fox-toast>`）。
 - 會送請求到 hub／runner 的按鈕一定要用忙碌約定：

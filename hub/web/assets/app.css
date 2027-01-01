@@ -103,6 +103,10 @@ body {
 	color: var(--text);
 	font: 15px/1.55 system-ui, -apple-system, "Noto Sans TC", sans-serif;
 }
+/* Every link; :where() so any place's own rule wins. */
+:where(a) { color: var(--accent); text-decoration: none; }
+:where(a:hover) { text-decoration: underline; }
+:where(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Installed, the page reaches under the status bar and the gesture bar (viewport-fit=cover): keep everything clear of them (FOX-137). */
 fox-app {
 	display: flex; flex-direction: column; height: 100dvh;
@@ -147,12 +151,13 @@ button, nav.tabs a {
 }
 button:not(.link, .primary, .plain, .danger):hover:not(:disabled), nav.tabs a:hover { background: var(--hover); }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, a.link:focus-visible, nav.tabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 button.primary:hover:not(:disabled) { background: var(--accent-strong-hover); border-color: var(--accent-strong-hover); }
 button.danger { color: var(--bad); border-color: var(--bad); }
 button.danger:hover:not(:disabled) { background: var(--bad-tint); }
-button.link, a.link { background: none; border: none; color: var(--accent); padding: 0 4px; text-decoration: underline; width: auto; justify-self: start; text-align: left; }
+button.link { background: none; border: none; color: var(--accent); text-decoration: underline; width: auto; text-align: left; }
+button.link, a.link { padding: 0 4px; justify-self: start; }
 /* Plain text (FOX-103): a table header's sort button, a row's expand button. */
 button.plain { background: none; border: none; border-radius: 0; color: inherit; padding: 0; text-align: start; }
 button.plain:focus-visible { outline-offset: -2px; }
@@ -176,7 +181,7 @@ button.row.unread-done, button.row.unread-ask { animation: fox-unread 1.6s ease-
 	button.row.unread-done, button.row.unread-ask { animation: none; background: var(--blink); }
 }
 /* The tab bar and its open tab: links (FOX-306) that look like icon buttons, not a variant of their own. */
-nav.tabs a { padding: 4px 12px; font-size: 16px; line-height: 1.6; text-align: center; border-color: transparent; }
+nav.tabs a { padding: 4px 12px; font-size: 16px; line-height: 1.6; text-align: center; text-decoration: none; border-color: transparent; }
 @media (max-width: 760px) { nav.tabs a { padding-inline: 0; } }
 /* The open tab, and a toggle that is on (FOX-293); a plain one, the header's logo, shows no state (FOX-318). */
 button:where(:not(.plain))[aria-pressed="true"], nav.tabs a.active { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
@@ -424,7 +429,6 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 /* A link that looks like the column's rows (button.row, FOX-367). */
 .followups-entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--text); text-decoration: none; }
 .followups-entry:hover { background: var(--hover); }
-.followups-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .followups-entry[aria-current="page"] { border-color: var(--accent); background: var(--accent-tint); }
 .followups-entry .count { font-size: 12px; }
 .followup-list, .followup-repo { display: grid; gap: 10px; min-width: 0; }
@@ -533,7 +537,6 @@ fox-test-places td .sub { max-inline-size: 22rem; margin-inline: auto; white-spa
 .repos .runner-card { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 a.repo-card { color: inherit; text-decoration: none; }
 a.repo-card:hover { border-color: var(--accent); }
-a.repo-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .repo-card fox-tag { font-size: 12px; }
 .repos .repo-line { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .repos .repo-basic h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
@@ -649,7 +652,6 @@ dialog.runner-dialog .runner-head > button.icon { margin-left: auto; }
 .md .al-center { text-align: center; }
 .md .al-right { text-align: right; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: .8em 0; }
-.md a { color: var(--accent); }
 .md p.md-raw { white-space: pre-wrap; }
 
 /* Edit / Write diffs (FOX-11, <fox-diff>). */
