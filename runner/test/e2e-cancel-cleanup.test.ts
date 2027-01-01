@@ -174,6 +174,7 @@ describe("cancelling a ticket cleans up its sessions, worktrees and branches (FO
 		const w = await freshWorld();
 		await upRunner(w, "nova");
 		const { id, sid, wt, branch } = await handedIn(w, "刪除被拒");
+		git(w.up, "config", "core.hooksPath", join(w.up, "hooks"));
 		const hook = join(w.up, "hooks", "pre-receive");
 		await writeFile(
 			hook,

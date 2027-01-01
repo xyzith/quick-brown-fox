@@ -83,6 +83,7 @@ test("the runner is killed once its squash is on fox-sync, before it said so, an
 	const landed = join(w.dir, "landed");
 	const hold = join(w.dir, "hold");
 	await writeFile(hold, "");
+	git(w.up, "config", "core.hooksPath", join(w.up, "hooks"));
 	await putFile(
 		join(w.up, "hooks", "post-receive"),
 		`#!/usr/bin/env bash

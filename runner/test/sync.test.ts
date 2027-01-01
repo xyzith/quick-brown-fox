@@ -350,6 +350,7 @@ describe("initRepo (FOX-182)", () => {
 
 	test("a failed push removes the new dir", async () => {
 		const url = bare("hooked");
+		git(url, "config", "core.hooksPath", join(url, "hooks"));
 		await writeFile(join(url, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", {
 			mode: 0o755,
 		});

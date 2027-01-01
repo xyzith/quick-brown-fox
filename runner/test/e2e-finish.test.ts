@@ -438,6 +438,7 @@ describe("any runner finishes its own tickets (FOX-68)", () => {
 	 * main moved (another runner's 驗收 got there first), so it is refused.
 	 */
 	async function raceHook(w: World, clone: string) {
+		git(clone, "config", "core.hooksPath", join(clone, ".git/hooks"));
 		const hook = join(clone, ".git/hooks/pre-push");
 		const before = upMain(w);
 		await writeFile(
