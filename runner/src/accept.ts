@@ -1,6 +1,8 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, open, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, open, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { type ArtifactPaths, MAX_MERGE_FILES, type Squash } from "@fox/shared";
 import { gitArgs } from "./git-hooks.ts";
@@ -618,10 +620,23 @@ export async function runDeploy(
 	return { ok: code === 0, code, tail, log };
 }
 
+/** How much of a script's output runLogged returns (the last bytes). */
+const OUT_BYTES = 20_000;
+
+/**
+ * How long after a script's end its output may still be on its way to the
+ * log. Short: what it left running may write meanwhile, and would push the
+ * script's own last lines out of the tail.
+ */
+const DRAIN_MS = 500;
+
 /**
  * Runs a script (`bin args`) in a process group of its own, its
  * output in `log`: the exit code (null = killed at `timeoutMs`, or never
- * started) and the last of the output.
+ * started) and the last of the output. Over when the script itself ends:
+ * what it leaves running goes on, and can write as long as it likes, since a
+ * `cat` of its own, not this process, takes the output to the log. (The log
+ * itself as stdout would be emptied by a script's `> /dev/stderr`.)
  */
 export async function runLogged(
 	o: Boxed & {
@@ -633,37 +648,55 @@ export async function runLogged(
 	},
 ): Promise<{ code: number | null; out: string }> {
 	const { what, cwd, bin, args, env, log, timeoutMs } = o;
-	const fh = await open(log, "w", 0o600);
-	let out = "";
-	const code = await new Promise<number | null>((resolve) => {
-		const child = spawn(bin, args, {
-			cwd,
-			env,
-			stdio: ["ignore", "pipe", "pipe"],
+	// A new file: what an earlier run left behind may still write to its own.
+	await rm(log, { force: true });
+	const fh = await open(log, "a+", 0o600);
+	try {
+		let note = "";
+		// In its own group: the timeout's kill must not cut the output short.
+		const sink = spawn("cat", [], {
+			stdio: ["pipe", fh.fd, fh.fd],
 			detached: true,
 		});
-		const take = (b: Buffer) => {
-			out = (out + b.toString()).slice(-20_000);
-			void fh.write(b);
-		};
-		child.stdout.on("data", take);
-		child.stderr.on("data", take);
-		const timer = setTimeout(() => {
-			out += `\n(${what} timed out after ${timeoutMs / 60_000} min)`;
-			try {
-				if (child.pid) process.kill(-child.pid, "SIGKILL");
-			} catch {}
-		}, timeoutMs);
-		child.once("error", (e) => {
-			out += `\n${e.message}`;
-			clearTimeout(timer);
-			resolve(null);
+		sink.unref();
+		const { stdin } = sink;
+		if (!stdin) throw new Error(`no pipe to the log ${log}`);
+		const drained = once(sink, "close").catch(() => {});
+		const code = await new Promise<number | null>((resolve) => {
+			const child = spawn(bin, args, {
+				cwd,
+				env,
+				stdio: ["ignore", stdin, stdin],
+				detached: true,
+			});
+			// The script has its copies; with this one open `cat` would never end.
+			stdin.destroy();
+			const timer = setTimeout(() => {
+				note = `\n(${what} timed out after ${timeoutMs / 60_000} min)`;
+				try {
+					if (child.pid) process.kill(-child.pid, "SIGKILL");
+				} catch {}
+			}, timeoutMs);
+			const end = (c: number | null) => {
+				clearTimeout(timer);
+				resolve(c);
+			};
+			child.once("error", (e) => {
+				note += `\n${e.message}`;
+				end(null);
+			});
+			child.once("exit", end);
 		});
-		child.once("close", (c) => {
-			clearTimeout(timer);
-			resolve(c);
+		// At once, unless something left running still holds the output.
+		await Promise.race([drained, sleep(DRAIN_MS)]);
+		const { size } = await fh.stat();
+		const { buffer, bytesRead } = await fh.read({
+			buffer: Buffer.alloc(OUT_BYTES),
+			position: Math.max(0, size - OUT_BYTES),
 		});
-	});
-	await fh.close();
-	return { code, out: out.trim() };
+		const out = buffer.toString("utf8", 0, bytesRead) + note;
+		return { code, out: out.trim() };
+	} finally {
+		await fh.close();
+	}
 }

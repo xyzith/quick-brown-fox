@@ -437,6 +437,92 @@ describe("accept: deploy script (FOX-128: the text from the repo settings)", () 
 		assert.ok(!r.ok);
 		assert.match(r.tail, /timed out/);
 	});
+
+	test("a deploy that runs too long ends though it left a process in a group of its own, which lives on", async () => {
+		const { dir } = repo();
+		const r = await runDeploy(
+			dir,
+			// It says its pid itself: by then it is in its own group.
+			"setsid bash -c 'echo left $$; exec sleep 30' &\nsleep 30\n",
+			9,
+			join(root, `logs${n++}`),
+			3000,
+		);
+		const pid = Number(/left (\d+)/.exec(r.tail)?.[1]);
+		assert.ok(pid, r.tail);
+		// Throws when it is gone.
+		process.kill(pid, "SIGKILL");
+		assert.ok(!r.ok && r.code === null);
+		assert.match(r.tail, /timed out/);
+	});
+
+	test("all the output is in the log, also what a helper passes on late or what came before a write to /dev/stderr", async () => {
+		const { dir } = repo();
+		const r = await runDeploy(
+			dir,
+			`exec > >(all=$(cat); sleep 0.1; echo "$all") 2>&1
+seq 200000
+echo cause
+echo more > /dev/stderr
+echo broke
+exit 4
+`,
+			9,
+			join(root, `logs${n++}`),
+		);
+		assert.equal(r.code, 4);
+		assert.match(r.tail, /cause\n(.*\n)?broke$/);
+		assert.match(readFileSync(r.log, "utf8"), /^1\n2\n.*\n200000\ncause\n/s);
+		const plain = await runDeploy(
+			dir,
+			"seq 200000\necho cause\necho more > /dev/stderr\necho broke\nexit 4\n",
+			9,
+			join(root, `logs${n++}`),
+		);
+		assert.match(
+			readFileSync(plain.log, "utf8"),
+			/^1\n2\n.*\n200000\ncause\n.*broke\n$/s,
+		);
+	});
+
+	test("a failed deploy's own error is in the tail though what it left running keeps writing", async () => {
+		const { dir } = repo();
+		const r = await runDeploy(
+			dir,
+			`(while :; do echo noise; sleep 0.1; done) &
+echo $! > pid
+echo cause
+exit 5
+`,
+			9,
+			join(root, `logs${n++}`),
+		);
+		process.kill(Number(readFileSync(join(dir, "pid"), "utf8")), "SIGKILL");
+		assert.equal(r.code, 5);
+		assert.match(r.tail, /cause/);
+	});
+
+	test("what an earlier deploy of the ticket left running does not write into the next one's log", async () => {
+		const { dir } = repo();
+		const logs = join(root, `logs${n++}`);
+		const go = join(dir, "go");
+		const gone = join(dir, "gone");
+		await runDeploy(
+			dir,
+			`(until [ -e ${go} ]; do sleep 0.05; done; echo stale; touch ${gone}) &\n`,
+			9,
+			logs,
+		);
+		const r = await runDeploy(
+			dir,
+			`echo first; touch ${go}; until [ -e ${gone} ]; do sleep 0.05; done; echo last\n`,
+			9,
+			logs,
+			10_000,
+		);
+		assert.ok(r.ok);
+		assert.equal(readFileSync(r.log, "utf8"), "first\nlast\n");
+	});
 });
 
 describe("checkMerge (#34): a trial merge that changes nothing", () => {
