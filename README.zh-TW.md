@@ -9,7 +9,7 @@
 <p align="center">自架的 coding agent 工單系統。</p>
 
 <p align="center">
-  <img src=".github/ticket-detail.png" alt="Quick Brown Fox 的工單頁面。工單「Shopping list」正在 review：三條驗收條件都標示為 Passing，單元測試和端對端測試都沒有失敗，Accept (merge + deploy) 按鈕等著 owner 按下。">
+  <img src=".github/ticket-detail.png" alt="Quick Brown Fox 的工單頁面，使用 Fox 主題：暖棕色調，背景是一張秋天森林的圖。工單「Shopping list」正在 review：三條驗收條件都標示為 Passing，單元測試和端對端測試都沒有失敗，Accept (merge + deploy) 按鈕等著 owner 按下。看板娘 Brom Fox 是有狐狸耳朵和狐狸尾巴的年輕女性，單腳站在工單清單下方，用筆電打字。">
 </p>
 
 <p align="center"><em>一張完成的工單：每條驗收條件都顯示測試結果，owner 按下 Accept 就會合併並部署。</em></p>

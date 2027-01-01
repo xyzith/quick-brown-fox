@@ -9,7 +9,7 @@
 <p align="center">A self-hosted ticket system for coding agents.</p>
 
 <p align="center">
-  <img src=".github/ticket-detail.png" alt="A ticket's page in Quick Brown Fox. The ticket Shopping list is in review: its three acceptance criteria are each marked Passing, the unit and end-to-end tests have no failures, and the Accept (merge + deploy) button waits for the owner.">
+  <img src=".github/ticket-detail.png" alt="A ticket's page in Quick Brown Fox, in the Fox theme: warm browns over a picture of an autumn forest. The ticket Shopping list is in review: its three acceptance criteria are each marked Passing, the unit and end-to-end tests have no failures, and the Accept (merge + deploy) button waits for the owner. The mascot Brom Fox, a young woman with fox ears and a fox tail, stands on one leg below the ticket list, typing on a laptop.">
 </p>
 
 <p align="center"><em>A finished ticket: each acceptance criterion shows its test result, and the owner presses Accept to merge and deploy the work.</em></p>
