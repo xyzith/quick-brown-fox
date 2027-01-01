@@ -172,9 +172,9 @@ For a finished picture; the picture is not drawn again. Steps:
 
 The shadow on the ground is no part of the character: no picture, cell or piece has one, and drawing prompts forbid it. The program that shows the character (the page) draws it from numbers, so one shadow fits every movement and follows the ground. An art ticket hands over the pictures without it; the code of the page is needed for the shadow.
 
-- A flat dark ellipse, half transparent with a slightly soft edge, behind the character, its middle at the height of the soles. It takes no clicks.
-- Give each stance its own width and middle. Standing: a little wider than the feet. Sitting: wider, a little more than the whole seated figure with legs and tail, its middle under the figure, which may differ by direction.
-- Sitting down and standing up: it goes from one size to the other in exactly the time those cells take.
+- A flat dark ellipse, half transparent with a slightly soft edge, behind the character, its middle at the height of the soles; higher when it sits (next point). It takes no clicks.
+- Give each stance its own width and middle. Standing: a little wider than the feet. Sitting: wider, a little more than the whole seated figure with legs and tail, its middle under the figure, which may differ by direction. Its middle is also higher than when standing: at the height where the legs lie on the ground, so that legs, shoes and tail rest on it. Seated, only the tips of the shoes reach the line of the soles; a shadow left on that line lies below the legs and the character seems to float.
+- Sitting down and standing up: it goes from one size, place and height to the other in exactly the time those cells take.
 - Walking and running: the standing one, moved in the same steps as the character, under the feet. In the cells of the run with both feet off the ground it is smaller and fainter (three quarters of the size and half as dark worked), and full again in the cell of the landing. A walk has no such cells. Starting, braking, stopping and turning keep the standing one, under the feet.
 - Keep one and the same shadow through all changes of movement, or it flickers. With reduced motion it stays and changes size at once.
 - The owner accepted this as it was built; no other look was compared. Never tried: a shadow in the shape of the character, one that follows a light, and a jump.

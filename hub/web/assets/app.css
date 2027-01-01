@@ -715,20 +715,22 @@ fox-mascot .mascot canvas { position: absolute; inset: 0; width: 100%; height: 1
 /*
  * Her shadow on the ground (FOX-337), behind her. Lengths are px of her 560x800
  * pictures: under both feet when she stands, under all of her, tail included,
- * when she sits. mascot.ts says how long it takes from one to the other, and
- * moves it with her. None while her box is still empty.
+ * when she sits. Its middle is --up from the bottom: the line of her soles, and
+ * higher when she sits, where her legs lie on the ground. mascot.ts says how
+ * long it takes from one to the other, and moves it with her. None while her
+ * box is still empty.
  */
 fox-mascot .mascot-shadow {
-	--at: 305; --wide: 220; --high: 44; --shade: 0.55;
+	--at: 305; --up: 10; --wide: 220; --high: 44; --shade: 0.55;
 	position: absolute;
 	left: calc((var(--at) - var(--wide) / 2) / 560 * 100%); width: calc(var(--wide) / 560 * 100%);
-	bottom: calc((10 - var(--high) / 2) / 800 * 100%); height: calc(var(--high) / 800 * 100%);
+	bottom: calc((var(--up) - var(--high) / 2) / 800 * 100%); height: calc(var(--high) / 800 * 100%);
 	border-radius: 50%; background: var(--ground-shadow); opacity: var(--shade); filter: blur(2px);
 	transition: 0s linear; transition-property: left, width, bottom, height;
 }
 fox-mascot .mascot-shadow:has(+ :empty) { display: none; }
-fox-mascot .mascot-shadow[data-sits="left"] { --at: 295; --wide: 375; --high: 56; }
-fox-mascot .mascot-shadow[data-sits="right"] { --at: 210; --wide: 375; --high: 56; }
+fox-mascot .mascot-shadow[data-sits="left"] { --at: 290; --up: 28; --wide: 385; --high: 60; }
+fox-mascot .mascot-shadow[data-sits="right"] { --at: 230; --up: 35; --wide: 400; --high: 60; }
 /*
  * One cell of the sheets she moves with; mascot.ts puts them in as backgrounds,
  * plays them and moves her. She stands 479/512 of a cell tall, 722/800 of her
