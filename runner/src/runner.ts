@@ -978,6 +978,7 @@ export class Runner {
 					planner,
 					planConcept,
 					deployScript,
+					triage,
 					concept,
 					ticket,
 					images,
@@ -1005,7 +1006,7 @@ export class Runner {
 				const listed = ticket
 					? undefined
 					: repoAtDir(dir, this.repos.list, this.repos.root);
-				if (deployScript && !listed)
+				if ((deployScript || triage) && !listed)
 					throw new Error(`${cwd} is not a listed repo`);
 				const clone = listed && (await this.repos.cloneProblem(listed.name));
 				if (clone) throw new Error(clone);
@@ -1019,11 +1020,12 @@ export class Runner {
 							planner,
 							planConcept,
 							deployScript: deployScript ? listed?.name : undefined,
+							triage: triage ? listed?.name : undefined,
 							images,
 							agent,
 						});
 				this.log(
-					`session ${sessionId} in ${cwd}${worktree ? " (worktree)" : ""}${manager ? " (manager)" : ""}${planner ? " (planner)" : ""}${deployScript ? " (deploy script)" : ""}`,
+					`session ${sessionId} in ${cwd}${worktree ? " (worktree)" : ""}${manager ? " (manager)" : ""}${planner ? " (planner)" : ""}${deployScript ? " (deploy script)" : ""}${triage ? " (triage)" : ""}`,
 				);
 				await this.broadcast("session.created", { sessionId, cwd });
 				return { sessionId };

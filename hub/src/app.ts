@@ -13,6 +13,7 @@ import {
 	NOT_CONCEPT_SESSION,
 	NOT_DEPLOY_SESSION,
 	parseDailyResult,
+	parseFollowupRef,
 	parsePlannerReport,
 	parseRunnerUsage,
 	parseTicketId,
@@ -28,6 +29,7 @@ import {
 	type TicketOpFrame,
 	type TicketRef,
 	type TicketStatus,
+	TRIAGE_OPS,
 	ticketRef,
 	withoutImages,
 } from "@fox/shared";
@@ -268,6 +270,13 @@ export function createApp({
 						t.status !== "cancelled",
 				)
 				.map((t) => t.id);
+	/** The tickets of these followups changed: a draft was linked to them. */
+	const followupsChanged = (refs: unknown) => {
+		for (const ref of Array.isArray(refs) ? refs : []) {
+			const at = parseFollowupRef(ref);
+			if (at) relay.ticketChanged(at.ticket);
+		}
+	};
 	if (tickets)
 		relay.onTicket = (f, from) => {
 			if (f.op === "draft.create") {
@@ -278,6 +287,7 @@ export function createApp({
 				daily.drafted(f.session, t.id);
 				weekly.drafted(f.session, t.id);
 				relay.ticketChanged(t.id);
+				followupsChanged(f.args.followups);
 				const origin = tickets.followupDrafted(f.session, t.id);
 				if (origin !== undefined) relay.ticketChanged(origin);
 				return t;
@@ -348,6 +358,13 @@ export function createApp({
 			if (f.op === "draw.agents") return { agents: relay.drawAgents(from) };
 			// FOX-109: a session reading the list; `ticket` is its own, if any.
 			if (f.op === "list") return tickets.sessionList(f.args, f.ticket);
+			if (f.op === "followup.list")
+				return tickets.sessionFollowups(f.args, f.ticket);
+			if (TRIAGE_OPS.includes(f.op)) {
+				const t = tickets.triageFollowup(f.session, f.args.repo, f.op, f.args);
+				relay.ticketChanged(t.id);
+				return t;
+			}
 			if (f.ticket === undefined) throw new TicketError("needs a ticket id");
 			// The runner's own (#54): sessions cannot send them.
 			if (
@@ -425,6 +442,11 @@ export function createApp({
 				return {};
 			}
 			if (f.op === "start" || f.op === "refuse") gate.release(f.ticket, from);
+			if (f.op === "followup.seen") {
+				const t = tickets.followupSeen(f.ticket, f.session, f.args);
+				relay.ticketChanged(t.id);
+				return t;
+			}
 			// FOX-312: a blocker's (or artifact's) pictures come in frames before it.
 			if (f.op === "blocker.image") {
 				tickets.addBlockerImage(f.ticket, f.args);
@@ -452,6 +474,7 @@ export function createApp({
 										})
 									: tickets.sessionOp(f.ticket, f.session, f.op, f.args);
 			if (f.op !== "show" && f.op !== "ref") relay.ticketChanged(f.ticket);
+			if (f.op === "draft.update") followupsChanged(f.args.followups);
 			return r;
 		};
 	/** The owner switched `repo` to the Claude cloud. */
@@ -1400,6 +1423,7 @@ function ticketApi(
 				})),
 			}),
 			artifacts: store.shownArtifacts(ticket),
+			fromFollowups: store.followupsInto(id),
 		});
 	});
 	// FOX-340: a picture of the blocker or an artifact. Its address holds its
@@ -1512,6 +1536,17 @@ function ticketApi(
 					idOf(c.req.param("id")),
 					c.req.param("mid"),
 					"user",
+				),
+			),
+		}),
+	);
+	api.post("/:id/followups/:fid", async (c) =>
+		c.json({
+			ticket: changed(
+				store.setFollowup(
+					idOf(c.req.param("id")),
+					c.req.param("fid"),
+					await body(c),
 				),
 			),
 		}),

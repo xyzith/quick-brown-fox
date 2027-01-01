@@ -18,7 +18,13 @@ import "./pair.ts";
 import "./repos-tab.ts";
 import "./runner-status.ts";
 import { fetchRepos, LS, reloadRepos } from "./repos.ts";
-import { navigate, type Route, readRoute, routeHash } from "./router.ts";
+import {
+	navigate,
+	type Route,
+	readRoute,
+	routeHash,
+	tabHash,
+} from "./router.ts";
 import type { FoxRunners } from "./runners.ts";
 import "./runners.ts";
 import { TAB_NAMES, type Tab, tabButton } from "./tab-button.ts";
@@ -209,14 +215,13 @@ class FoxApp extends HTMLElement {
 	/** Hand the route to its tab (only once paired: a session is not opened before). */
 	#applyRoute() {
 		const r = this.#route;
-		// The Concepts button always means its list.
-		if (r.tab !== "concepts") this.#last.set(r.tab, routeHash(r));
+		this.#last.set(r.tab, tabHash(r));
 		if (this.#view === "ready") {
 			if (r.tab === "chat") {
 				this.#chat.show(r.session, r.compose);
 				// Offline: #onStatus refreshes once a runner is back.
 				if (this.#conn.anyOnline) void this.#chat.refresh();
-			} else if (r.tab === "tickets") this.#tickets.show(r.ticket);
+			} else if (r.tab === "tickets") this.#tickets.show(r.ticket, r.followups);
 			else if (r.tab === "repos") this.#panes.repos.show(r.repo);
 			else if (r.tab === "concepts") this.#panes.concepts.show(r.concept);
 			else void this.#panes[r.tab].load();

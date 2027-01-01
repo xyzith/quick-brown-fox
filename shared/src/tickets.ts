@@ -181,6 +181,42 @@ export const isFollowupKind = (v: unknown): v is FollowupKind =>
 	FOLLOWUP_KINDS.includes(v as FollowupKind);
 
 /**
+ * severe = harms data, permissions, signing or quota, leaves the ticket flow
+ * stuck, or gives a wrong result in ordinary use; later = everything else.
+ */
+export type FollowupSeverity = "severe" | "later";
+
+export const FOLLOWUP_SEVERITIES: readonly FollowupSeverity[] = [
+	"severe",
+	"later",
+];
+
+export const isFollowupSeverity = (v: unknown): v is FollowupSeverity =>
+	FOLLOWUP_SEVERITIES.includes(v as FollowupSeverity);
+
+/** A later ticket session met the same problem. */
+export interface FollowupSeen {
+	ticket: number;
+	/** The session. */
+	by: string;
+	at: string;
+	/** What happened this time. */
+	note: string;
+}
+
+/** Why a followup is not open though nobody made a ticket of it. */
+export interface FollowupClosed {
+	/** acceptable = known, and the owner decided not to fix it. */
+	as: "fixed" | "acceptable" | "merged";
+	/** merged: the followup that stands for it (FOX-7/F2). */
+	into?: string;
+	reason?: string;
+	/** "user" or the triage session. */
+	by: string;
+	at: string;
+}
+
+/**
  * Something a ticket session found out of the ticket's scope and left for
  * the owner to turn into a ticket of its own (or not). Not part of the spec.
  */
@@ -205,6 +241,15 @@ export interface Followup {
 	 * first draft still counts if it is resumed.
 	 */
 	planClosed?: boolean;
+	/** Absent = from before followups were graded, or not graded yet. */
+	severity?: FollowupSeverity;
+	/** What happens because of it in ordinary use. */
+	effect?: string;
+	/** What a triage session said about its grade, e.g. which part decided it. */
+	gradeReason?: string;
+	seen?: FollowupSeen[];
+	/** Marked fixed or acceptable, or merged into another; its text stays. */
+	closed?: FollowupClosed;
 }
 
 /** Followup `fid` of a ticket, if it has one. */
@@ -225,6 +270,9 @@ export const followupFree = (f: Followup): boolean =>
 
 /** At most this many followups per ticket (each is in every list fetch). */
 export const MAX_FOLLOWUPS = 50;
+
+/** At most this many times one followup is recorded as met again. */
+export const MAX_SEEN = 100;
 
 /** A ticket's followups; a ticket from an older hub has none. */
 export const followupsOf = (t: { followups?: unknown }): Followup[] =>

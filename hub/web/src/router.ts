@@ -1,7 +1,7 @@
 /**
  * The page's hash routes (FOX-27): `#/chat`, `#/chat/new` (the New chat
  * form, FOX-139), `#/chat/<sessionId>`,
- * `#/tickets`, `#/tickets/FOX-<id>`, `#/runners`, `#/daily` (FOX-70), `#/usage` (FOX-98),
+ * `#/tickets`, `#/tickets/FOX-<id>`, `#/tickets/followups` (FOX-362), `#/runners`, `#/daily` (FOX-70), `#/usage` (FOX-98),
  * `#/repos`, `#/repos/<name>` (FOX-128), `#/concepts`, `#/concepts/<id>`
  * (FOX-138). `<fox-app>` parses
  * `location.hash` and hands the result to the tab; clicks write it back
@@ -16,7 +16,7 @@ import { parseTicketId, ticketRef } from "../../../shared/src/index.ts";
 
 export type Route =
 	| { tab: "chat"; session?: string; compose?: true }
-	| { tab: "tickets"; ticket?: number }
+	| { tab: "tickets"; ticket?: number; followups?: true }
 	| { tab: "runners" }
 	| { tab: "daily" }
 	| { tab: "usage" }
@@ -33,6 +33,7 @@ export function parseRoute(hash: string): Route {
 		}
 	});
 	if (tab === "tickets") {
+		if (arg === "followups") return { tab, followups: true };
 		const ticket = arg ? parseTicketId(arg) : undefined;
 		return ticket === undefined ? { tab } : { tab, ticket };
 	}
@@ -49,6 +50,7 @@ export function routeHash(r: Route): string {
 		return r.repo ? `#/repos/${encodeURIComponent(r.repo)}` : "#/repos";
 	if (r.tab === "concepts")
 		return r.concept === undefined ? "#/concepts" : `#/concepts/${r.concept}`;
+	if (r.tab === "tickets" && r.followups) return "#/tickets/followups";
 	if (r.tab === "tickets")
 		return r.ticket === undefined
 			? "#/tickets"
@@ -58,6 +60,15 @@ export function routeHash(r: Route): string {
 	if (r.compose) return "#/chat/new";
 	return r.session ? `#/chat/${encodeURIComponent(r.session)}` : "#/chat";
 }
+
+/**
+ * Where a tab's button goes once `r` was open: back to it, but Concepts, and
+ * Tickets after the follow-ups, always to their list.
+ */
+export const tabHash = (r: Route): string =>
+	r.tab === "concepts" || (r.tab === "tickets" && r.followups)
+		? routeHash({ tab: r.tab })
+		: routeHash(r);
 
 /**
  * The address's route, for `<fox-app>` on load and on `hashchange`. A ticket
@@ -76,6 +87,7 @@ export function readRoute(): Route {
 
 export const ticketHref = (id: number) =>
 	routeHash({ tab: "tickets", ticket: id });
+export const followupsHref = routeHash({ tab: "tickets", followups: true });
 export const sessionHref = (id: string) =>
 	routeHash({ tab: "chat", session: id });
 export const conceptHref = (id: number) =>

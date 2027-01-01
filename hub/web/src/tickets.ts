@@ -7,17 +7,21 @@ import type {
 } from "../../../shared/src/index.ts";
 import {
 	approvalNote,
-	followupFree,
 	followupOf,
 	followupPrompt,
+	followupViewsOf,
 	imagesHash,
 	overruleNotes,
+	plannedIn,
 	ticketRef,
+	triagePrompt,
 	withAnswerImages,
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
 import { copyCodeOnClick, copyText } from "./code-copy.ts";
 import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
+import "./followups.ts";
+import type { FoxFollowups } from "./followups.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 import { rememberRepo, repoCwd, type Store } from "./repos.ts";
 import { navigate, routeHash } from "./router.ts";
@@ -39,7 +43,8 @@ type Mode =
 	| { m: "list" }
 	| { m: "view"; id: number }
 	| { m: "edit"; id: number }
-	| { m: "new" };
+	| { m: "new" }
+	| { m: "followups" };
 
 const INTRO =
 	"Press + New ticket and say what you want: a planner talks it through with you and writes a draft with a story and acceptance criteria. Once approved (signed by this device), auto-start picks the highest priority first, then the earliest approved; you can also press Start. If the spec changed after approval, the runner refuses to start it. Progress, blockers, decisions made for you and test results are recorded on the ticket.";
@@ -49,8 +54,9 @@ const INTRO =
  * is the only source of truth) and which pane shows: the list
  * (<fox-ticket-list>) on the left, and on the right a ticket
  * (<fox-ticket-detail>), the draft editor (<fox-ticket-form>) or ＋ 新工單
- * (<fox-ticket-new>). The page sets `conn` and `store`, calls `show(id?)`
- * with the route (#/tickets, #/tickets/FOX-<id>; going somewhere in here writes
+ * (<fox-ticket-new>), or the follow-ups of all tickets (<fox-followups>). The
+ * page sets `conn` and `store`, calls `show(id?, followups?)` with the route
+ * (#/tickets, #/tickets/FOX-<id>, #/tickets/followups; going somewhere in here writes
  * the hash, the draft editor has none of its own), `load()` to reload,
  * `changed(id)` on the hub's {t:"tickets"} hint and
  * `runnerChanged()` when the runner status moves; the element fires
@@ -137,6 +143,9 @@ export class FoxTickets extends HTMLElement {
 			answer(e, this.#save(e.detail)),
 		);
 		this.addEventListener("fox-ticket-plan", (e) => answer(e, this.#plan(e)));
+		this.addEventListener("fox-triage", (e) =>
+			answer(e, this.#triage(e.detail)),
+		);
 		// ＋ 新工單's images (FOX-95): why one was refused, gone once they change.
 		this.addEventListener("fox-attach-error", (e) =>
 			this.#toasts.error(e.detail),
@@ -156,10 +165,15 @@ export class FoxTickets extends HTMLElement {
 
 	/**
 	 * The route: a ticket (its editor, if that is open for it, stays) or the
-	 * list (＋ 新工單, if open, stays). Reloads either way.
+	 * list (＋ 新工單, if open, stays), or the follow-ups. Reloads either way.
 	 */
-	show(id: number | undefined) {
+	show(id: number | undefined, followups = false) {
 		const m = this.#mode;
+		if (followups) {
+			if (m.m !== "followups") this.#go({ m: "followups" });
+			void this.load();
+			return;
+		}
 		const here =
 			id === undefined
 				? m.m === "list" || m.m === "new"
@@ -346,6 +360,11 @@ export class FoxTickets extends HTMLElement {
 				});
 			case "followup":
 				return this.#makeDraft(t, a.followup);
+			case "followupSet":
+				return this.#act(
+					() => this.#api("POST", `/${t.id}/followups/${a.followup}`, a.body),
+					true,
+				);
 			case "manualAdd":
 				return this.#act(() =>
 					this.#api("POST", `/${t.id}/manual`, {
@@ -393,7 +412,8 @@ export class FoxTickets extends HTMLElement {
 		);
 		const f = followupOf(t, fid);
 		if (!f) throw new Error(`No follow-up ${fid}`);
-		if (!followupFree(f))
+		const v = followupViewsOf(t, this.#list).find((x) => x.f.id === fid);
+		if (v?.status !== "open" || plannedIn(v))
 			throw new Error(`${fid} can no longer be made a draft`);
 		await startPlanner(
 			this.conn,
@@ -470,6 +490,23 @@ export class FoxTickets extends HTMLElement {
 		}
 	}
 
+	/** Opens a session that triages `repo`'s follow-ups, and shows its chat (FOX-362). */
+	async #triage(repo: string) {
+		try {
+			const { sessionId } = await this.conn.request<
+				{ sessionId: string },
+				"session.create"
+			>("session.create", {
+				cwd: repoCwd(repo, this.repos),
+				prompt: triagePrompt(repo),
+				triage: true,
+			});
+			emit(this, "fox-open-session", sessionId);
+		} catch (err) {
+			this.#toasts.error((err as Error).message);
+		}
+	}
+
 	#render() {
 		if (!this.#built) return;
 		const m = this.#mode;
@@ -490,6 +527,7 @@ export class FoxTickets extends HTMLElement {
 			if (m.m === "view") (this.#pane as FoxTicketDetail).data = d;
 			else (this.#pane as FoxTicketForm).ticket = d.ticket;
 		}
+		if (m.m === "followups") (this.#pane as FoxFollowups).tickets = this.#list;
 		reconcile(this.#layout, [this.#nav, this.#pane]);
 	}
 
@@ -523,6 +561,11 @@ export class FoxTickets extends HTMLElement {
 			n.store = this.store;
 			n.repos = this.repos;
 			return n;
+		}
+		if (m.m === "followups") {
+			const f = el("fox-followups");
+			f.repos = this.repos;
+			return f;
 		}
 		return el(
 			"section.pane.new",

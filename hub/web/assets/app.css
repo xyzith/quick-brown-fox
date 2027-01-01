@@ -244,7 +244,7 @@ fox-ticket-detail.pane.new, fox-ticket-form.pane.new { max-width: none; }
 /* FOX-317: a tab's two columns; one below the other until the page is wide. */
 .tab-cols, .tab-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 @media (width >= 1200px) {
-	:is(fox-runners, fox-daily, fox-repos, fox-concepts).pane.new { max-width: none; }
+	:is(fox-runners, fox-daily, fox-repos, fox-concepts, fox-followups).pane.new { max-width: none; }
 	/* Intro text and the forms outside the columns stay readable. */
 	:is(.runners, .daily, .usage, .repo-pane) > p.sub, .add-runner-panel, .repo-form, .usage > fox-field > label, .concept-pane > fox-form { max-width: 640px; }
 	.concept-pane > fox-form { display: grid; gap: 14px; }
@@ -419,6 +419,12 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .blocker { border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
 .blocker > strong { color: var(--bad); }
 .decision, .followup { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
+.followup strong fox-tag { margin-left: 6px; font-size: 12px; }
+.followup summary { cursor: pointer; font-size: 13px; }
+.followups-entry { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; margin: 4px 0; }
+.followup-list, .followup-repo { display: grid; gap: 10px; min-width: 0; }
+.followup-list { gap: 20px; }
+.followup-repo-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .decision.pending.hard { border-color: var(--bad); }
 .decision.overruled > strong { text-decoration: line-through; }
 .picks { border: 0; margin: 0; padding: 0; display: flex; gap: 4px 14px; flex-wrap: wrap; }

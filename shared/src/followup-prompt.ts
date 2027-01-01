@@ -29,10 +29,23 @@ export function followupPrompt(
 		begin,
 		`Followup ${f.id} (${KIND[f.kind]}): ${f.title.replace(/\s+/g, " ")}`,
 		`Note: ${f.note}`,
+		...(f.severity ? [`Severity: ${f.severity}`] : []),
+		...(f.effect ? [`In ordinary use: ${f.effect}`] : []),
+		...(f.seen ?? []).map(
+			(s) => `Met again by ${ticketRef(s.ticket)}: ${s.note}`,
+		),
 		end,
 		"",
 		`Origin ticket ${ticketRef(t.id)}: ${t.title}`,
 		`Delivered branch: ${t.delivery ? `${t.delivery.branch} @ ${t.delivery.head}` : "not delivered yet"}`,
 		`When you need to, read what the origin ticket did with git: its branch is deleted after Accept, so then look at that commit (git show / git log), or this ticket's squash commit on the base (${t.commit ? `git show ${t.commit}` : `by its trailer: ${squashLookup(t.id)}; older acceptances are the merge commit "Merge ticket #${t.id}"`}). Whether the new draft waits for the origin ticket to be done before it starts is decided with me after we discuss it; do not add it yourself.`,
 	].join("\n");
+}
+
+/**
+ * The first message of a triage session (FOX-362). The runner adds the
+ * standing rules to its system prompt (triageRules, runner/src/manager.ts).
+ */
+export function triagePrompt(repo: string): string {
+	return `Sort out the recorded followups of the repo "${repo}": grade every one that has no severity yet, merge the ones about the same problem, and mark the ones the code no longer has as fixed. Then list the severe ones and the ones that keep coming back here.`;
 }

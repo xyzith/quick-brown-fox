@@ -9,8 +9,10 @@ import {
 	dependsOf,
 	durationText,
 	firstHoldEnd,
+	followupViews,
 	manualLeft,
 	mergeConflicts,
+	needsAttention,
 	pendingOn,
 	priorityOf,
 	runnersInOrder,
@@ -23,6 +25,7 @@ import "./multi-select.ts";
 import "./tag.ts";
 import { plural } from "./plural.ts";
 import type { Store } from "./repos.ts";
+import { followupsHref } from "./router.ts";
 import {
 	applyFilter,
 	FILTER_STATUSES,
@@ -96,6 +99,14 @@ export class FoxTicketList extends HTMLElement {
 		{
 			onclick: () => emit(this, "fox-ticket-new", null),
 		},
+	);
+	/** The way to the follow-ups of all tickets, with how many are worth attention (FOX-362). */
+	readonly #followupCount = el("span.count");
+	readonly #followups = el(
+		"a.followups-entry",
+		{ href: followupsHref },
+		"Follow-ups ",
+		this.#followupCount,
 	);
 	/** One line per runner (not revoked), in the owner's order (FOX-106). */
 	readonly #linesBox = el("div.runner-lines");
@@ -200,9 +211,13 @@ export class FoxTicketList extends HTMLElement {
 		for (const id of this.#rows.keys())
 			if (!live.has(id)) this.#rows.delete(id);
 		this.#renderRunner();
+		this.#followupCount.textContent = String(
+			followupViews(this.#tickets).filter(needsAttention).length,
+		);
 		reconcile(this, [
 			this.#stale && this.#staleButton,
 			this.#newButton,
+			this.#followups,
 			this.#linesBox,
 			this.#filterRow,
 			...shown.map((t) => this.#row(t)),

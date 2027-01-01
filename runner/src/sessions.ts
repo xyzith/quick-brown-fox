@@ -65,6 +65,7 @@ import {
 	plainRules,
 	plannerPrompt,
 	RUNNER_BIN,
+	triageRules,
 	weeklyRules,
 	workerTicketPrompt,
 } from "./manager.ts";
@@ -191,6 +192,11 @@ interface Meta {
 		repoDir: string;
 	};
 	/**
+	 * Opened with "Triage" (FOX-362): sorts out the followups of the listed
+	 * repo `repo`, whose clone here it reads from a scratch dir.
+	 */
+	triage?: { repo: string; repoDir: string };
+	/**
 	 * Opened in the Concepts tab (FOX-138): the one concept it may record and
 	 * the version it last read; no id until it has recorded its first.
 	 */
@@ -252,6 +258,7 @@ function isPlain(m: Meta): boolean {
 		m.manager ||
 		m.planner ||
 		m.deployScript ||
+		m.triage ||
 		m.concept ||
 		m.parent ||
 		m.ticket
@@ -299,9 +306,9 @@ function isSandboxed(m: Meta): boolean {
 	return m.ticket !== undefined || m.planner?.weekly === true;
 }
 
-/** Project dir of a session that runs in a scratch dir (manager, planner, deploy script). */
+/** Project dir of a session that runs in a scratch dir (manager, planner, deploy script, triage). */
 function projectDir(m: Meta): string | undefined {
-	return (m.manager ?? m.planner ?? m.deployScript)?.repoDir;
+	return (m.manager ?? m.planner ?? m.deployScript ?? m.triage)?.repoDir;
 }
 
 /** The repo a manager or planner is about (an old planner's listed path). */
@@ -539,6 +546,8 @@ export class SessionManager {
 			planConcept?: ConceptAt;
 			/** Write the deploy script of this listed repo, cloned at `cwd` (see deployScriptRules). */
 			deployScript?: string;
+			/** Triage the followups of this listed repo, cloned at `cwd` (see triageRules). */
+			triage?: string;
 			/** Discuss a concept (see conceptRules): `cwd` is not used. */
 			concept?: ConceptRef;
 			/** The manager creating this worker. */
@@ -583,10 +592,21 @@ export class SessionManager {
 		)
 			throw new Error("a deploy script session has no other role");
 		if (
+			opts.triage &&
+			(opts.manager ||
+				opts.planner ||
+				opts.deployScript ||
+				opts.worktree ||
+				opts.parent ||
+				opts.ticket)
+		)
+			throw new Error("a triage session has no other role");
+		if (
 			opts.concept &&
 			(opts.manager ||
 				opts.planner ||
 				opts.deployScript ||
+				opts.triage ||
 				opts.worktree ||
 				opts.parent ||
 				opts.ticket)
@@ -606,7 +626,10 @@ export class SessionManager {
 		const deployScript = opts.deployScript
 			? { repo: opts.deployScript, repoDir: cwd }
 			: undefined;
-		if (manager || planner || deployScript || opts.concept) {
+		const triage = opts.triage
+			? { repo: opts.triage, repoDir: cwd }
+			: undefined;
+		if (manager || planner || deployScript || triage || opts.concept) {
 			const scratch = manager ? this.#managers : this.#planners;
 			cwd = join(scratch, id);
 			await ensurePrivateDir(scratch);
@@ -635,13 +658,16 @@ export class SessionManager {
 			createdAt: new Date().toISOString(),
 			title: deployScript
 				? `Deploy script: ${deployScript.repo}`
-				: (opts.title ?? titleOf(prompt)),
+				: triage
+					? `Follow-ups: ${triage.repo}`
+					: (opts.title ?? titleOf(prompt)),
 			// Nothing tailed yet; a meta without it is from before FOX-8.
 			doneSize: 0,
 			...(worktree && { worktree }),
 			...(manager && { manager }),
 			...(planner && { planner }),
 			...(deployScript && { deployScript }),
+			...(triage && { triage }),
 			...(opts.concept && { concept: opts.concept }),
 			...(opts.parent && { parent: opts.parent }),
 			...(agent && { agent }),
@@ -1224,6 +1250,7 @@ export class SessionManager {
 			mgr ||
 			meta.planner ||
 			meta.deployScript ||
+			meta.triage ||
 			meta.concept ||
 			meta.ticket ||
 			meta.ticketDrafts
@@ -1258,6 +1285,10 @@ export class SessionManager {
 			const { repo, repoDir } = meta.deployScript;
 			extra.push("--add-dir", repoDir);
 			rules = deployScriptRules(repo, repoDir);
+		} else if (meta.triage) {
+			const { repo, repoDir } = meta.triage;
+			extra.push("--add-dir", repoDir);
+			rules = triageRules(repo, repoDir);
 		} else if (meta.concept) rules = conceptRules();
 		else if (meta.ticketDrafts)
 			rules = drafterPrompt(meta.worktree?.repo ?? cwd);
@@ -1797,6 +1828,8 @@ export class SessionManager {
 				parent?: string;
 				/** The repo whose deploy script it may propose (FOX-131). */
 				deployScript?: string;
+				/** The repo whose followups it may change (FOX-362). */
+				triage?: string;
 				/** See Meta.concept (FOX-138). */
 				concept?: ConceptRef;
 				/** See Meta.refRevs. */
@@ -1824,6 +1857,7 @@ export class SessionManager {
 					...(m.kind && { kind: m.kind }),
 					...(m.parent && { parent: m.parent }),
 					...(m.deployScript && { deployScript: m.deployScript.repo }),
+					...(m.triage && { triage: m.triage.repo }),
 					...(m.concept && { concept: m.concept }),
 					...(m.refRevs && { refRevs: m.refRevs }),
 					cwd: m.cwd,

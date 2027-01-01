@@ -214,7 +214,7 @@ test("the ticket rules: prerequisites checked first, out-of-scope finds are foll
 	// FOX-31
 	assert.match(
 		p,
-		/"\$FOX_RUNNER_BIN" ticket followup --title T --note N \[--kind existing\|unfinished\]/,
+		/"\$FOX_RUNNER_BIN" ticket followup --title T --note N --severity severe\|later --effect E \[--kind existing\|unfinished\]/,
 	);
 	assert.match(p, /goes to ticket followup; do not fix or build it here/);
 	// FOX-75, FOX-76

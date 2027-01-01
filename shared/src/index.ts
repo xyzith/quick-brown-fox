@@ -14,6 +14,7 @@ export * from "./device.ts";
 export * from "./envelope.ts";
 export * from "./error-stop.ts";
 export * from "./followup-prompt.ts";
+export * from "./followups.ts";
 export * from "./frames.ts";
 export * from "./images.ts";
 export * from "./keepalive.ts";

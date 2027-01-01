@@ -87,7 +87,10 @@ export function register(ctx: MainCtx) {
 			) =>
 				runnerCli(
 					init.foxEnv,
-					["ticket", "followup", "--title", title, "--note", note, ...more],
+					[
+						...["ticket", "followup", "--title", title, "--note", note],
+						...["--severity", "later", "--effect", "e", ...more],
+					],
 					input,
 				);
 			try {
@@ -125,6 +128,8 @@ export function register(ctx: MainCtx) {
 						title: "舊的 flaky 測試",
 						note: "e2e #4 AC5 偶爾逾時，與本單無關",
 						kind: "existing",
+						severity: "later",
+						effect: "e",
 						by: sessionId,
 					},
 					{
@@ -132,6 +137,8 @@ export function register(ctx: MainCtx) {
 						title: "沒做完",
 						note: "README 還沒寫",
 						kind: "unfinished",
+						severity: "later",
+						effect: "e",
 						by: sessionId,
 					},
 					{
@@ -139,6 +146,8 @@ export function register(ctx: MainCtx) {
 						title: "預設種類",
 						note: "n",
 						kind: "existing",
+						severity: "later",
+						effect: "e",
 						by: sessionId,
 					},
 				],
@@ -174,7 +183,10 @@ export function register(ctx: MainCtx) {
 		});
 
 		test("a session not on a ticket, a planner, and a call without a token are refused ticket followup [FOX-31 AC2]", async () => {
-			const args = ["ticket", "followup", "--title", "t", "--note", "n"];
+			const args = [
+				...["ticket", "followup", "--title", "t", "--note", "n"],
+				...["--severity", "later", "--effect", "e"],
+			];
 			const before = (tickets.get(started.id) as Ticket).followups.length;
 			// A manager session with no ticket has a token but no ticket.
 			const m = await ctx.device.command("session.create", {

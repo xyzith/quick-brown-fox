@@ -44,6 +44,8 @@ const spec = {
 	weight: "light",
 };
 const S = "0b5c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
+/** The grade every followup needs (FOX-362). */
+const LATER = { severity: "later", effect: "looks off" } as const;
 const store = () => {
 	let n = 0;
 	return new TicketStore(
@@ -330,11 +332,14 @@ describe("TicketStore", () => {
 			title: "flaky e2e",
 			note: "times out",
 			kind: "existing",
+			severity: "severe",
+			effect: "red runs",
 		});
 		const t = s.sessionOp(id, S, "followup", {
 			title: "README",
 			note: "not written",
 			kind: "unfinished",
+			...LATER,
 		}) as Ticket;
 		assert.deepEqual(t.followups, [
 			{
@@ -342,6 +347,8 @@ describe("TicketStore", () => {
 				title: "flaky e2e",
 				note: "times out",
 				kind: "existing",
+				severity: "severe",
+				effect: "red runs",
 				by: S,
 				createdAt: t.followups[0]?.createdAt,
 			},
@@ -350,6 +357,7 @@ describe("TicketStore", () => {
 				title: "README",
 				note: "not written",
 				kind: "unfinished",
+				...LATER,
 				by: S,
 				createdAt: t.followups[1]?.createdAt,
 			},
@@ -362,22 +370,30 @@ describe("TicketStore", () => {
 				.filter((e) => e.kind === "followup")
 				.map((e) => [e.by, e.text]),
 			[
-				[`session:${S}`, "F1 (existing): flaky e2e"],
-				[`session:${S}`, "F2 (unfinished): README"],
+				[`session:${S}`, "F1 (existing, severe): flaky e2e"],
+				[`session:${S}`, "F2 (unfinished, later): README"],
 			],
 		);
 		// No kind → existing; bad kind, missing or too long fields → refused.
 		assert.equal(
-			(s.sessionOp(id, S, "followup", { title: "a", note: "b" }) as Ticket)
-				.followups?.[2]?.kind,
+			(
+				s.sessionOp(id, S, "followup", {
+					title: "a",
+					note: "b",
+					...LATER,
+				}) as Ticket
+			).followups?.[2]?.kind,
 			"existing",
 		);
 		for (const bad of [
-			{ title: "a", note: "b", kind: "other" },
-			{ title: "a", note: "b", kind: null },
-			{ title: "", note: "b" },
-			{ title: "a" },
-			{ title: "x".repeat(201), note: "b" },
+			{ title: "a", note: "b", kind: "other", ...LATER },
+			{ title: "a", note: "b", kind: null, ...LATER },
+			{ title: "", note: "b", ...LATER },
+			{ title: "a", ...LATER },
+			{ title: "a", note: "b", effect: "e" },
+			{ title: "a", note: "b", severity: "minor", effect: "e" },
+			{ title: "a", note: "b", severity: "later" },
+			{ title: "x".repeat(201), note: "b", ...LATER },
 		])
 			assert.throws(
 				() => s.sessionOp(id, S, "followup", bad),
@@ -386,9 +402,14 @@ describe("TicketStore", () => {
 			);
 		assert.equal(s.get(id)?.followups?.length, 3);
 		for (let i = 3; i < MAX_FOLLOWUPS; i++)
-			s.sessionOp(id, S, "followup", { title: `f${i}`, note: "n" });
+			s.sessionOp(id, S, "followup", { title: `f${i}`, note: "n", ...LATER });
 		assert.throws(
-			() => s.sessionOp(id, S, "followup", { title: "one more", note: "n" }),
+			() =>
+				s.sessionOp(id, S, "followup", {
+					title: "one more",
+					note: "n",
+					...LATER,
+				}),
 			/already has 50 followups/,
 		);
 	});
@@ -399,7 +420,7 @@ describe("TicketStore", () => {
 		const Q = "8f3c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 		const { id } = s.create(spec, "user");
 		for (const title of ["a", "b"])
-			s.sessionOp(id, S, "followup", { title, note: "n" });
+			s.sessionOp(id, S, "followup", { title, note: "n", ...LATER });
 		const fu = (fid: string) => s.get(id)?.followups.find((f) => f.id === fid);
 		assert.throws(() => s.planFollowup(id, "F9", P), /no followup F9/);
 		assert.throws(() => s.planFollowup(id, "F1", "../x"), /session id/);
@@ -436,8 +457,8 @@ describe("TicketStore", () => {
 		assert.equal(fu("F2")?.planClosed, undefined);
 		// A planner that drafted before the page tied it: converted at once,
 		// to a draft no other followup took.
-		s.sessionOp(id, S, "followup", { title: "c", note: "n" });
-		s.sessionOp(id, S, "followup", { title: "d", note: "n" });
+		s.sessionOp(id, S, "followup", { title: "c", note: "n", ...LATER });
+		s.sessionOp(id, S, "followup", { title: "d", note: "n", ...LATER });
 		const R = "9f3c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 		const early = s.draftCreate(R, spec).id;
 		assert.equal(s.planFollowup(id, "F3", R).followups[2]?.convertedTo, early);
@@ -445,7 +466,7 @@ describe("TicketStore", () => {
 		assert.equal(F4?.convertedTo, undefined);
 		assert.equal(F4?.planning, R);
 		// One followup per planner; a draft it only updated is not its own.
-		s.sessionOp(id, S, "followup", { title: "e", note: "n" });
+		s.sessionOp(id, S, "followup", { title: "e", note: "n", ...LATER });
 		assert.throws(() => s.planFollowup(id, "F5", R), /already plans/);
 		const U = "5f3c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 		s.draftUpdate(early, U, { title: "updated" });
@@ -747,7 +768,7 @@ describe("TicketStore", () => {
 				{ name: "fox", path: spec.repo },
 			]);
 			const { id } = s.create(spec, "user");
-			s.sessionOp(id, S, "followup", { title: "a", note: "n" });
+			s.sessionOp(id, S, "followup", { title: "a", note: "n", ...LATER });
 			const A = "1f3c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 			const B = "2f3c2f6e-3a43-4c39-9a51-6f1e8f1d2c3b";
 			s.planFollowup(id, "F1", A);
@@ -764,7 +785,7 @@ describe("TicketStore", () => {
 			const notes = s.events(orphan).length;
 			assert.throws(() => s.planFollowup(id, "F1", B), /refused before/);
 			assert.equal(s.events(orphan).length, notes);
-			s.sessionOp(id, S, "followup", { title: "z", note: "n" });
+			s.sessionOp(id, S, "followup", { title: "z", note: "n", ...LATER });
 			assert.throws(() => s.planFollowup(id, "F2", B), /refused before/);
 			s.close();
 			const again = new TicketStore(path, undefined, [

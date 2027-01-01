@@ -86,6 +86,11 @@ export interface SessionCreate {
 	 */
 	deployScript?: boolean;
 	/**
+	 * FOX-362: a session that sorts out the followups of the listed repo at
+	 * `cwd` (grade, merge, mark fixed) and changes no code. No other role.
+	 */
+	triage?: boolean;
+	/**
 	 * FOX-138: a discussion of this concept, or of an idea that has none yet.
 	 * It runs in no repo (`cwd` is not used), cannot edit files, and can
 	 * record only that one concept (`fox-runner concept`). Not with
@@ -714,11 +719,25 @@ const parsers: {
 				return "a deploy script session does not work on a ticket";
 			body.deployScript = true;
 		}
+		if (o.triage !== undefined && typeof o.triage !== "boolean")
+			return "triage must be a boolean";
+		if (o.triage) {
+			if (
+				o.manager ||
+				o.planner ||
+				o.deployScript ||
+				o.worktree !== undefined ||
+				o.ticket !== undefined
+			)
+				return "a triage session is no other kind of session and has no worktree or ticket";
+			body.triage = true;
+		}
 		if (o.concept !== undefined) {
 			if (
 				o.manager ||
 				o.planner ||
 				o.deployScript ||
+				o.triage ||
 				o.worktree !== undefined ||
 				o.ticket !== undefined
 			)

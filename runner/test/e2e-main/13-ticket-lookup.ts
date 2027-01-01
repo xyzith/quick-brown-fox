@@ -98,6 +98,8 @@ export function register(ctx: MainCtx) {
 			tickets.sessionOp(id.a, seed, "followup", {
 				title: "Old stripe code",
 				note: "unused since then",
+				severity: "later",
+				effect: "nothing",
 			});
 			tickets.addManualStep(
 				id.a,
@@ -274,7 +276,10 @@ export function register(ctx: MainCtx) {
 			};
 			await ok(["progress", "reading around"]);
 			await ok(["decision", "--what", "Lookup W", "--why", "Y"]);
-			await ok(["followup", "--title", "Lookup F", "--note", "N"]);
+			await ok([
+				...["followup", "--title", "Lookup F", "--note", "N"],
+				...["--severity", "later", "--effect", "e"],
+			]);
 			const x = tickets.get(c.x) as Ticket;
 			assert.ok(x.decisions.some((d) => d.what === "Lookup W"));
 			assert.ok(x.followups.some((f) => f.title === "Lookup F"));
@@ -294,6 +299,10 @@ export function register(ctx: MainCtx) {
 					"Other F",
 					"--note",
 					"N",
+					"--severity",
+					"later",
+					"--effect",
+					"e",
 				],
 				["blocker", "--ticket", ref(id.a), "--where", "W", "--need", "N"],
 			])
@@ -314,7 +323,10 @@ export function register(ctx: MainCtx) {
 				["progress", ref(id.a), "a note"],
 				["status", "running"],
 				["decision", "--what", "W", "--why", "Y"],
-				["followup", "--title", "T", "--note", "N"],
+				[
+					...["followup", "--title", "T", "--note", "N"],
+					...["--severity", "later", "--effect", "e"],
+				],
 				["blocker", "--where", "W", "--need", "N"],
 				["manual", "--title", "T", "--note", "N"],
 			]) {

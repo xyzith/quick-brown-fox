@@ -904,8 +904,16 @@ const isStr = (v: unknown): v is string =>
 export const isCommit = (v: unknown): v is string =>
 	typeof v === "string" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(v);
 
+/** What only the triage session of a repo does to its followups (FOX-362). */
+export const TRIAGE_OPS: readonly string[] = [
+	"followup.fixed",
+	"followup.grade",
+	"followup.merge",
+];
+
 /** Ticket ops that name no ticket. */
 const TICKETLESS_OPS = [
+	...TRIAGE_OPS,
 	"artifact.checked",
 	"artifact.paths",
 	"draft.create",
@@ -951,7 +959,7 @@ export function parseRunnerFrame(raw: string): RunnerFrame | undefined {
 		isStr(f.session) &&
 		isStr(f.op) &&
 		// FOX-109: a planner's `list` names no ticket, a ticket session's its own.
-		(f.op === "list"
+		(f.op === "list" || f.op === "followup.list"
 			? f.ticket === undefined || Number.isSafeInteger(f.ticket)
 			: TICKETLESS_OPS.includes(f.op)
 				? f.ticket === undefined

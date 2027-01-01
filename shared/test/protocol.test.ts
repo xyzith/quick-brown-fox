@@ -128,6 +128,29 @@ describe("parseCommandBody", () => {
 			assert.equal(p({ deployScript: true, ...other }).ok, false);
 	});
 
+	test("session.create to triage a repo's followups (FOX-362)", () => {
+		const p = (extra: object) =>
+			parseCommandBody("session.create", {
+				cwd: "/x",
+				prompt: "hi",
+				...extra,
+			});
+		assert.deepEqual(p({ triage: true }), {
+			ok: true,
+			body: { cwd: "/x", prompt: "hi", triage: true },
+		});
+		assert.equal(p({ triage: "yes" }).ok, false);
+		for (const other of [
+			{ manager: true },
+			{ planner: true },
+			{ deployScript: true },
+			{ worktree: {} },
+			{ ticket: 3 },
+			{ concept: 1 },
+		])
+			assert.equal(p({ triage: true, ...other }).ok, false);
+	});
+
 	test("session.create as a planner", () => {
 		const p = (o: Record<string, unknown>) =>
 			parseCommandBody("session.create", { cwd: "/x", prompt: "hi", ...o });

@@ -255,17 +255,35 @@ describe("parseTicketArgs", () => {
 		);
 		assert.deepEqual(
 			await parseTicketArgs(
-				["followup", "--title", "T", "--note", "-", "--kind", "unfinished"],
+				[
+					...["followup", "--title", "T", "--note", "-"],
+					...["--severity", "severe", "--effect", "E", "--kind", "unfinished"],
+				],
 				stdin,
 			),
 			{
 				op: "followup",
-				args: { title: "T", note: "from stdin", kind: "unfinished" },
+				args: {
+					title: "T",
+					note: "from stdin",
+					severity: "severe",
+					effect: "E",
+					kind: "unfinished",
+				},
 			},
 		);
 		assert.deepEqual(
-			await parseTicketArgs(["followup", "--title", "T", "--note", "N"], stdin),
-			{ op: "followup", args: { title: "T", note: "N" } },
+			await parseTicketArgs(
+				[
+					...["followup", "--title", "T", "--note", "N"],
+					...["--severity", "later", "--effect", "E"],
+				],
+				stdin,
+			),
+			{
+				op: "followup",
+				args: { title: "T", note: "N", severity: "later", effect: "E" },
+			},
 		);
 		await assert.rejects(
 			parseTicketArgs(["followup", "--title", "T"], stdin),
@@ -273,7 +291,10 @@ describe("parseTicketArgs", () => {
 		);
 		await assert.rejects(
 			parseTicketArgs(
-				["followup", "--title", "T", "--note", "N", "--kind", "x"],
+				[
+					...["followup", "--title", "T", "--note", "N"],
+					...["--severity", "later", "--effect", "E", "--kind", "x"],
+				],
 				stdin,
 			),
 			/existing\|unfinished/,
@@ -1246,4 +1267,36 @@ test("repo deploy propose: a note and a script, either from stdin (FOX-131)", as
 		p("deploy", "propose", "--repo", "x"),
 		/unknown argument --repo/,
 	);
+});
+
+test("ticket followup list|seen|grade|merge|fixed (FOX-362)", async () => {
+	const p = (...args: string[]) =>
+		parseTicketArgs(["followup", ...args], async () => "from stdin");
+	assert.deepEqual(await p("list", "--query", "flaky", "--ungraded"), {
+		op: "followup.list",
+		args: { query: "flaky", ungraded: true },
+	});
+	assert.deepEqual(
+		await p("seen", "FOX-7/F2", "--note", "-", "--severity", "severe"),
+		{
+			op: "followup.seen",
+			args: { ref: "FOX-7/F2", note: "from stdin", severity: "severe" },
+		},
+	);
+	assert.deepEqual(
+		await p("merge", "FOX-7/F2", "--into", "FOX-3/F1", "--reason", "same"),
+		{
+			op: "followup.merge",
+			args: { ref: "FOX-7/F2", into: "FOX-3/F1", reason: "same" },
+		},
+	);
+	await assert.rejects(p("seen", "FOX-7/F2"), /--note/);
+	await assert.rejects(p("seen", "F2", "--note", "N"), /REF is like FOX-7/);
+	await assert.rejects(p("fixed", "FOX-7/F2"), /--reason/);
+	await assert.rejects(p("merge", "FOX-7/F2", "--reason", "r"), /--into/);
+	await assert.rejects(p("grade", "FOX-7/F2", "--severity", "later"), /effect/);
+	await assert.rejects(p("reopen", "FOX-7/F2"), /followup \[list/);
+	const base = ["--title", "T", "--note", "N"];
+	await assert.rejects(p(...base, "--effect", "E"), /--severity/);
+	await assert.rejects(p(...base, "--severity", "later"), /--effect/);
 });

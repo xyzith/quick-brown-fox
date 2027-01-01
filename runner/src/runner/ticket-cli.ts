@@ -26,6 +26,7 @@ import {
 	type Ticket,
 	type TicketEvent,
 	type TicketKind,
+	TRIAGE_OPS,
 	ticketRef,
 	uncheckedCriteria,
 } from "@fox/shared";
@@ -58,6 +59,18 @@ const SESSION_TICKET_OPS = [
 	"ac",
 	"ref",
 ];
+
+type CliSession = NonNullable<
+	Awaited<ReturnType<Runner["sessions"]["sessionByToken"]>>
+>;
+
+/** Throws unless `s` may read other tickets and their followups. */
+function canRead(s: CliSession) {
+	if (!s.planner && !s.drafter && !s.ticket && !s.triage)
+		throw new Error(
+			"ticket list, ticket show N and ticket followup list are for planner, ticket and triage sessions, and sessions the owner allowed to draft tickets",
+		);
+}
 
 /** `fox-runner ticket` and `concept`: what a session may ask of the hub. */
 export class TicketCli {
@@ -350,13 +363,16 @@ export class TicketCli {
 					ok: true,
 					result: await this.#draw(s, args),
 				});
+			if (typeof msg.op === "string" && msg.op.startsWith("followup."))
+				return reply({
+					t: "worker.result",
+					ok: true,
+					result: await this.#followups(s, msg.op, args),
+				});
 			// FOX-109: reading other tickets, for planners and every session
 			// on a ticket alike; it writes nothing.
 			if (msg.op === "list" || (msg.op === "show" && args.id !== undefined)) {
-				if (!s.planner && !s.drafter && !s.ticket)
-					throw new Error(
-						"ticket list and ticket show N are for planner and ticket sessions, and sessions the owner allowed to draft tickets",
-					);
+				canRead(s);
 				return reply({
 					t: "worker.result",
 					ok: true,
@@ -621,13 +637,7 @@ export class TicketCli {
 	 * which the hub looks up) and `ticket show N` (its newest events only).
 	 */
 	async #readTickets(
-		s: {
-			id: string;
-			planner: boolean;
-			drafter: boolean;
-			ticket?: number;
-			cwd: string;
-		},
+		s: CliSession,
 		op: "list" | "show",
 		args: Record<string, unknown>,
 	): Promise<unknown> {
@@ -640,16 +650,57 @@ export class TicketCli {
 			});
 		}
 		const { status, query } = args;
-		let repo = args.repo;
+		return this.#r.ticketCall(s.planner ? undefined : s.ticket, s.id, "list", {
+			repo: await this.#readRepo(s, args.repo),
+			status,
+			query,
+		});
+	}
+
+	/** The repo a list is of: the one named, else the session's (a ticket's: the hub knows it). */
+	async #readRepo(s: CliSession, named: unknown): Promise<unknown> {
+		if (named === "all") return named;
+		let repo = named ?? s.triage;
 		if (repo === undefined && s.planner)
 			repo = await this.#r.sessions.repoOf(s.id);
 		else if (repo === undefined && s.drafter)
 			repo = await this.#drafterRepo(s.id, s.cwd);
-		if (repo !== "all") repo = this.#r.repos.repoName(repo);
-		return this.#r.ticketCall(s.planner ? undefined : s.ticket, s.id, "list", {
-			repo,
-			status,
-			query,
-		});
+		return this.#r.repos.repoName(repo);
+	}
+
+	/**
+	 * `ticket followup SUB` (FOX-362): every session that reads tickets may
+	 * list, a ticket's own session meets one again, and only the triage
+	 * session changes them, those of the repo it was opened for, whatever the
+	 * CLI sent.
+	 */
+	async #followups(
+		s: CliSession,
+		op: string,
+		args: Record<string, unknown>,
+	): Promise<unknown> {
+		if (op === "followup.list") {
+			canRead(s);
+			return this.#r.ticketCall(s.planner ? undefined : s.ticket, s.id, op, {
+				...args,
+				repo: await this.#readRepo(s, args.repo),
+			});
+		}
+		if (op === "followup.seen") {
+			if (!s.ticket || s.parent || s.manager)
+				throw new Error(
+					"only a ticket's own session records that it met a followup again",
+				);
+			return this.#r.ticketCall(s.ticket, s.id, op, args);
+		}
+		if (!TRIAGE_OPS.includes(op))
+			throw new Error(
+				"only the owner marks a followup acceptable, on the page",
+			);
+		if (!s.triage)
+			throw new Error(
+				"only the triage session the owner opened from the Follow-ups list grades, merges and closes followups",
+			);
+		return this.#r.ticketCall(undefined, s.id, op, { ...args, repo: s.triage });
 	}
 }

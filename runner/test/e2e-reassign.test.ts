@@ -460,6 +460,8 @@ describe("reassigning a ready ticket to the other runner (FOX-65)", () => {
 				w.tickets.sessionOp(tid, sid, "followup", {
 					title: "FU-之後再做",
 					note: "範圍外",
+					severity: "later",
+					effect: "e",
 				});
 			},
 		});

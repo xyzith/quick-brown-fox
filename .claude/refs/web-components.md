@@ -131,6 +131,20 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 用途：表單欄位（FOX-61）：一個 `label` 包住標籤文字與裡面的原生或自訂控制項，排版沿用 app.css 的 `label`。
 - 介面：attribute `label`（標籤文字）、`required`（加到控制項上）。控制項自己的 `data-missing` 取代必填沒填時的「<label>必填」。
 
+### `fox-followup`
+
+- 檔案：`hub/web/src/followup.ts`
+- DOM：light
+- 用途：一個 followup（FOX-362）：標題、分級、狀態、平常使用會怎樣、記錄原文、再次遇到的情況、處理理由、遇到它的工單連結，以及 Make draft、Mark fixed、Acceptable、Severe／Later、Reopen 按鈕。工單詳細頁與 `<fox-followups>` 共用。
+- 介面：property `across: boolean`（在跨工單清單裡：顯示完整編號、原文收合；要在 `view` 之前設）、`view: FollowupView`；event `fox-ticket-action`（`TicketActionDetail` 的 `plan`／`followupSet`，以 `request` 發出）。
+
+### `fox-followups`
+
+- 檔案：`hub/web/src/followups.ts`
+- DOM：light
+- 用途：Follow-ups 清單（`#/tickets/followups`，FOX-362）：所有工單的 followup 依 repo 分組，預設只列值得注意的，可篩選與搜尋；每個 repo 顯示未分級數與 Triage。
+- 介面：property `tickets: readonly Ticket[]`、`repos: readonly Repo[]`；event `fox-triage`（repo 名稱，以 `request` 發出）、`fox-ticket-back`（`null`）。
+
 ### `fox-form`
 
 - 檔案：`hub/web/src/form.ts`
@@ -210,7 +224,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/concepts-tab.ts`
 - DOM：light
 - 用途：Concepts 分頁（FOX-138，`#/concepts`、`#/concepts/<id>`）：概念列表（標題、更新時間，最近更新的在前；已封存的在下方收合的 Archived (N)，FOX-203）與 New concept 表單（寫下想法，開一個和 AI 的討論，由它記下概念，FOX-215）；單一概念頁用 markdown 顯示內容，有 Edit（記住打開時的 `rev`，存到已被更新的版本會被拒，打的字留著）、Discuss、Archive／Unarchive、Delete（`fox-confirm`）、Open chat，收合的 Earlier versions（每次儲存前的標題與全文，打開才載入，FOX-235），選 repo、可填這次要做什麼（What to do this time）後 Start planning（不封存），目標清單（`fox-concept-goals`）、參考文件（`fox-concept-refs`，FOX-272）與連到它的工單（編號、標題、狀態，FOX-215）。規則見 `.claude/rules/concepts.md`。
-- 介面：property `conn: BrowserConn`（開 session；收到 `{t:"concepts"}` hint、或概念頁開著時收到工單 hint 就重新載入）、`repos`；event `fox-open-session`（detail 是 session id）；method `show(id?)`（路由）、`load()`。
+- 介面：property `conn: BrowserConn`（開 session；收到 `{t:"concepts"}` hint、或概念頁開著時收到工單 hint 就重新載入）、`repos`；event `fox-open-session`（detail 是 session id）；method `show(id?, followups?)`（路由）、`load()`。
 
 ### `fox-concept-goals`
 

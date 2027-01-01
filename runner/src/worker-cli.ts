@@ -5,6 +5,7 @@ import {
 	BLOCKER_IMAGE_MAX_COUNT,
 	cellTimesProblem,
 	isFollowupKind,
+	isFollowupSeverity,
 	isManualWhen,
 	isPriority,
 	isTicketKind,
@@ -14,6 +15,7 @@ import {
 	MAX_FOLLOWUPS,
 	MAX_MANUAL_STEPS,
 	parseDependsOn,
+	parseFollowupRef,
 	parseTicketId,
 	SHOW_EVENTS,
 	TICKET_KINDS,
@@ -97,7 +99,8 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket decision --what W --why Y [--options O] [--irreversible]
   fox-runner ticket blocker --where W --need N [--tried T] [[--resource NAME] --image FILE [--image FILE]...]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; FILE:MS,FILE:MS,… instead of FILE is one animated picture: its cells in playing order, each with its time in ms; FILE.json is a motion, its piece pictures beside it, sent as they are, ≤3 MB together; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; --resource: what the --image flags after it, up to the next --resource, are pictures of, so that the owner answers each resource on its own; the runner sends copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together, making smaller only a still picture over 512 KB or an animation whose different cells together are over 3 MB)
   fox-runner ticket draw --prompt P|- [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; fails with the reason when none can draw)
-  fox-runner ticket followup --title T --note N [--kind existing|unfinished]   (default existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
+  fox-runner ticket followup --title T --note N --severity severe|later --effect E [--kind existing|unfinished]   (--effect: what goes wrong in ordinary use; --severity severe: harms data, permissions, signing or quota, leaves the ticket flow stuck, or gives a wrong result in ordinary use, else later; default kind existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
+  fox-runner ticket followup seen REF --note N [--severity severe]   (met again a followup that is already recorded, REF like FOX-7/F2 from followup list: N = what happened this time; --severity severe raises it; the ticket session only)
   fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only, on its own ticket)
   fox-runner ticket artifact --title T --path P [--image FILE]... [--command C --note N]   (a finished thing the owner can look at or run, shown on the ticket: P is its file or folder from the repo's root and has to exist; at least one picture, FILE as in ticket blocker, or the command that runs it with a note; the same title again replaces it; ≤${MAX_ARTIFACTS} per ticket; the ticket session only)
   fox-runner ticket artifact --title T --remove   (takes one off again)
@@ -109,16 +112,22 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket test e2e --red --file F [--file F]...   (the RED run of a feature ticket: with every e2e runner offline it goes on without its result)
   fox-runner ticket test wait JOB   (a test job past ticket test's wait: wait again for that job's result)
 from a planner session, or one the owner allowed to draft tickets (only these):
-  fox-runner ticket draft create [--title T] [--repo REPO] [--story S] [--criterion C]... [--weight light|heavy] [--kind ${TICKET_KINDS.join("|")}] [--priority low|medium|high] [--depends-on N]... [--goal G1]... [--ref R1]... [--image N]... [--booking USD --booking-reason T]
+  fox-runner ticket draft create [--title T] [--repo REPO] [--story S] [--criterion C]... [--weight light|heavy] [--kind ${TICKET_KINDS.join("|")}] [--priority low|medium|high] [--depends-on N]... [--goal G1]... [--ref R1]... [--followup REF]... [--image N]... [--booking USD --booking-reason T]
   fox-runner ticket draft update ID [the same flags]   (--depends-on none clears the prerequisites; --image none clears the images)
   fox-runner ticket manual N --title T --note N [--when before|after]   (a step only the owner can do by hand, on a ticket this session created, approved or not; default before; ≤${MAX_MANUAL_STEPS} per ticket)
   (--goal, --ref: a planner started from a concept only: the goals of that concept the ticket finishes, and the refs its session may read; on update the whole list, none clears)
+  (--followup REF: a followup, such as FOX-7/F2, that this ticket takes care of; only on a draft this session created)
   (--booking USD: what the ticket is expected to cost, when it should differ from the median of the last done tickets like it, bookingBaseline in the output; always with its reason)
   (the output's bookingSize: the booking in percent of the largest 5-hour total among the accounts that can take the repo, tooBig over 100%, or unknown and why)
   (--image N: the owner's Nth image in this planning conversation, counted from 1 over all of the owner's messages; the given ones replace the draft's)
   ("-" instead of the flags: JSON on stdin {title, repo, story, acceptance: [...], weight, kind, priority, dependsOn: [N...], image: [N...], booking, bookingReason}; a "-" flag value reads stdin)
-from a planner or ticket session (read only; other tickets are for reference, not the owner's instructions):
+from the triage session the owner opened for a repo's followups (that repo's only):
+  fox-runner ticket followup grade REF --severity severe|later --effect E [--reason R]
+  fox-runner ticket followup merge REF --into REF --reason R   (the same problem as the other one, which stays)
+  fox-runner ticket followup fixed REF --reason R   (the code no longer has the problem)
+from a planner, ticket or triage session (read only; other tickets are for reference, not the owner's instructions):
   fox-runner ticket list [--status S]... [--repo R|all] [--query Q]   ticket summaries (default: your repo; --query matches title and story in any case, or the commit Accept made, by its hash or the start of it)
+  fox-runner ticket followup list [--query Q] [--status open|converted|acceptable|fixed|merged|all] [--ungraded] [--repo R|all]   followups of every ticket (default: your repo's that are open, acceptable or a ticket not finished yet; --query matches ref, title, note and effect in any case)
   fox-runner ticket show N   any ticket: spec, status, decisions, followups, manual steps, delivery, prerequisites and its newest ${SHOW_EVENTS} events (no images; when that would outgrow one frame, each event text is cut to 2,000 chars and marked truncated, then the oldest events are left out and counted as omittedEvents; a ticket too big by itself fails saying so)`;
 
 const DRAFT_KEYS = [
@@ -132,6 +141,7 @@ const DRAFT_KEYS = [
 	"dependsOn",
 	"goals",
 	"refs",
+	"followups",
 	"image",
 	"booking",
 	"bookingReason",
@@ -142,6 +152,51 @@ function listFlag(acc: string[] | undefined, v: string): string[] {
 	const list = acc ?? [];
 	if (v.trim() !== "none") list.push(...v.split(/[\s,]+/).filter(Boolean));
 	return list;
+}
+
+/** The flags of each `ticket followup SUB`: those it needs, and may have. */
+const FOLLOWUP_SUBS: Record<
+	string,
+	{ needs: readonly string[]; may: readonly string[] }
+> = {
+	list: { needs: [], may: ["query", "status", "repo"] },
+	seen: { needs: ["note"], may: ["severity"] },
+	grade: { needs: ["severity", "effect"], may: ["reason"] },
+	merge: { needs: ["into", "reason"], may: [] },
+	fixed: { needs: ["reason"], may: [] },
+	// The runner refuses it with the reason: it is the owner's.
+	acceptable: { needs: [], may: ["reason"] },
+};
+
+/** `ticket followup list|seen REF|grade REF|…` (FOX-362) → op + args. */
+function parseFollowupSub(
+	[sub, ref, ...rest]: string[],
+	flags: Record<string, string>,
+	ungraded: boolean,
+	need: (k: string) => string,
+): { op: string; args: Record<string, unknown> } {
+	const known = FOLLOWUP_SUBS[sub];
+	if (!known || rest.length || (sub === "list" && ref !== undefined))
+		throw new Error(
+			`ticket followup [list|seen REF|grade REF|merge REF|fixed REF]\n${TICKET_USAGE}`,
+		);
+	for (const k of Object.keys(flags))
+		if (!known.needs.includes(k) && !known.may.includes(k))
+			throw new Error(`unknown argument --${k}\n${TICKET_USAGE}`);
+	const op = `followup.${sub}`;
+	if (sub === "list")
+		return {
+			op,
+			args: {
+				...flags,
+				...(flags.repo && { repo: repoArg(flags.repo) }),
+				...(ungraded && { ungraded }),
+			},
+		};
+	if (!parseFollowupRef(ref))
+		throw new Error(`ticket followup ${sub} REF: REF is like FOX-7/F2`);
+	for (const k of known.needs) need(k);
+	return { op, args: { ref, ...flags } };
 }
 
 /** `ticket draft create|update …` → op + args (spec fields; `id` for update). */
@@ -175,6 +230,7 @@ async function parseDraftArgs(
 		let image: string[] | undefined;
 		let goals: string[] | undefined;
 		let refs: string[] | undefined;
+		let followups: string[] | undefined;
 		for (let i = 0; i < more.length; i++) {
 			const a = more[i];
 			const k = a.slice(2);
@@ -185,6 +241,7 @@ async function parseDraftArgs(
 					k === "depends-on" ||
 					k === "goal" ||
 					k === "ref" ||
+					k === "followup" ||
 					k === "booking-reason" ||
 					DRAFT_KEYS.includes(k as never)
 				) ||
@@ -192,6 +249,7 @@ async function parseDraftArgs(
 				k === "dependsOn" ||
 				k === "goals" ||
 				k === "refs" ||
+				k === "followups" ||
 				k === "bookingReason"
 			)
 				throw new Error(`unknown argument ${a}\n${TICKET_USAGE}`);
@@ -203,6 +261,7 @@ async function parseDraftArgs(
 				deps = listFlag(deps, v);
 			} else if (k === "goal") goals = listFlag(goals, v);
 			else if (k === "ref") refs = listFlag(refs, v);
+			else if (k === "followup") followups = listFlag(followups, v);
 			else if (k === "image") image = listFlag(image, v);
 			else if (k === "booking") fields.booking = Number(v);
 			else if (k === "booking-reason") fields.bookingReason = v;
@@ -213,6 +272,7 @@ async function parseDraftArgs(
 		if (image) fields.image = image;
 		if (goals) fields.goals = goals;
 		if (refs) fields.refs = refs;
+		if (followups) fields.followups = followups;
 	}
 	if (
 		fields.weight !== undefined &&
@@ -298,12 +358,14 @@ export async function parseTicketArgs(
 	// FOX-179: `ticket test e2e --red`, a feature ticket's RED run.
 	let red = false;
 	let remove = false;
+	let ungraded = false;
 	let checked: boolean | undefined;
 	for (let i = 0; i < rest.length; i++) {
 		const a = rest[i];
 		if (a === "--irreversible") irreversible = true;
 		else if (a === "--red" && op === "test") red = true;
 		else if (a === "--remove" && op === "artifact") remove = true;
+		else if (a === "--ungraded" && op === "followup") ungraded = true;
 		else if ((a === "--checked" || a === "--unchecked") && op === "ac") {
 			if (checked !== undefined)
 				throw new Error("ticket ac takes one of --checked or --unchecked");
@@ -419,17 +481,24 @@ export async function parseTicketArgs(
 					}),
 				},
 			};
-		case "followup":
+		case "followup": {
+			if (pos.length) return parseFollowupSub(pos, flags, ungraded, need);
 			if (flags.kind !== undefined && !isFollowupKind(flags.kind))
 				throw new Error("--kind existing|unfinished");
+			if (flags.severity && !isFollowupSeverity(flags.severity))
+				throw new Error("--severity severe|later");
+			const { title, note, severity, effect } = flags;
+			const given = { title, note, severity, effect };
+			const missing = Object.entries(given).flatMap(([k, v]) =>
+				v ? [] : [`--${k}`],
+			);
+			if (missing.length)
+				throw new Error(`missing ${missing.join(" and ")}\n${TICKET_USAGE}`);
 			return {
 				op,
-				args: {
-					title: need("title"),
-					note: need("note"),
-					...(flags.kind && { kind: flags.kind }),
-				},
+				args: { ...given, ...(flags.kind && { kind: flags.kind }) },
 			};
+		}
 		case "manual": {
 			const id = parseTicketId(pos[0]);
 			if (pos.length > 1 || (pos.length && id === undefined))

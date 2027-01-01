@@ -1,7 +1,7 @@
 import type {
 	AnswerPictures,
 	Blocker,
-	Followup,
+	FollowupSeverity,
 	ImageAttachment,
 	ManualStep,
 	ManualWhen,
@@ -24,6 +24,7 @@ import {
 	dependencies,
 	firstHoldEnd,
 	followupsOf,
+	followupViewsOf,
 	handlesRepo,
 	hasOpenQuestions,
 	hitRate,
@@ -59,7 +60,8 @@ import type { FoxAttach } from "./attach.ts";
 import { cloudMark } from "./cloud-mark.ts";
 import "./confirm.ts";
 import type { FoxConfirm } from "./confirm.ts";
-import { answer, BusyKeys, el, reconcile, request, setText } from "./dom.ts";
+import { answer, BusyKeys, el, reconcile, request } from "./dom.ts";
+import "./followup.ts";
 import { type FormSubmit, formText } from "./form.ts";
 import "./resource-pick.ts";
 import { renderInline, renderMarkdown } from "./markdown.ts";
@@ -75,7 +77,6 @@ import {
 	depsField,
 	e2eTag,
 	emit,
-	FOLLOWUP_KIND,
 	holdText,
 	idsOf,
 	kindTag,
@@ -158,6 +159,13 @@ export type TicketAction =
 	| { a: "overrule"; decision: string; note: string }
 	| { a: "start"; prompt: string; runner?: RunnerId; agent?: string }
 	| { a: "followup"; followup: string }
+	| {
+			a: "followupSet";
+			followup: string;
+			body:
+				| { state: "open" | "fixed" | "acceptable" }
+				| { severity: FollowupSeverity };
+	  }
 	| { a: "manualAdd"; title: string; note: string; when: ManualWhen }
 	| { a: "manualDone"; step: string; done: boolean }
 	| { a: "manualDelete"; step: string }
@@ -174,6 +182,8 @@ export interface TicketDetail {
 	ticket: Ticket;
 	events: TicketEvent[];
 	concept?: LinkedConcept | null;
+	/** The follow-ups linked to it, with the ticket that recorded each. */
+	fromFollowups?: { ref: string; ticket: number; title: string }[];
 	/** The images of the owner's answers (FOX-218), oldest first. */
 	answerImages?: AnswerPictures[];
 	/** What the ticket made that can be looked at or run (FOX-323). */
@@ -544,7 +554,8 @@ export class FoxTicketDetail extends HTMLElement {
 					: []),
 			]),
 			this.#decisions(t),
-			this.#followups(t),
+			this.#fromFollowups(d),
+			this.#followups(d),
 			this.#manualSteps(t),
 			t.sessions.length > 0 &&
 				this.#card(
@@ -685,28 +696,44 @@ export class FoxTicketDetail extends HTMLElement {
 	 * Followups the ticket's session left: each with 轉成草稿 (starts a
 	 * planner), or a link to the planner on it, or to the draft it became.
 	 */
-	#followups(t: Ticket): HTMLElement | false {
-		const fs = followupsOf(t);
-		if (!fs.length) return false;
+	#followups(d: TicketDetail & { list?: Ticket[] }): HTMLElement | false {
+		const t = d.ticket;
+		if (!followupsOf(t).length) return false;
 		return this.#card(
 			"followups",
 			"Follow-ups",
-			fs.map((f) => {
-				const box = this.#field(`followup:${f.id}`, () =>
-					el("div.followup", { "data-followup": f.id }),
+			followupViewsOf(t, d.list ?? []).map((v) => {
+				const item = this.#field(`followup:${v.f.id}`, () =>
+					el("fox-followup"),
 				);
-				reconcile(box, [
-					el(
-						"strong",
-						{},
-						`${f.id} ${f.title}`,
-						el("fox-tag", {}, FOLLOWUP_KIND[f.kind]),
-					),
-					this.#md("div.md.sub", `note:${f.id}`, f.note),
-					el("div.actions", {}, this.#followupState(f)),
-				]);
-				return box;
+				item.view = v;
+				return item;
 			}),
+		);
+	}
+
+	/** The follow-ups this draft was planned from (FOX-362). */
+	#fromFollowups(d: TicketDetail): HTMLElement | false {
+		const from = d.fromFollowups ?? [];
+		return (
+			from.length > 0 &&
+			this.#card(
+				"from-followups",
+				"From follow-ups",
+				from.map((f) =>
+					el(
+						"div.from-followup",
+						{},
+						el("strong", {}, f.title),
+						" ",
+						el(
+							"a.link",
+							{ href: ticketHref(f.ticket), title: f.ref },
+							ticketRef(f.ticket),
+						),
+					),
+				),
+			)
 		);
 	}
 
@@ -821,33 +848,6 @@ export class FoxTicketDetail extends HTMLElement {
 			});
 		};
 		return form;
-	}
-
-	/** 已轉成 FOX-M, 規劃中 (its planner) or the 轉成草稿 button; kept across renders (they may hold the focus). */
-	#followupState(f: Followup): HTMLElement {
-		const to =
-			f.convertedTo !== undefined
-				? {
-						href: ticketHref(f.convertedTo),
-						text: `Became ${ticketRef(f.convertedTo)}`,
-					}
-				: f.planning && !f.planClosed
-					? { href: sessionHref(f.planning), text: "Planning (open the chat)" }
-					: undefined;
-		if (!to)
-			return this.#field(`followupGo:${f.id}`, () => {
-				const b = el("button", {}, "Make draft");
-				b.onclick = () =>
-					this.#actFrom(`followup:${f.id}`, b, {
-						a: "followup",
-						followup: f.id,
-					});
-				return b;
-			});
-		const a = this.#field(`followupLink:${f.id}`, () => el("a.link"));
-		if (a.getAttribute("href") !== to.href) a.setAttribute("href", to.href);
-		setText(a, to.text);
-		return a;
 	}
 
 	/**

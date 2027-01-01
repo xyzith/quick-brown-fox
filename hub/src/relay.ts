@@ -1173,10 +1173,14 @@ export class Relay {
 	 * first (FOX-149, FOX-167); one the owner turned chat off for is
 	 * refused. Naming a runner that does not handle the repo is fine for
 	 * a chat or planner (FOX-167: the owner chose it), not for Write with
-	 * agent (FOX-131, as FOX-149 left it).
+	 * agent (FOX-131, as FOX-149 left it) or Triage (FOX-362).
 	 */
 	#resolveChat(to: CmdTarget, body: unknown): Conn | string {
-		const b = body as { cwd?: unknown; deployScript?: unknown } | null;
+		const b = body as {
+			cwd?: unknown;
+			deployScript?: unknown;
+			triage?: unknown;
+		} | null;
 		const repo = repoOfCwd(b?.cwd, this.#repos());
 		if (to === "auto") {
 			const id = this.#chatPick(repo);
@@ -1193,7 +1197,7 @@ export class Relay {
 		)
 			return `Agent ${agent} on ${this.nameOf(to)} does not take new chats`;
 		if (
-			b?.deployScript === true &&
+			(b?.deployScript === true || b?.triage === true) &&
 			repo !== undefined &&
 			!handlesRepo({ repoOff: this.#store.repoOff()[to] }, repo)
 		)

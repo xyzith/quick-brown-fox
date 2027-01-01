@@ -23,10 +23,17 @@ import {
 	type DependencyInfo,
 	dependencies,
 	dependsOf,
+	FOLLOWUP_STATUSES,
 	type Followup,
+	type FollowupClosed,
+	type FollowupStatus,
+	type FollowupView,
 	followupFree,
+	followupMatches,
 	followupOf,
 	followupsOf,
+	followupViews,
+	followupViewsOf,
 	hasOpenQuestions,
 	type ImageAttachment,
 	imageCountProblem,
@@ -35,11 +42,13 @@ import {
 	isCommit,
 	isConflictAuthorization,
 	isFollowupKind,
+	isFollowupSeverity,
 	isManualWhen,
 	isPriority,
 	isSessionId,
 	isTestFiles,
 	isTestKind,
+	isUngraded,
 	isUsd,
 	kindOf,
 	MANUAL_WHEN_LABEL,
@@ -47,6 +56,7 @@ import {
 	MAX_FOLLOWUPS,
 	MAX_MANUAL_STEPS,
 	MAX_MERGE_FILES,
+	MAX_SEEN,
 	MAX_TEST_FILES,
 	type ManualStep,
 	type MotionImage,
@@ -63,9 +73,11 @@ import {
 	type PlanningState,
 	type Priority,
 	parseDependsOn,
+	parseFollowupRef,
 	parseSpec,
 	picksCandidate,
 	plainImages,
+	plannedIn,
 	plannerOf,
 	planningState,
 	priorityOf,
@@ -112,6 +124,7 @@ import {
 	savePictures,
 } from "./pictures.ts";
 import { listRepos, type RepoSource } from "./repos.ts";
+import { SHOW_BUDGET } from "./show-fit.ts";
 
 export type Actor = "user" | "runner" | `session:${string}`;
 
@@ -728,7 +741,11 @@ export class TicketStore {
 		};
 		if (link) this.checkConcept(link);
 		const by = `session:${session}` as const;
+		const followups = idsIn(spec, "followups") ?? [];
+		const { repo } = spec as { repo?: string };
+		for (const ref of followups) this.#linkable(ref, session, repo);
 		const t = this.create(spec, by, [session]);
+		this.#linkFollowups(followups, session, t);
 		if (!booking && !link) return t;
 		if (link) t.concept = link;
 		if (booking) this.#booking(t, booking, by);
@@ -789,6 +806,10 @@ export class TicketStore {
 		const other = this.#plannedBy(session, all);
 		if (other && (other.t.id !== id || other.f.id !== fid))
 			throw refuse(`${session} already plans another followup`);
+		if (f.closed) throw refuse(`${fid} is ${f.closed.as}: reopen it first`);
+		// The ticket it became was cancelled: it is open again.
+		if (f.convertedTo && this.get(f.convertedTo)?.status === "cancelled")
+			f.convertedTo = undefined;
 		if (f.convertedTo !== undefined) {
 			// Planning it again with the planner it was converted by: no-op.
 			if (own.some((d) => d.id === f.convertedTo)) return t;
@@ -847,9 +868,254 @@ export class TicketStore {
 
 	#convert(t: Ticket, f: Followup, draft: number, by: Actor) {
 		f.convertedTo = draft;
+		f.closed = undefined;
 		f.planning = undefined;
 		f.planClosed = undefined;
 		this.#event(t.id, by, "followup", `${f.id} → ${ticketRef(draft)}`);
+	}
+
+	/** Followup `ref`, with its ticket as stored (save that one) and what it is now. */
+	#followup(ref: unknown): { t: Ticket; f: Followup; view: FollowupView } {
+		const at = parseFollowupRef(ref);
+		if (!at)
+			throw new TicketError(
+				`${JSON.stringify(ref)} is not a followup: write it like FOX-7/F2`,
+			);
+		const t = this.#must(at.ticket);
+		const view = followupViewsOf(t, this.list()).find((v) => v.f.id === at.fid);
+		if (!view)
+			throw new TicketError(
+				`ticket ${ticketRef(at.ticket)} has no followup ${at.fid}`,
+			);
+		return { t, f: view.f, view };
+	}
+
+	/** Throws unless `session` may link followup `ref` to its draft in `repo`. */
+	#linkable(
+		ref: string,
+		session: string,
+		repo: string | undefined,
+		draft?: number,
+	) {
+		const { t, f, view } = this.#followup(ref);
+		if (t.repo !== repo)
+			throw new TicketError(`followup ${view.ref} is of another repo`);
+		if (f.convertedTo === draft && draft !== undefined) return;
+		if (view.status !== "open")
+			throw new TicketError(notOpen(view, "only an open one can be linked"));
+		refusePlanned(view, session);
+	}
+
+	/** FOX-362: `session`'s draft `d` is to fix these (`#linkable`) followups. */
+	#linkFollowups(refs: string[], session: string, d: Ticket) {
+		for (const ref of refs) {
+			const { t, f } = this.#followup(ref);
+			if (f.convertedTo === d.id) continue;
+			this.#convert(t, f, d.id, `session:${session}`);
+			this.#save(t);
+		}
+	}
+
+	/** The followups ticket `id` was made from, for its page. */
+	followupsInto(id: number): { ref: string; ticket: number; title: string }[] {
+		return followupViews(this.list())
+			.filter((v) => v.f.convertedTo === id)
+			.map((v) => ({ ref: v.ref, ticket: v.origin.id, title: v.f.title }));
+	}
+
+	/**
+	 * FOX-362: a session's `ticket followup list`: of `args.repo` (a listed
+	 * name, or "all"), else of ticket `own`'s repo. Without `args.status`,
+	 * those a session can still meet again (`canMeet`).
+	 */
+	sessionFollowups(args: Record<string, unknown>, own?: number): FollowupRow[] {
+		const repo = this.#repoArg("ticket followup list", args.repo, own);
+		const { status } = args;
+		if (
+			status !== undefined &&
+			status !== "all" &&
+			!FOLLOWUP_STATUSES.includes(status as FollowupStatus)
+		)
+			throw new TicketError(
+				`--status is one of ${FOLLOWUP_STATUSES.join(", ")}, all`,
+			);
+		const query = queryArg(args.query);
+		return fitRows(
+			followupViews(this.list())
+				.filter(
+					(v) =>
+						(repo === "all" || v.origin.repo === repo) &&
+						(status === undefined
+							? canMeet(v)
+							: status === "all" || v.status === status) &&
+						(args.ungraded !== true || isUngraded(v)) &&
+						(!query || followupMatches(v, query)),
+				)
+				.map(followupRow),
+		);
+	}
+
+	/**
+	 * FOX-362: ticket `own`'s session met followup `args.ref` again. It may
+	 * raise it to severe, which also reopens an acceptable one, never lower
+	 * it. → the followup's ticket.
+	 */
+	followupSeen(
+		own: number,
+		session: string,
+		args: Record<string, unknown>,
+	): Ticket {
+		const { t, f, view } = this.#followup(args.ref);
+		if (t.repo !== this.#must(own).repo)
+			throw new TicketError(`followup ${view.ref} is of another repo`);
+		if (!canMeet(view))
+			throw new TicketError(
+				notOpen(
+					view,
+					view.status === "merged"
+						? "record it on that one"
+						: "if the problem is back, record it as a new followup",
+				),
+			);
+		const { severity } = args;
+		if (severity !== undefined && severity !== "severe")
+			throw new TicketError(
+				"meeting a followup again can only raise it to severe, never lower it",
+			);
+		const note = argText(args, "note", 2000, true, "followup seen");
+		const seen = f.seen ?? [];
+		if (seen.length >= MAX_SEEN)
+			throw new TicketError(
+				`followup ${view.ref} was already met ${MAX_SEEN} times`,
+			);
+		f.seen = [...seen, { ticket: own, by: session, at: this.#now(), note }];
+		const raised = severity === "severe" && f.severity !== "severe";
+		if (raised) {
+			this.#grade(f, severity);
+			f.closed = undefined;
+		}
+		this.#event(
+			t.id,
+			`session:${session}`,
+			"followup",
+			`${f.id} met again by ${ticketRef(own)}${raised ? ", raised to severe" : ""}: ${note}`,
+		);
+		return this.#save(t);
+	}
+
+	/**
+	 * FOX-362: what the triage session of `repo` does to a followup of that
+	 * repo (the runner names the repo its session was opened for). → the
+	 * followup's ticket.
+	 */
+	triageFollowup(
+		session: string,
+		repo: unknown,
+		op: string,
+		args: Record<string, unknown>,
+	): Ticket {
+		const { t, f, view } = this.#followup(args.ref);
+		if (t.repo !== repo)
+			throw new TicketError(
+				`followup ${view.ref} is of another repo than this triage session's`,
+			);
+		const by = `session:${session}` as const;
+		if (op === "followup.grade") {
+			if (view.status !== "open" && view.status !== "converted")
+				throw new TicketError(notOpen(view, "its grade stays"));
+			this.#grade(f, args.severity);
+			f.effect = argText(args, "effect", 2000, true, "followup grade");
+			const why = argText(args, "reason", 2000, false, "followup grade");
+			f.gradeReason = why || undefined;
+			this.#event(
+				t.id,
+				by,
+				"followup",
+				`${f.id} graded ${f.severity}: ${f.effect}${why ? ` (${why})` : ""}`,
+			);
+			return this.#save(t);
+		}
+		if (view.status !== "open")
+			throw new TicketError(notOpen(view, "nothing to do"));
+		refusePlanned(view);
+		if (op === "followup.fixed")
+			return this.#close(t, f, by, {
+				as: "fixed",
+				reason: argText(args, "reason", 2000, true, "followup fixed"),
+			});
+		if (op !== "followup.merge") throw new TicketError(`unknown op ${op}`);
+		const into = this.#followup(args.into).view;
+		if (into.ref === view.ref)
+			throw new TicketError("a followup cannot be merged into itself");
+		if (into.origin.repo !== repo)
+			throw new TicketError(`followup ${into.ref} is of another repo`);
+		if (!canMeet(into))
+			throw new TicketError(notOpen(into, "nothing can be merged into it"));
+		if (f.severity === "severe" && into.f.severity !== "severe")
+			throw new TicketError(
+				`${view.ref} is severe and ${into.ref} is not: grade ${into.ref} severe first`,
+			);
+		return this.#close(t, f, by, {
+			as: "merged",
+			into: into.ref,
+			reason: argText(args, "reason", 2000, true, "followup merge"),
+		});
+	}
+
+	/**
+	 * FOX-362: the owner's own change: `{severity}`, or `{state}` = fixed,
+	 * acceptable or open again (from any of them, and from merged).
+	 */
+	setFollowup(id: number, fid: string, body: Record<string, unknown>): Ticket {
+		const { t, f, view } = this.#followup(`${ticketRef(id)}/${fid}`);
+		if (body.severity !== undefined) {
+			this.#grade(f, body.severity);
+			this.#event(id, "user", "followup", `${f.id} set to ${f.severity}`);
+			return this.#save(t);
+		}
+		const { state } = body;
+		if (state === "open") {
+			if (view.status === "open") return t;
+			if (view.status === "converted")
+				throw new TicketError(notOpen(view, "cancel that ticket instead"));
+			// Fixed by its ticket: that one no longer stands for it.
+			const to = f.convertedTo && this.get(f.convertedTo)?.status;
+			if (to === "done") f.convertedTo = undefined;
+			f.closed = undefined;
+			this.#event(id, "user", "followup", `${f.id} reopened`);
+			return this.#save(t);
+		}
+		if (state !== "fixed" && state !== "acceptable")
+			throw new TicketError("state is open, fixed or acceptable");
+		if (view.status !== "open")
+			throw new TicketError(notOpen(view, "reopen it first"));
+		return this.#close(t, f, "user", { as: state });
+	}
+
+	#grade(f: Followup, severity: unknown) {
+		if (!isFollowupSeverity(severity)) throw new TicketError(SEVERITY_ERROR);
+		// The reason given for another grade says nothing about this one.
+		if (severity !== f.severity) f.gradeReason = undefined;
+		f.severity = severity;
+	}
+
+	#close(
+		t: Ticket,
+		f: Followup,
+		by: Actor,
+		how: Pick<FollowupClosed, "as" | "into" | "reason">,
+	): Ticket {
+		f.closed = { ...how, by, at: this.#now() };
+		// A draft its planner still makes no longer takes it.
+		f.planning = undefined;
+		f.planClosed = undefined;
+		this.#event(
+			t.id,
+			by,
+			"followup",
+			`${f.id} ${how.as}${how.into ? ` into ${how.into}` : ""}${how.reason ? `: ${how.reason}` : ""}`,
+		);
+		return this.#save(t);
 	}
 
 	/** A planner 轉成草稿 refused (until it is closed). */
@@ -890,6 +1156,14 @@ export class TicketStore {
 		const booking = bookingIn(o);
 		const goals = idsIn(o, "goals");
 		const refs = idsIn(o, "refs");
+		const followups = idsIn(o, "followups") ?? [];
+		if (followups.length && plannerOf(this.events(id)) !== session)
+			throw new TicketError(
+				`${ticketRef(id)} was not created by this session: a followup is linked only to a draft of its own`,
+			);
+		// The repo the draft will have: this update may change it.
+		const repo = typeof o.repo === "string" ? o.repo : t.repo;
+		for (const ref of followups) this.#linkable(ref, session, repo, id);
 		if (goals || refs) {
 			if (!t.concept)
 				throw new TicketError(
@@ -906,10 +1180,11 @@ export class TicketStore {
 			!deps &&
 			!booking &&
 			!goals &&
-			!refs
+			!refs &&
+			!followups.length
 		)
 			throw new TicketError(
-				`no spec fields to update (${UPDATE_KEYS.join(", ")}, priority, dependsOn, booking, goals, refs)`,
+				`no spec fields to update (${UPDATE_KEYS.join(", ")}, priority, dependsOn, booking, goals, refs, followups)`,
 			);
 		const current: TicketSpec = {
 			title: t.title,
@@ -941,6 +1216,7 @@ export class TicketStore {
 			this.#event(id, by, "edited", `${key}: ${ids.join(", ") || "none"}`);
 			this.#save(edited);
 		}
+		this.#linkFollowups(followups, session, edited);
 		if (edited.sessions.includes(session)) return edited;
 		edited.sessions.push(session);
 		return this.#save(edited);
@@ -1476,21 +1752,14 @@ export class TicketStore {
 	 * any of `args.status`; whose title or story holds `args.query` in any case.
 	 */
 	sessionList(args: Record<string, unknown>, own?: number): TicketSummary[] {
-		const repo =
-			args.repo ?? (own === undefined ? undefined : this.#must(own).repo);
-		if (typeof repo !== "string" || !repo)
-			throw new TicketError("ticket list needs a repo (--repo R or all)");
-		// A mistyped repo says so instead of listing nothing.
-		if (args.repo !== undefined && repo !== "all") this.#listed(repo);
+		const repo = this.#repoArg("ticket list", args.repo, own);
 		const status = args.status ?? [];
 		if (
 			!Array.isArray(status) ||
 			!status.every((s) => TICKET_STATUSES.includes(s))
 		)
 			throw new TicketError(`--status is one of ${TICKET_STATUSES.join(", ")}`);
-		const q = args.query ?? "";
-		if (typeof q !== "string") throw new TicketError("--query needs text");
-		const query = q.toLowerCase();
+		const query = queryArg(args.query);
 		return this.list()
 			.filter(
 				(t) =>
@@ -1502,6 +1771,17 @@ export class TicketStore {
 						matchesCommit(t, query)),
 			)
 			.map(ticketSummary);
+	}
+
+	/** The repo a list is of: the one named (or "all"), else ticket `own`'s. */
+	#repoArg(op: string, given: unknown, own?: number): string {
+		const repo =
+			given ?? (own === undefined ? undefined : this.#must(own).repo);
+		if (typeof repo !== "string" || !repo)
+			throw new TicketError(`${op} needs a repo (--repo R or all)`);
+		// A mistyped repo says so instead of listing nothing.
+		if (given !== undefined && repo !== "all") this.#listed(repo);
+		return repo;
 	}
 
 	/**
@@ -1666,6 +1946,8 @@ export class TicketStore {
 				const kind = args.kind === undefined ? "existing" : args.kind;
 				if (!isFollowupKind(kind))
 					throw new TicketError("followup kind is existing or unfinished");
+				if (!isFollowupSeverity(args.severity))
+					throw new TicketError(SEVERITY_ERROR);
 				if (t.followups.length >= MAX_FOLLOWUPS)
 					throw new TicketError(
 						`ticket ${ticketRef(id)} already has ${MAX_FOLLOWUPS} followups`,
@@ -1675,11 +1957,18 @@ export class TicketStore {
 					title: text("title", 200),
 					note: text("note", 10_000),
 					kind,
+					severity: args.severity,
+					effect: text("effect", 2000),
 					by: session,
 					createdAt: this.#now(),
 				};
 				t.followups.push(f);
-				this.#event(id, by, "followup", `${f.id} (${kind}): ${f.title}`);
+				this.#event(
+					id,
+					by,
+					"followup",
+					`${f.id} (${kind}, ${f.severity}): ${f.title}`,
+				);
 				return this.#save(t);
 			}
 			case "ac": {
@@ -1972,6 +2261,92 @@ export class TicketError extends Error {
 	}
 }
 
+const SEVERITY_ERROR = "followup severity is severe or later";
+
+/** What `ticket followup list` prints of a followup. */
+export interface FollowupRow
+	extends Pick<
+		Followup,
+		"title" | "note" | "kind" | "severity" | "effect" | "gradeReason"
+	> {
+	ref: string;
+	status: FollowupStatus;
+	/** Every ticket that met it (FOX-7), its own first. */
+	tickets: string[];
+	convertedTo?: string;
+	into?: string;
+	reason?: string;
+	seen?: { ticket: string; note: string }[];
+	/** Its texts are cut; `ticket show N` of its ticket has them whole. */
+	truncated?: true;
+}
+
+function followupRow({ ref, f, status, tickets }: FollowupView): FollowupRow {
+	return {
+		ref,
+		title: f.title,
+		note: f.note,
+		kind: f.kind,
+		severity: f.severity,
+		effect: f.effect,
+		gradeReason: f.gradeReason,
+		status,
+		tickets: tickets.map(ticketRef),
+		...(f.convertedTo && { convertedTo: ticketRef(f.convertedTo) }),
+		into: f.closed?.into,
+		reason: f.closed?.reason,
+		seen: f.seen?.map((s) => ({ ticket: ticketRef(s.ticket), note: s.note })),
+	};
+}
+
+/** How much of each text a list too big for one frame keeps, tried in turn. */
+const CUT_TEXTS = [300, 100, 30];
+
+/** The rows, their texts cut as far as it takes to fit one answer. */
+function fitRows(rows: FollowupRow[]): FollowupRow[] {
+	let fit = rows;
+	for (const max of CUT_TEXTS) {
+		if (Buffer.byteLength(JSON.stringify(fit)) <= SHOW_BUDGET) break;
+		fit = rows.map(({ seen, ...r }) => ({
+			...r,
+			note: r.note.slice(0, max),
+			effect: r.effect?.slice(0, max),
+			gradeReason: r.gradeReason?.slice(0, max),
+			reason: r.reason?.slice(0, max),
+			truncated: true,
+		}));
+	}
+	return fit;
+}
+
+/** A session that meets the problem again records it on this one. */
+const canMeet = (v: FollowupView): boolean =>
+	v.status !== "fixed" && v.status !== "merged";
+
+/** Why a followup that is not open (or not to be met) cannot take this. */
+const notOpen = ({ ref, f, status }: FollowupView, then: string): string =>
+	`followup ${ref} is ${
+		status === "merged"
+			? `merged into ${f.closed?.into}`
+			: status === "converted" && f.convertedTo
+				? `already ticket ${ticketRef(f.convertedTo)}`
+				: status
+	}: ${then}`;
+
+/** Throws when a planner (other than `session`) is planning it now. */
+function refusePlanned(v: FollowupView, session?: string) {
+	const planner = plannedIn(v);
+	if (planner && planner !== session)
+		throw new TicketError(`followup ${v.ref} is being planned in ${planner}`);
+}
+
+/** A list's `--query`, lower case ("" = none). */
+function queryArg(q: unknown): string {
+	if (q !== undefined && typeof q !== "string")
+		throw new TicketError("--query needs text");
+	return (q ?? "").toLowerCase();
+}
+
 /** A stored doc; tickets from before priorities read as medium. */
 function read(doc: unknown): Ticket {
 	const t = JSON.parse(String(doc)) as Ticket;
@@ -1983,8 +2358,11 @@ function read(doc: unknown): Ticket {
 	return t;
 }
 
-/** The optional `goals` (G1…) or `refs` (R1…) of a draft: absent → undefined. */
-function idsIn(body: unknown, key: "goals" | "refs"): string[] | undefined {
+/** The optional `goals` (G1…), `refs` (R1…) or `followups` (FOX-7/F2) of a draft: absent → undefined. */
+function idsIn(
+	body: unknown,
+	key: "goals" | "refs" | "followups",
+): string[] | undefined {
 	const ids = ((body ?? {}) as Record<string, unknown>)[key];
 	if (ids === undefined) return undefined;
 	if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string"))

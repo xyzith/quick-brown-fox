@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseRoute, routeHash } from "../web/src/router.ts";
+import { parseRoute, routeHash, tabHash } from "../web/src/router.ts";
 
 test("parseRoute: every route, and anything else is the 對話 tab", () => {
 	assert.deepEqual(parseRoute(""), { tab: "chat" });
@@ -45,6 +45,7 @@ test("routeHash round-trips", () => {
 		"#/chat/abc-1",
 		"#/tickets",
 		"#/tickets/FOX-7",
+		"#/tickets/followups",
 		"#/runners",
 		"#/daily",
 	])
@@ -60,4 +61,11 @@ test("a concept's route is its number; anything else is the list (FOX-138)", () 
 	assert.deepEqual(parseRoute("#/concepts/x"), { tab: "concepts" });
 	assert.equal(routeHash({ tab: "concepts", concept: 12 }), "#/concepts/12");
 	assert.equal(routeHash({ tab: "concepts" }), "#/concepts");
+});
+
+test("the follow-ups are a page of the Tickets tab, whose button opens the list (FOX-362)", () => {
+	const r = parseRoute("#/tickets/followups");
+	assert.deepEqual(r, { tab: "tickets", followups: true });
+	assert.equal(tabHash(r), "#/tickets");
+	assert.equal(tabHash(parseRoute("#/tickets/7")), "#/tickets/FOX-7");
 });

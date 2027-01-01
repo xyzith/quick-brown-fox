@@ -521,8 +521,12 @@ export function ticketBrief(
 			`- It was blocked at ${t.blocker.where}: ${t.blocker.need}${t.blocker.tried ? ` (tried: ${t.blocker.tried})` : ""}`,
 		);
 	hub.push(...overruledLog(t, notes));
-	for (const f of followupsOf(t).filter((x) => x.convertedTo === undefined))
-		hub.push(`- Followup ${f.id} (${f.kind}) already recorded: ${f.title}`);
+	for (const f of followupsOf(t).filter(
+		(x) => x.convertedTo === undefined && !x.closed,
+	))
+		hub.push(
+			`- Followup ${f.id} (${f.kind}${f.severity ? `, ${f.severity}` : ""}) already recorded: ${f.title}`,
+		);
 	for (const m of manualStepsOf(t))
 		hub.push(
 			`- Manual step ${m.id} (${m.when}${m.doneAt ? ", done" : ""}) already recorded: ${m.title}`,

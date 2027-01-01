@@ -114,6 +114,18 @@
 - 簽名：`routeHash(r: Route): string`
 - 用途：`parseRoute` 的反向：由 Route 組出 hash。
 
+### `tabHash`
+
+- 檔案：`hub/web/src/router.ts`
+- 簽名：`tabHash(r: Route): string`
+- 用途：離開某頁後，再按它的分頁按鈕會回到的 hash；概念與 Follow-ups 回到該分頁的清單（FOX-362）。
+
+### `followupsHref`
+
+- 檔案：`hub/web/src/router.ts`
+- 簽名：`followupsHref: string`
+- 用途：Follow-ups 清單的連結 hash（`#/tickets/followups`，FOX-362）。
+
 ### `ticketHref`
 
 - 檔案：`hub/web/src/router.ts`

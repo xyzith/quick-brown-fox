@@ -38,6 +38,7 @@ import {
 	MAX_REVIEW_FIXES,
 	PREREQUISITE_CHECK,
 	reviewEffort,
+	SEVERITY_RULE,
 } from "./manager.ts";
 import {
 	type SubagentStep,
@@ -251,6 +252,7 @@ function values(
 		prerequisiteCheck: PREREQUISITE_CHECK,
 		showEvents: String(SHOW_EVENTS),
 		maxFollowups: String(MAX_FOLLOWUPS),
+		severityRule: SEVERITY_RULE,
 		maxBlockerImages: String(BLOCKER_IMAGE_MAX_COUNT),
 		maxArtifacts: String(MAX_ARTIFACTS),
 		maxManualSteps: String(MAX_MANUAL_STEPS),
