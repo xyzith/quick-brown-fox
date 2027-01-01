@@ -18,6 +18,7 @@ import {
 	type QuotaReport,
 	type RunnerState,
 	rejectedUntil,
+	resetText,
 	resumesWork,
 	runningOn,
 	runsTicket,
@@ -757,17 +758,14 @@ describe("a 續工 past the quota gate (FOX-120)", () => {
 	});
 
 	test("startBlockText gives a reset on a later day with its date", () => {
-		const later = new Date(NOW + 3 * 86_400_000);
+		// From the real clock: resetText adds the year when it is not this one.
+		const later = Date.now() + 3 * 86_400_000;
 		const text = startBlockText(
-			{ kind: "quota", runner: "nova", resetsAt: later.getTime() },
+			{ kind: "quota", runner: "nova", resetsAt: later },
 			(id) => id,
 		);
-		assert.match(
-			text,
-			new RegExp(
-				`resets at ${later.getMonth() + 1}/${later.getDate()} \\d\\d:\\d\\d$`,
-			),
-		);
+		assert.equal(text, `Quota paused, resets at ${resetText(later)}`);
+		assert.match(text, /\d+\/\d+ \d\d:\d\d$/);
 	});
 });
 

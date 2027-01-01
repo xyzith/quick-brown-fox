@@ -10,12 +10,12 @@ node .claude/scripts/check/doc-check/check.mjs
 # Not --silent: tsc names files from the workspace, npm says which one.
 npm run typecheck
 npx biome check
-# Like the `npm test -w shared -w hub` it replaces: hub runs even when
-# shared fails, and a failure in either stops before the runner's tests.
+# A failure in one workspace does not keep the next ones from running; any
+# failure fails the whole run.
 status=0
 for ws in shared hub; do
 	(cd "$ws" && npx tsx --test --test-reporter=tap test/*.test.ts) || status=1
 done
-((status == 0)) || exit "$status"
 cd runner
-npx tsx --test --test-timeout=300000 --test-reporter=tap $(ls test/*.test.ts | grep -v '/e2e[^/]*\.test\.ts$')
+npx tsx --test --test-timeout=300000 --test-reporter=tap $(ls test/*.test.ts | grep -v '/e2e[^/]*\.test\.ts$') || status=1
+exit "$status"

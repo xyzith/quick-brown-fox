@@ -77,11 +77,11 @@ function fakeTests(): Record<string, string> {
 const TEST_DIR = /^(shared|hub|runner)\/test\//;
 
 /**
- * A copy of the repo without the workspaces' test dirs, with the fake tests.
+ * A copy of the repo without the workspaces' test dirs, with the fake `tests`.
  * The rules' paths: entries naming a file in those dirs are left out too, so
  * the doc check (FOX-127: such an entry must be a repo file) still passes.
  */
-async function sandbox(): Promise<string> {
+async function sandbox(tests = fakeTests()): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "fox-quiet-tests-"));
 	dirs.push(dir);
 	for (const f of repoFiles(ROOT)) {
@@ -100,7 +100,7 @@ async function sandbox(): Promise<string> {
 		} else await copyFile(join(ROOT, f), join(dir, f));
 	}
 	await symlink(join(ROOT, "node_modules"), join(dir, "node_modules"));
-	for (const [f, src] of Object.entries(fakeTests())) {
+	for (const [f, src] of Object.entries(tests)) {
 		await mkdir(dirname(join(dir, f)), { recursive: true });
 		await writeFile(join(dir, f), src);
 	}
@@ -175,3 +175,29 @@ test(".fox/test-unit and .fox/test-e2e print TAP the runner reads exactly as a p
 		assert.deepEqual(readTap(got), want, label);
 	}
 });
+
+for (const failing of ["shared", "hub"])
+	test(`.fox/test-unit still runs the runner's tests when ${failing} has a failing one [FOX-369 AC2]`, async () => {
+		const dir = await sandbox(
+			Object.fromEntries(
+				["shared", "hub", "runner"].map((ws) => [
+					`${ws}/test/a.test.ts`,
+					testFile(ws, 3, ws === failing ? FAIL : ""),
+				]),
+			),
+		);
+		const r = await sh(dir, "bash", [".fox/test-unit"]);
+		const out = `\n${r.stdout}${r.stderr}`;
+		assert.deepEqual(
+			readTap(r.stdout).failing,
+			[`${FAIL_NAME} [FOX-${TICKET} AC3]`],
+			out,
+		);
+		assert.ok(r.stdout.includes(FAIL_MSG), out);
+		assert.match(
+			r.stdout,
+			/^ok \d+ - runner passing case number 2$/m,
+			`the runner's tests are missing from the output:${out}`,
+		);
+		assert.notEqual(r.code, 0, "test-unit exits non-zero");
+	});
