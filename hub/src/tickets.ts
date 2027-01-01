@@ -6,6 +6,7 @@ import {
 	ANIMATION_MAX_BYTES,
 	type Animation,
 	type Artifact,
+	approvalNote,
 	artifactMissing,
 	type Blocker,
 	type BlockerImage,
@@ -1381,19 +1382,29 @@ export class TicketStore {
 	/**
 	 * The runner refused to start the ticket (bad or used authorization). It
 	 * stays blocked until the owner approves it again, which signs anew.
+	 * `startText`: what the owner typed for a manual start.
 	 */
-	refuse(id: number, reason: string): Ticket {
+	refuse(id: number, reason: string, startText?: string): Ticket {
 		const t = this.#must(id);
 		if (t.status === "done" || t.status === "cancelled")
 			throw new TicketError(`ticket ${ticketRef(id)} is ${t.status}`);
 		const need = reason.slice(0, 2000);
-		this.#block(t, {
+		const { images, comparisons, resources } = t.blocker ?? {};
+		const blocker: Blocker = {
 			at: this.#now(),
 			by: "runner",
 			where: "Start authorization",
 			tried: "",
 			need,
-		});
+			...(comparisons && { comparisons }),
+			...(resources && { resources }),
+		};
+		// #block would drop the pictures of the round the owner answered.
+		if (images?.length) t.blocker = blocker;
+		else this.#block(t, blocker);
+		if (t.status === "ready")
+			t.refusedText =
+				[approvalNote(t), startText].filter(Boolean).join("\n") || undefined;
 		t.authorization = undefined;
 		t.approvedAt = undefined;
 		this.#event(id, "runner", "blocker", `Start authorization: ${need}`);
@@ -2106,6 +2117,7 @@ export class TicketStore {
 		t.redTest = undefined;
 		// A refused session's stop and its blocker come in either order.
 		if (to !== "blocked") t.sessionStop = undefined;
+		if (to !== "blocked") t.refusedText = undefined;
 		// Unblocked to ready, it stays until the next start: the manager's
 		// brief shows it (labelled as hub-provided).
 		if (

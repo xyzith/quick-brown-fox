@@ -462,7 +462,11 @@ export function createApp({
 				f.op === "start"
 					? tickets.start(f.ticket, f.session, from, agentArg(f.args))
 					: f.op === "refuse"
-						? tickets.refuse(f.ticket, String(f.args.reason ?? "refused"))
+						? tickets.refuse(
+								f.ticket,
+								String(f.args.reason ?? "refused"),
+								typeof f.args.text === "string" ? f.args.text : undefined,
+							)
 						: f.op === "draft.update"
 							? tickets.draftUpdate(
 									f.ticket,

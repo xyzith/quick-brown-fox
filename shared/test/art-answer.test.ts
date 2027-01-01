@@ -93,6 +93,7 @@ describe("answers to candidates", () => {
 			picksCandidate({ kind, blocker: b });
 		assert.equal(picks("art", blocker({ images })), true);
 		assert.equal(picks("art", blocker({ images, comparisons: 3 })), false);
+		assert.equal(picks("art", blocker({ images, by: "runner" })), false);
 		assert.equal(picks("art", blocker()), false);
 		assert.equal(picks("art"), false);
 		assert.equal(picks("docs", blocker({ images })), false);

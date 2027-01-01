@@ -885,6 +885,34 @@ describe("TicketStore", () => {
 		await ready(s, id);
 	});
 
+	test("refuse keeps what the owner wrote until the ticket leaves blocked", async () => {
+		const s = store();
+		const { id } = s.create(spec, "user");
+		const approve = async (prompt?: string) =>
+			s.setStatusByUser(
+				id,
+				"ready",
+				undefined,
+				await signAuthorization(key, s.get(id) as Ticket, { prompt }),
+			);
+		await approve("note A\nline 2");
+		assert.equal(
+			s.refuse(id, "no", "text C").refusedText,
+			"note A\nline 2\ntext C",
+		);
+		assert.equal(s.refuse(id, "again").refusedText, "note A\nline 2\ntext C");
+		assert.equal((await approve("B")).refusedText, undefined);
+		assert.equal(s.refuse(id, "no").refusedText, "B");
+		assert.equal(s.setStatusByUser(id, "cancelled").refusedText, undefined);
+	});
+
+	test("refuse keeps nothing when the owner wrote nothing", async () => {
+		const s = store();
+		const { id } = s.create(spec, "user");
+		await ready(s, id);
+		assert.equal(s.refuse(id, "no").refusedText, undefined);
+	});
+
 	test("merge checks (#34): reviews lists a repo's review tickets; a check is kept only for the current hand-in in review and dropped on a new hand-in or leaving review", async () => {
 		const s = store();
 		const { id } = s.create(spec, "user");

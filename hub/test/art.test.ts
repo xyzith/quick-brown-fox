@@ -61,6 +61,30 @@ describe("a blocker's images", () => {
 		assert.equal(await again(), undefined);
 	});
 
+	test("a refused start keeps the answered round's; the session's next blocker replaces them", async () => {
+		const { s, id } = blocked();
+		const approve = async () =>
+			s.setStatusByUser(
+				id,
+				"ready",
+				undefined,
+				await signAuthorization(
+					await generateSigningKey(),
+					s.get(id) as Ticket,
+				),
+			);
+		await approve();
+		assert.equal(s.refuse(id, "no").blocker?.by, "runner");
+		assert.deepEqual(shownImages(s, id), [img("AAAA"), img("BBBB")]);
+		await approve();
+		s.refuse(id, "again");
+		assert.deepEqual(shownImages(s, id), [img("AAAA"), img("BBBB")]);
+		await approve();
+		s.sessionOp(id, S, "status", { status: "running" });
+		s.sessionOp(id, S, "blocker", { where: "W", need: "N" });
+		assert.equal(shownImages(s, id), undefined);
+	});
+
 	test("an animation keeps its cells and their times (FOX-293)", () => {
 		const s = new TicketStore(":memory:", undefined, TEST_REPOS);
 		const t = s.create(spec, "user");

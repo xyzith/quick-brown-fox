@@ -36,7 +36,12 @@ export function candidateCount(b: Pick<Blocker, "images" | "comparisons">) {
 export function picksCandidate<T extends Pick<Ticket, "blocker" | "kind">>(
 	t: T,
 ): t is T & { blocker: Blocker } {
-	return kindOf(t) === "art" && !!t.blocker && candidateCount(t.blocker) > 0;
+	return (
+		kindOf(t) === "art" &&
+		!!t.blocker &&
+		t.blocker.by !== "runner" &&
+		candidateCount(t.blocker) > 0
+	);
 }
 
 /**

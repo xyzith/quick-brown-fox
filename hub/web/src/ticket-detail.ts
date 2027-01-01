@@ -340,9 +340,9 @@ export class FoxTicketDetail extends HTMLElement {
 	/** What the blocker shows to pick from, each with its number, then what to compare with. */
 	#blockerImages(t: Ticket & { blocker: Blocker }) {
 		const b = t.blocker;
+		const groups = resourceGroups(b);
 		// FOX-292: the form shows each resource's own.
-		if (t.status === "blocked" && picksCandidate(t) && resourceGroups(b).length)
-			return [];
+		if (t.status === "blocked" && picksCandidate(t) && groups.length) return [];
 		// Set once per blocker: every load has new objects, which would build the
 		// thumbnails anew and start an animation over (FOX-293).
 		const of = `${b.by} ${b.at}`;
@@ -350,10 +350,23 @@ export class FoxTicketDetail extends HTMLElement {
 			this.#picturesOf = of;
 			const images = b.images ?? [];
 			const n = candidateCount(b);
-			this.#candidates.images = images.slice(0, n);
+			this.#candidates.images = groups.length ? [] : images.slice(0, n);
 			this.#comparisons.images = images.slice(n);
 		}
-		return [this.#candidates, this.#comparisons];
+		return [
+			...groups.flatMap(({ name, first, count }) => [
+				el("strong", {}, name),
+				this.#field(`candidates:${of}:${first}`, () =>
+					Object.assign(el("fox-thumbs"), {
+						numbered: "Image" as const,
+						first,
+						images: (b.images ?? []).slice(first - 1, first - 1 + count),
+					}),
+				),
+			]),
+			this.#candidates,
+			this.#comparisons,
+		];
 	}
 
 	/** The images the owner sent with answers to candidates (FOX-218). */
@@ -1082,16 +1095,27 @@ export class FoxTicketDetail extends HTMLElement {
 	#startBox(t: Ticket, list: Ticket[] | undefined): HTMLElement | "" {
 		if (t.status === "blocked") {
 			if (picksCandidate(t)) return this.#pickForm(t.blocker);
-			const answer = this.#field("answer", () =>
-				el("input", {
-					name: "answer",
-					placeholder: "Your answer to the blocker (optional)",
-				}),
+			const answer = this.#field(`answer:${t.blocker?.at}`, () =>
+				el(
+					"textarea",
+					{
+						name: "answer",
+						placeholder: "Your answer to the blocker (optional)",
+					},
+					t.refusedText,
+				),
 			);
+			const note =
+				t.refusedText &&
+				el(
+					"div.refused-note",
+					{},
+					"From the last start, which the runner refused: the session has not received it. Unblock sends what is in the box.",
+				);
 			const go = this.#field("unblock", () =>
 				el("button.primary", { type: "submit" }, "Unblock"),
 			);
-			return this.#formRow("blocked", [answer, go], (d) =>
+			return this.#formRow("blocked", [note, answer, go], (d) =>
 				this.#act({
 					a: "move",
 					to: "ready",

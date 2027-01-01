@@ -445,6 +445,8 @@ export interface Ticket {
 	 * stores it; only the runner can tell whether it is good.
 	 */
 	authorization?: StartGrant;
+	/** What the owner wrote for the last start, which the runner refused: no session got it. */
+	refusedText?: string;
 	/** When it last moved to ready with an authorization: the queue order. */
 	approvedAt?: string;
 	/**

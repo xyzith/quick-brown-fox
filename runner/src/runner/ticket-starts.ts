@@ -112,6 +112,8 @@ export class TicketStarts {
 			agent?: string;
 		},
 	): Promise<{ sessionId: string; cwd: string }> {
+		const refuse = (why: string) =>
+			this.refuse(id, why, hasOwnerNote(o.prompt) ? o.prompt : undefined);
 		if (this.#r.stopped) throw new Error("the runner is stopping");
 		if (this.#r.restarting) throw new Error(RESTARTING);
 		if (this.starting) throw new Error(ANOTHER_STARTING);
@@ -195,8 +197,7 @@ export class TicketStarts {
 				// Burnt only when the device really signed it (as below).
 				if (check.ok || check.signed)
 					await this.#r.used.use(grant.id, id, "refused: conflict");
-				await this.refuse(
-					id,
+				await refuse(
 					"A conflict grant works only within its own Accept (that Accept is over, or this is not it): the owner must approve again (sign again)",
 				);
 				throw new Error("the conflict grant is outside its Accept");
@@ -209,8 +210,7 @@ export class TicketStarts {
 						id,
 						`refused: ${check.reason}`,
 					);
-				await this.refuse(
-					id,
+				await refuse(
 					`Spec and signature do not match (${WHY[check.reason]}): the owner must approve again (sign again)`,
 				);
 				throw new Error(`spec and signature do not match (${check.reason})`);
@@ -252,7 +252,7 @@ export class TicketStarts {
 			// from its branch (its worktree left as it is).
 			const refused =
 				!held && again && (await this.#r.sessions.refused(again))
-					? await this.#refusedStart(id, again)
+					? await this.#refusedStart(again, refuse)
 					: undefined;
 			if (refused) again = undefined;
 			const takeover =
@@ -260,8 +260,7 @@ export class TicketStarts {
 			// A held conflict grant was spent when its 驗收 began.
 			if (held) held.started = true;
 			else if (!(await this.#r.used.use(auth.id, id, "start"))) {
-				await this.refuse(
-					id,
+				await refuse(
 					"Grant used: this start authorization was already used; the owner must approve again (sign again)",
 				);
 				throw new Error("grant already used");
@@ -270,12 +269,12 @@ export class TicketStarts {
 			// grant on refuse, so the owner re-approves after fixing the repo.
 			const clone = await this.#r.repos.cloneProblem(t.repo);
 			if (clone) {
-				await this.refuse(id, clone);
+				await refuse(clone);
 				throw new Error(clone);
 			}
 			const sync = await syncBase(cwd);
 			if (!sync.ok) {
-				await this.refuse(id, sync.reason);
+				await refuse(sync.reason);
 				throw new Error(sync.reason);
 			}
 			this.#r.log(`ticket ${ticketRef(id)}: ${sync.note}`);
@@ -345,7 +344,7 @@ export class TicketStarts {
 					});
 				}
 			} catch (e) {
-				await this.refuse(id, `Start failed: ${(e as Error).message}`);
+				await refuse(`Start failed: ${(e as Error).message}`);
 				throw e;
 			}
 			// The session runs: its place stays held at the hub whatever comes
@@ -526,13 +525,13 @@ export class TicketStarts {
 	 * with uncommitted changes is not left behind: the start is refused
 	 * (before the grant is spent) until the owner commits or drops them.
 	 */
-	async #refusedStart(id: number, sid: string) {
+	async #refusedStart(sid: string, refuse: (why: string) => Promise<void>) {
 		const wt = await this.#r.sessions.worktreeOf(sid);
 		if (!wt) throw new Error(`session ${sid} has no worktree`);
 		const dirty = await worktreeDirty(wt.path);
 		if (dirty) {
 			const why = `Claude's safeguards refused session ${sid}, so a new session must take over, but its worktree ${wt.path} has uncommitted changes: commit or discard them there by hand, then approve again`;
-			await this.refuse(id, why);
+			await refuse(why);
 			throw new Error(why);
 		}
 		const start = await commitOf(wt.path, "HEAD");
@@ -574,10 +573,10 @@ export class TicketStarts {
 		}
 	}
 
-	async refuse(id: number, reason: string) {
+	async refuse(id: number, reason: string, text?: string) {
 		this.#r.log(`ticket ${ticketRef(id)} refused: ${reason}`);
 		await this.#r
-			.ticketCall(id, "runner", "refuse", { reason })
+			.ticketCall(id, "runner", "refuse", { reason, text })
 			.catch((e) =>
 				this.#r.log(`ticket ${ticketRef(id)} refuse: ${(e as Error).message}`),
 			);

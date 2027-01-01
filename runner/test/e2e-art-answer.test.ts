@@ -117,7 +117,7 @@ describe("answering an art ticket's candidates (FOX-218)", () => {
 		admin = await answerPage(t);
 		const { page } = admin;
 		const detail = ticketDetail(page);
-		const field = detail.locator("input[name=answer]");
+		const field = detail.locator("[name=answer]");
 		await field.waitFor({ timeout: 5000 });
 		for (const name of [
 			ANSWER.final,
