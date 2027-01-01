@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import {
 	parseConceptArgs,
@@ -153,5 +155,32 @@ describe("ticket draw (FOX-217)", () => {
 			draw("--prompt", "p", "--out", "a.jpg", "--image", "1.png", "2.png"),
 			/unknown argument 2\.png/,
 		);
+	});
+	test("the prompt is the text or a file's content, never a file's name", async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "fox-draw-args-"));
+		t.after(() => rm(dir, { recursive: true }));
+		const file = join(dir, "p.txt");
+		await writeFile(file, " a fox\n第二行\n");
+		const out = ["--out", "a.jpg"];
+		const promptOf = async (...rest: string[]) =>
+			(await draw(...rest, ...out)).args.prompt;
+		assert.equal(await promptOf("--prompt-file", file), " a fox\n第二行\n");
+		// A folder's name, a path that is not there and a text too long for a path.
+		for (const text of [dir, `${file}.old`, "a fox ".repeat(2000)])
+			assert.equal(await promptOf("--prompt", text), text);
+		await assert.rejects(
+			promptOf("--prompt", file),
+			/takes the prompt's text.*use --prompt-file/,
+		);
+		await assert.rejects(
+			promptOf("--prompt", "p", "--prompt-file", file),
+			/one of --prompt or --prompt-file/,
+		);
+		await assert.rejects(
+			promptOf("--prompt-file", `${file}.old`),
+			/cannot read --prompt-file .*p\.txt\.old/,
+		);
+		await writeFile(file, "");
+		await assert.rejects(promptOf("--prompt-file", file), /prompt is empty/);
 	});
 });

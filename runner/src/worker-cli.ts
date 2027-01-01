@@ -1,3 +1,4 @@
+import { readFile, stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -98,7 +99,7 @@ export const TICKET_USAGE = `usage (from a session working on a ticket):
   fox-runner ticket progress TEXT|-
   fox-runner ticket decision --what W --why Y [--options O] [--irreversible]
   fox-runner ticket blocker --where W --need N [--tried T] [[--resource NAME] --image FILE [--image FILE]...]... [--compare FILE]...   (--image: pictures to pick from, PNG, JPEG, WebP, GIF or SVG, numbered from 1 in this order; FILE:MS,FILE:MS,… instead of FILE is one animated picture: its cells in playing order, each with its time in ms; FILE.json is a motion, its piece pictures beside it, sent as they are, ≤3 MB together; --compare: pictures shown next to them only to compare with, such as the current one, which the owner cannot pick; --resource: what the --image flags after it, up to the next --resource, are pictures of, so that the owner answers each resource on its own; the runner sends copies, ≤${BLOCKER_IMAGE_MAX_COUNT} together, making smaller only a still picture over 512 KB or an animation whose different cells together are over 3 MB)
-  fox-runner ticket draw --prompt P|- [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; fails with the reason when none can draw)
+  fox-runner ticket draw --prompt TEXT|- or --prompt-file FILE [--image FILE]... --out NAME   (art tickets only: an agent of this runner with Draw on draws one picture from exactly this prompt and these reference or base images, saved as NAME in $FOX_ART_DIR, e.g. round-1/1.jpg; TEXT is the prompt's text, not a file name; a long prompt goes in --prompt-file FILE; fails with the reason when none can draw)
   fox-runner ticket followup --title T --note N --severity severe|later --effect E [--kind existing|unfinished]   (--effect: what goes wrong in ordinary use; --severity severe: harms data, permissions, signing or quota, leaves the ticket flow stuck, or gives a wrong result in ordinary use, else later; default kind existing; ≤${MAX_FOLLOWUPS} per ticket; the ticket session only, not managers or workers)
   fox-runner ticket followup seen REF --note N [--severity severe]   (met again a followup that is already recorded, REF like FOX-7/F2 from followup list: N = what happened this time; --severity severe raises it; the ticket session only)
   fox-runner ticket manual --title T --note N [--when before|after]   (default before; ≤${MAX_MANUAL_STEPS} per ticket; the ticket session only, on its own ticket)
@@ -335,6 +336,36 @@ function imageFiles(v: string): ImageFiles {
 	return cells;
 }
 
+/**
+ * The prompt of `ticket draw`, from the one of `--prompt` and `--prompt-file`
+ * that was given. A file's name as `--prompt` is refused: it would be drawn as
+ * the prompt, and the wrong picture reported as a success.
+ */
+async function drawPrompt(
+	text: string | undefined,
+	file: string | undefined,
+	stdin: () => Promise<string>,
+): Promise<string> {
+	if (text !== undefined && file !== undefined)
+		throw new Error("ticket draw takes one of --prompt or --prompt-file");
+	if (file !== undefined)
+		return readFile(file, "utf8").catch((e: Error) => {
+			throw new Error(`cannot read --prompt-file ${file}: ${e.message}`);
+		});
+	if (text === "-") return stdin();
+	if (!text) return "";
+	// Any error means no such file; a long prompt is ENAMETOOLONG.
+	const isFile = await stat(text).then(
+		(s) => s.isFile(),
+		() => false,
+	);
+	if (isFile)
+		throw new Error(
+			`--prompt takes the prompt's text, but ${text} is a file: use --prompt-file ${text}`,
+		);
+	return text;
+}
+
 /** argv after `ticket` → op + args. */
 export async function parseTicketArgs(
 	argv: string[],
@@ -354,6 +385,9 @@ export async function parseTicketArgs(
 	const compare: ImageFiles[] = [];
 	// `ticket blocker --resource NAME` (FOX-292): owns the --image flags after it.
 	const resources: { name: string; images: number }[] = [];
+	// `ticket draw`: as given, read by drawPrompt.
+	let promptText: string | undefined;
+	let promptFile: string | undefined;
 	let irreversible = false;
 	// FOX-179: `ticket test e2e --red`, a feature ticket's RED run.
 	let red = false;
@@ -386,6 +420,8 @@ export async function parseTicketArgs(
 			} else if (a === "--compare" && op === "blocker")
 				compare.push(imageFiles(v));
 			else if (a === "--status" && op === "list") statuses.push(v);
+			else if (a === "--prompt" && op === "draw") promptText = v;
+			else if (a === "--prompt-file" && op === "draw") promptFile = v;
 			else flags[a.slice(2)] = v === "-" ? await stdin() : v;
 		} else pos.push(a);
 	}
@@ -443,11 +479,15 @@ export async function parseTicketArgs(
 					reversible: !irreversible,
 				},
 			};
-		case "draw":
-			return {
-				op,
-				args: { prompt: need("prompt"), images, out: need("out") },
-			};
+		case "draw": {
+			const out = need("out");
+			const prompt = await drawPrompt(promptText, promptFile, stdin);
+			if (!prompt)
+				throw new Error(
+					`missing --prompt or --prompt-file, or the prompt is empty\n${TICKET_USAGE}`,
+				);
+			return { op, args: { prompt, images, out } };
+		}
 		case "blocker":
 			if (compare.length && !images.length)
 				throw new Error("--compare needs an --image to compare with");

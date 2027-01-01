@@ -2,7 +2,7 @@
  * FOX-217 helpers: an art ticket whose session has another agent draw, in the
  * world of art.ts (a claude agent with Art on, Grok agents with Draw on).
  *
- * What they use of the feature: `fox-runner ticket draw --prompt P
+ * What they use of the feature: `fox-runner ticket draw --prompt TEXT
  * [--image FILE]… --out NAME` with a session's env; the agent cap `draw`
  * (PUT body `{draw}`, `caps.draw`); the fake Grok's `fake-draws.jsonl`, one
  * line per image tool call.
@@ -52,12 +52,14 @@ export async function drawTicket(a: ArtWorld) {
 	return { id, env, dir };
 }
 
-/** `ticket draw` as the session with `env` runs it; `input` is its stdin. */
+/** `ticket draw` as the session with `env` runs it; `input` is its stdin, `cwd` the folder it runs in. */
 export const ticketDraw = (
 	env: Record<string, string>,
 	args: string[],
 	input?: string,
-): Promise<RunResult> => runnerCli(env, ["ticket", "draw", ...args], input);
+	cwd?: string,
+): Promise<RunResult> =>
+	runnerCli(env, ["ticket", "draw", ...args], input, cwd);
 
 /** The image tool calls NOVA's Grok agent `agent` made, in order. */
 export async function fakeDraws(

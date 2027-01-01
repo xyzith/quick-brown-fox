@@ -152,14 +152,16 @@ export function run(
 /**
  * The real `fox-runner` CLI as a session's Bash runs it: `env` is the
  * session's FOX_ env (FOX_RUNNER_BIN names the CLI). Async: the
- * runner it talks to may live in this process.
+ * runner it talks to may live in this process. `cwd`: the folder it runs in.
  */
 export const runnerCli = (
 	env: Record<string, string>,
 	args: string[],
 	input?: string,
+	cwd?: string,
 ) =>
 	run(env.FOX_RUNNER_BIN, args, {
+		cwd,
 		env: { ...process.env, ...env },
 		input,
 	});
