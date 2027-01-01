@@ -35,6 +35,8 @@ interface RepoEntry extends ListedRepo {
 	url: string;
 	deploy: string;
 	signed: boolean;
+	/** Which save this is; none = unsigned. */
+	version?: string;
 	/** The runner that deploys it; none = the one the ticket ran on (FOX-347). */
 	deployOn?: RunnerId;
 	/** An agent's deploy script waiting for the owner (FOX-131). */
@@ -77,7 +79,7 @@ export class FoxRepos extends HTMLElement {
 	#loaded = false;
 	#open?: string;
 	/** The repo whose settings the boxes hold (filled once per repo, so a reload never eats typing). */
-	#filled?: string;
+	#filled?: { name: string; version?: string };
 	#loads = 0;
 	/** The repo whose lore and gallery were asked for since the page was opened. */
 	#readOf?: string;
@@ -240,13 +242,18 @@ export class FoxRepos extends HTMLElement {
 				);
 				return;
 			}
-			return this.#save("PUT", `/${encodeURIComponent(r.name)}`, {
-				name: r.name,
-				path: r.path,
-				url: formText(d, "url"),
-				deploy: String(d.get("deploy") ?? ""),
-				deployOn: on && pub ? { id: on, pub } : undefined,
-			}).then(() => {});
+			return this.#save(
+				"PUT",
+				`/${encodeURIComponent(r.name)}`,
+				{
+					name: r.name,
+					path: r.path,
+					url: formText(d, "url"),
+					deploy: String(d.get("deploy") ?? ""),
+					deployOn: on && pub ? { id: on, pub } : undefined,
+				},
+				this.#filled,
+			).then(() => {});
 		};
 		this.#delete.addEventListener("fox-confirm", (e) =>
 			answer(e, this.#remove()),
@@ -415,14 +422,20 @@ export class FoxRepos extends HTMLElement {
 		return this.#repos.find((r) => r.name === this.#open);
 	}
 
-	/** Sign `s` and send it; true once the hub stored it. */
-	async #save(method: "POST" | "PUT", path: string, s: RepoSettings) {
+	/** Sign `s` and send it, as a change of `from`; true once the hub stored it. */
+	async #save(
+		method: "POST" | "PUT",
+		path: string,
+		s: RepoSettings,
+		from?: { version?: string },
+	) {
 		const bad = badRepoSettings(s);
 		try {
 			if (bad) throw new Error(bad);
 			if (!this.key) throw new Error("No device key");
 			const config = await signRepoConfig(this.key, s);
-			await this.#api(method, path, { config });
+			await this.#api(method, path, { config, version: from?.version });
+			if (from) from.version = config.id;
 			this.#toasts.error("");
 			await this.load();
 			return true;
@@ -488,7 +501,7 @@ export class FoxRepos extends HTMLElement {
 			this.#repos.map((r) => this.#card(r)),
 		);
 		// Deleted: one added again by that name fills the boxes anew.
-		if (!this.#repos.some((r) => r.name === this.#filled))
+		if (!this.#repos.some((r) => r.name === this.#filled?.name))
 			this.#filled = undefined;
 		if (this.#open === undefined) return;
 		this.#deleteCard.hidden = !open;
@@ -509,8 +522,8 @@ export class FoxRepos extends HTMLElement {
 					? "No such repo"
 					: "Loading…",
 		);
-		if (open && this.#filled !== open.name) {
-			this.#filled = open.name;
+		if (open && this.#filled?.name !== open.name) {
+			this.#filled = { name: open.name, version: open.version };
 			this.#url.value = open.url;
 			this.#deploy.value = open.deploy;
 			this.#fillDeployOn(open.deployOn ?? "");

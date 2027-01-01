@@ -1059,11 +1059,11 @@ function repoApi(
 ) {
 	const api = new Hono();
 	api.use("*", writeHeader);
-	api.onError((e, c) =>
-		e instanceof RepoError || e instanceof TicketError
-			? c.json({ error: e.message }, 400)
-			: c.json({ error: "internal error" }, 500),
-	);
+	api.onError((e, c) => {
+		if (e instanceof RepoError) return c.json({ error: e.message }, e.status);
+		if (e instanceof TicketError) return c.json({ error: e.message }, 400);
+		return c.json({ error: "internal error" }, 500);
+	});
 	const store = () => {
 		if (!(source instanceof RepoStore))
 			throw new RepoError("This hub's repo list cannot be changed");
@@ -1077,6 +1077,7 @@ function repoApi(
 				url: r.url ?? "",
 				deploy: r.deploy ?? "",
 				signed: r.config !== undefined,
+				version: r.config?.id,
 				deployOn: r.config?.body?.deployOn?.id,
 				proposal:
 					source instanceof RepoStore ? source.proposal(r.name) : undefined,
@@ -1093,7 +1094,7 @@ function repoApi(
 	});
 	api.put("/:name", async (c) => {
 		const b = await c.req.json().catch(() => ({}));
-		const r = store().put(c.req.param("name"), b?.config);
+		const r = store().put(c.req.param("name"), b?.config, b?.version);
 		relay.reposChanged();
 		return c.json({ repo: r.name });
 	});

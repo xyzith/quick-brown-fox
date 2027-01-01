@@ -6,11 +6,20 @@ import {
 	badRepoSettings,
 	type DeployProposal,
 	isRepoConfig,
+	REPO_STALE,
 	type Repo,
 	type RepoConfig,
 } from "@fox/shared";
 
-export class RepoError extends Error {}
+/** A refused repo write; `status` is the API's answer. */
+export class RepoError extends Error {
+	constructor(
+		message: string,
+		readonly status: 400 | 409 = 400,
+	) {
+		super(message);
+	}
+}
 
 /** The repos table (FOX-128); hub migration `0004-repos-json` makes it too. */
 export const REPOS_TABLE = `
@@ -118,13 +127,15 @@ export class RepoStore {
 	 * stay. Saving a deploy script settles its proposal, so that goes; a Save
 	 * that only changes the URL keeps it.
 	 */
-	put(name: string, config: unknown): Repo {
+	put(name: string, config: unknown, version: unknown): Repo {
 		const c = checked(config);
 		const old = this.get(name);
 		if (!old) throw new RepoError(`No repo named ${name}`);
 		if (c.body.name !== name) throw new RepoError("A repo cannot be renamed");
 		if (c.body.path !== old.path)
 			throw new RepoError("A repo's path cannot be changed");
+		// Both are undefined for an unsigned repo's first save.
+		if (version !== old.config?.id) throw new RepoError(REPO_STALE, 409);
 		this.#db
 			.prepare(
 				"UPDATE repos SET url = ?, deploy = ?, config = ? WHERE name = ?",

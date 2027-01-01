@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, describe, test } from "node:test";
 import {
 	generateSigningKey,
+	REPO_STALE,
 	signAuthorization,
 	signRepoConfig,
 } from "@fox/shared";
@@ -46,6 +47,7 @@ describe("RepoStore (FOX-128)", () => {
 		const put = store.put(
 			"other-repo",
 			await signRepoConfig(key, { ...S, deploy: "echo hi" }),
+			r.config?.id,
 		);
 		assert.equal(put.deploy, "echo hi");
 		await assert.rejects(
@@ -53,16 +55,21 @@ describe("RepoStore (FOX-128)", () => {
 				store.put(
 					"other-repo",
 					await signRepoConfig(key, { ...S, path: "work/elsewhere" }),
+					put.config?.id,
 				),
 			/path cannot be changed/,
 		);
 		await assert.rejects(
 			async () =>
-				store.put("other-repo", await signRepoConfig(key, { ...S, name: "c" })),
+				store.put(
+					"other-repo",
+					await signRepoConfig(key, { ...S, name: "c" }),
+					put.config?.id,
+				),
 			/cannot be renamed/,
 		);
 		await assert.rejects(
-			async () => store.put("nope", await signRepoConfig(key, S)),
+			async () => store.put("nope", await signRepoConfig(key, S), undefined),
 			/No repo named nope/,
 		);
 		await assert.rejects(
@@ -71,6 +78,47 @@ describe("RepoStore (FOX-128)", () => {
 			/Bad repo settings: path/,
 		);
 		assert.throws(() => store.add({ name: "x" }), /not a signed repo config/);
+		store.close();
+	});
+});
+
+describe("a save names the version it was made from", () => {
+	const stale = (e: unknown) =>
+		e instanceof RepoError && e.status === 409 && e.message === REPO_STALE;
+
+	test("another version stored since: refused, the row and its proposal stay", async () => {
+		const key = await generateSigningKey();
+		const store = new RepoStore(":memory:");
+		const first = store.add(await signRepoConfig(key, S)).config?.id;
+		const next = await signRepoConfig(key, { ...S, deploy: "echo b" });
+		store.put(S.name, next, first);
+		store.propose(S.name, { script: "echo p", note: "n" });
+		const late = await signRepoConfig(key, { ...S, url: "late" });
+		for (const version of [first, undefined])
+			assert.throws(() => store.put(S.name, late, version), stale);
+		assert.deepEqual(store.get(S.name)?.config, next);
+		assert.equal(store.get(S.name)?.deploy, "echo b");
+		assert.ok(store.proposal(S.name));
+		store.put(S.name, late, next.id);
+		assert.equal(store.get(S.name)?.url, "late");
+		store.close();
+	});
+
+	test("an unsigned repo's first save names none; a second page that saw it unsigned is refused", async () => {
+		const key = await generateSigningKey();
+		const file = join(tmp, "unsigned.db");
+		const store = new RepoStore(file);
+		const db = new DatabaseSync(file);
+		db.prepare("INSERT INTO repos (name, path) VALUES (?, ?)").run(
+			S.name,
+			S.path,
+		);
+		db.close();
+		const config = await signRepoConfig(key, S);
+		store.put(S.name, config, undefined);
+		assert.deepEqual(store.get(S.name)?.config, config);
+		const late = await signRepoConfig(key, { ...S, url: "late" });
+		assert.throws(() => store.put(S.name, late, undefined), stale);
 		store.close();
 	});
 });
@@ -354,6 +402,7 @@ describe("Deploy script proposals (FOX-131)", () => {
 			store.put(
 				"other-repo",
 				await signRepoConfig(key, { ...S, deploy: "echo a", ...change }),
+				store.get("other-repo")?.config?.id,
 			);
 		store.add(await signRepoConfig(key, { ...S, deploy: "echo a" }));
 		store.propose("other-repo", p);

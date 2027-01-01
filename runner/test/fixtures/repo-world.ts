@@ -68,6 +68,7 @@ export interface ListedRepo {
 	url?: string;
 	deploy?: string;
 	signed: boolean;
+	deployOn?: string;
 	config?: unknown;
 }
 
@@ -363,6 +364,7 @@ export async function repoPut(
 	return api(w, `/${encodeURIComponent(r.name)}`, {
 		method: "PUT",
 		body: JSON.stringify({
+			version: w.repos.get(r.name)?.config?.id,
 			config: await signRepoConfig(key, { deploy: "", ...r }),
 		}),
 	});

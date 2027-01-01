@@ -61,6 +61,10 @@ export const MAX_REPO_URL = 2000;
 export const MAX_REPO_PATH = 500;
 export const MAX_DEPLOY_SCRIPT = 100_000;
 
+/** A save made from settings that are no longer the stored ones. */
+export const REPO_STALE =
+	"These settings were already updated elsewhere; reload the page to see them";
+
 /** Why a repo name is refused, if it is. */
 export function badRepoName(name: unknown): string | undefined {
 	if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name))

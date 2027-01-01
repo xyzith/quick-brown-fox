@@ -117,7 +117,8 @@ export async function doSettings(
 }
 
 export async function doSave(w: RrWorld, config: unknown) {
-	const r = await rrApi(w, "PUT", `/repos/${DO_REPO}`, { config });
+	const version = w.repos.get(DO_REPO)?.config?.id;
+	const r = await rrApi(w, "PUT", `/repos/${DO_REPO}`, { config, version });
 	assert.equal(r.status, 200, `save the repo settings: ${r.text}`);
 }
 
