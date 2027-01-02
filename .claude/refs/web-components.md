@@ -237,7 +237,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 
 - 檔案：`hub/web/src/reports-tab.ts`
 - DOM：light
-- 用途：Reports 分頁（FOX-419，`#/reports`、`#/reports/list`、`#/reports/<來源>/<名稱>`）：清單（固定頁在最上面，日報新的在前）、單一份日報或固定頁（markdown），捲動時一直在上方的 Ask：打開問題框，送出後帶著整份內容開一個新對話；太長時說明原因並留著問題。規則見 `.claude/rules/reports.md`。
+- 用途：Reports 分頁（FOX-419，`#/reports`、`#/reports/list`、`#/reports/<來源>/<名稱>`）：清單（固定頁在最上面，日報新的在前）、單一份日報或固定頁（markdown；1200px 以上名詞清單放在右欄），捲動時一直在上方的 Ask：打開問題框，送出後帶著整份內容開一個新對話；太長時說明原因並留著問題。規則見 `.claude/rules/reports.md`。
 - 介面：property `conn: BrowserConn`（開 session）；event `fox-open-session`（detail 是 session id）；method `show(route)`（路由，每次都重新讀資料夾）、`load()`。
 
 ### `fox-concept-goals`

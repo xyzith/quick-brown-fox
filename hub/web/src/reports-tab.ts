@@ -10,7 +10,8 @@ import { copyCodeOnClick } from "./code-copy.ts";
 import type { BrowserConn } from "./conn.ts";
 import { el, setText } from "./dom.ts";
 import { formText } from "./form.ts";
-import { renderMarkdown } from "./markdown.ts";
+import { renderBlocks } from "./markdown.ts";
+import { type Span, termSpan } from "./report-terms.ts";
 import {
 	navigate,
 	type ReportsRoute,
@@ -27,6 +28,8 @@ const MAX_TITLE = 200;
  * to know `report` refuses this one instead of opening a chat with all tools.
  */
 const NO_CWD = "/dev/null";
+/** As app.css: from here up the terms have a column of their own. */
+const WIDE = matchMedia("(width >= 1200px)");
 
 interface OpenReport {
 	source: string;
@@ -85,9 +88,14 @@ export class FoxReports extends HTMLElement {
 		el("fox-field", { label: "Question", required: true }, this.#question),
 		el("button.primary", { type: "submit" }, "Send"),
 	);
-	readonly #body = el("div.md");
+	#nodes: HTMLElement[] = [];
+	#terms?: Span;
+	/** How far the box was scrolled: off the page it forgets. */
+	#read = 0;
+	readonly #body = el("div.md.report-box", { tabindex: "0" });
+	readonly #side = el("div.md.report-box", { hidden: true, tabindex: "0" });
 	readonly #reportPane = el(
-		"div",
+		"div.report-view",
 		{ hidden: true },
 		el(
 			"div.report-bar",
@@ -103,6 +111,7 @@ export class FoxReports extends HTMLElement {
 			this.#form,
 		),
 		this.#body,
+		this.#side,
 	);
 
 	connectedCallback() {
@@ -115,6 +124,10 @@ export class FoxReports extends HTMLElement {
 		};
 		this.#form.submit = (d) => this.#send(formText(d, "question"));
 		copyCodeOnClick(this, this.#toasts);
+		this.#body.onscroll = () => {
+			if (this.#body.checkVisibility()) this.#read = this.#body.scrollTop;
+		};
+		WIDE.addEventListener("change", () => this.#place());
 		this.replaceChildren(this.#listPane, this.#reportPane, this.#toasts.toast);
 	}
 
@@ -140,6 +153,10 @@ export class FoxReports extends HTMLElement {
 				);
 				if (asked !== this.#asked) return;
 				this.#showText(text);
+				this.#body.scrollTop = this.#read;
+				// The box scrolls, not the document: without the focus, keys would not.
+				if (WIDE.matches && !this.#reportPane.contains(document.activeElement))
+					this.#body.focus({ preventScroll: true });
 			} else {
 				const list = await this.#api<ReportList>("GET", "");
 				if (asked !== this.#asked || !this.isConnected) return;
@@ -159,7 +176,10 @@ export class FoxReports extends HTMLElement {
 		this.#open = { source, name };
 		setText(this.#name, name);
 		setText(this.#source, source);
-		this.#body.replaceChildren();
+		this.#nodes = [];
+		this.#terms = undefined;
+		this.#read = 0;
+		this.#place();
 		this.#ask.disabled = true;
 		this.#closeForm();
 	}
@@ -168,7 +188,19 @@ export class FoxReports extends HTMLElement {
 		if (!this.#open || this.#open.text === text) return;
 		this.#open.text = text;
 		this.#ask.disabled = false;
-		this.#body.replaceChildren(...renderMarkdown(text));
+		const { blocks, nodes } = renderBlocks(text);
+		this.#nodes = nodes;
+		this.#terms = termSpan(blocks);
+		this.#place();
+		// A box hidden and shown again is scrolled as the last report left it.
+		this.#side.scrollTop = 0;
+	}
+
+	#place() {
+		const { from, to } = (WIDE.matches && this.#terms) || { from: 0, to: 0 };
+		this.#body.replaceChildren(...this.#nodes.toSpliced(from, to - from));
+		this.#side.replaceChildren(...this.#nodes.slice(from, to));
+		this.#side.hidden = from === to;
 	}
 
 	#showList({ reports, pages }: ReportList) {

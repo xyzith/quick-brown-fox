@@ -740,10 +740,19 @@ function blockDom(b: Block): HTMLElement {
  * shown as typed instead: a message never goes missing.
  */
 export function renderMarkdown(text: string): HTMLElement[] {
+	return renderBlocks(text).nodes;
+}
+
+/** As `renderMarkdown`, with the block each node shows; none for a text shown as typed. */
+export function renderBlocks(text: string): {
+	blocks: Block[];
+	nodes: HTMLElement[];
+} {
 	try {
-		return parseMarkdown(text).map(blockDom);
+		const blocks = parseMarkdown(text);
+		return { blocks, nodes: blocks.map(blockDom) };
 	} catch {
-		return [el("p.md-raw", {}, text)];
+		return { blocks: [], nodes: [el("p.md-raw", {}, text)] };
 	}
 }
 
