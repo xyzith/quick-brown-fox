@@ -44,7 +44,8 @@ export async function galleryWorld(
 	return w;
 }
 
-export const galleryJson = (items: object[]) => JSON.stringify({ items });
+export const galleryJson = (items: object[], docs?: object[]) =>
+	JSON.stringify({ items, docs });
 
 /** A PNG of one w×h cell per colour, side by side; one colour: a flat picture. */
 export function cellsPng(colors: Rgb[], w: number, h: number): Buffer {

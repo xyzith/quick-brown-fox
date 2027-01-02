@@ -213,7 +213,7 @@ class FoxApp extends HTMLElement {
 				// Offline: #onStatus refreshes once a runner is back.
 				if (this.#conn.anyOnline) void this.#chat.refresh();
 			} else if (r.tab === "tickets") this.#tickets.show(r.ticket, r.followups);
-			else if (r.tab === "repos") this.#panes.repos.show(r.repo);
+			else if (r.tab === "repos") this.#panes.repos.show(r);
 			else if (r.tab === "concepts") this.#panes.concepts.show(r.concept);
 			else void this.#panes[r.tab].load();
 		}

@@ -17,14 +17,19 @@ import "./diff-view.ts";
 import { answer, busyUntil, el, reconcile, setText } from "./dom.ts";
 import { formText } from "./form.ts";
 import "./gallery.ts";
-import "./lore.ts";
 import {
 	createRepo,
 	type ListedRepo,
 	newRepoFields,
 	newRepoSettings,
 } from "./repos.ts";
-import { navigate, routeHash } from "./router.ts";
+import {
+	navigate,
+	type RepoRoute,
+	type RepoSection,
+	repoHref,
+	routeHash,
+} from "./router.ts";
 import { fillRunnerSelect, runnerLabel } from "./runner-select.ts";
 import { emit } from "./ticket-util.ts";
 import { ToastFeed } from "./toast-feed.ts";
@@ -43,6 +48,13 @@ interface RepoEntry extends ListedRepo {
 	proposal?: DeployProposal;
 }
 
+const PAGES: [section: RepoSection | undefined, name: string][] = [
+	[undefined, "Settings"],
+	["docs", "Documents"],
+	["characters", "Characters"],
+	["art", "Art"],
+];
+
 /** A labelled line of a repo card: the label above, `value` wrapping (FOX-130). */
 const repoLine = (label: string, value: Node) =>
 	el("div.repo-line", {}, el("span.sub", {}, label), value);
@@ -50,24 +62,11 @@ const repoLine = (label: string, value: Node) =>
 /**
  * <fox-repos>: the Repos tab (FOX-128). `#/repos` lists the hub's repos
  * (name, Git URL, path, 「Unsigned」 for an imported one nobody saved yet)
- * with 「Add repo」; `#/repos/<name>` is one repo's settings: Git URL and
- * Deploy script editable, the path shown only. Both are cards like the
- * Runner tab's (FOX-130): a list card has the name with its tags (Unsigned,
- * Deploys / No deploy), then path and Git URL; the settings page has a
- * basic-info card, a Deploy script card and a Delete card (FOX-134: a
- * two-step confirm, unsigned; the hub refuses it while the repo has open
- * tickets past draft, else cancels its drafts). The Deploy script card's
- * 「Write with agent」 (FOX-131) opens a chat that writes the script (then
- * fires `fox-open-session`); what it proposes shows there as its note and a
- * diff against the current script, for 「Use proposal」 (fills the box; Save
- * signs it as always) or 「Discard」. `<fox-lore>` (FOX-305) shows the repo's
- * lore/, read again each time the page is opened. A repo whose tests run
- * in the Claude cloud has a tag that links to the Tests tab, where the switch
- * is. Add and Save sign the
- * settings with this browser's device key (the runners check that
- * signature); the hub stores them and tells every page and runner. The
- * page sets `key` and `conn`, calls `show(name?)` for the route and `load()` on a
- * `{t:"repos"}` hint.
+ * with 「Add repo」; `#/repos/<name>` is one repo's settings, with links to its
+ * documents, characters and art, which `<fox-gallery>` shows. Add and Save sign
+ * the settings with this browser's device key (the runners check that
+ * signature). The page sets `key` and `conn`, calls `show(route)` for the route
+ * and `load()` on a `{t:"repos"}` hint.
  */
 export class FoxRepos extends HTMLElement {
 	key?: SigningKey;
@@ -78,11 +77,14 @@ export class FoxRepos extends HTMLElement {
 	/** The list came at least once: a repo not on it does not exist. */
 	#loaded = false;
 	#open?: string;
+	/** The page of it that is open; none = its settings. */
+	#section?: RepoSection;
+	#item?: string;
 	/** The repo whose settings the boxes hold (filled once per repo, so a reload never eats typing). */
 	#filled?: { name: string; version?: string };
 	#loads = 0;
-	/** The repo whose lore and gallery were asked for since the page was opened. */
-	#readOf?: string;
+	/** The gallery shows the route: a reload of the repo list leaves it alone. */
+	#galleryShown = false;
 	readonly #toasts = new ToastFeed(this);
 	readonly #cards = new Map<string, HTMLAnchorElement>();
 	readonly #list = el("div.runner-cards.repo-list.card-grid");
@@ -92,7 +94,16 @@ export class FoxRepos extends HTMLElement {
 	readonly #pane = el("div");
 	readonly #listPane = el("div.repo-pane");
 	readonly #detail = el("div.repo-pane.repo-detail");
-	readonly #title = el("h3");
+	readonly #title = el("h2");
+	readonly #links = new Map(
+		PAGES.map(([section, name]) => [section, el("a.row-link", {}, name)]),
+	);
+	readonly #pages = el(
+		"nav.repo-pages",
+		{ "aria-label": "Repo pages" },
+		...this.#links.values(),
+	);
+	readonly #form = el("fox-form");
 	readonly #path = el("span.repo-path");
 	readonly #delete = el("fox-confirm", {
 		label: "Delete",
@@ -107,7 +118,6 @@ export class FoxRepos extends HTMLElement {
 		{ href: routeHash({ tab: "daily" }), hidden: true },
 		el("fox-tag", {}, "Claude cloud"),
 	);
-	readonly #lore = el("fox-lore");
 	readonly #gallery = el("fox-gallery");
 	readonly #url = el("input", { name: "url", required: true });
 	readonly #deploy = el("textarea.repo-deploy", { name: "deploy", rows: "12" });
@@ -199,13 +209,10 @@ export class FoxRepos extends HTMLElement {
 	#buildDetail() {
 		const back = backButton(() => navigate("#/repos"));
 		// Two cards: the basic info, and the Deploy script (FOX-130).
-		const form = el(
-			"fox-form",
-			{},
+		this.#form.append(
 			el(
-				"section.runner-card.repo-basic",
+				"section.runner-card",
 				{},
-				this.#title,
 				this.#cloud,
 				repoLine("Path", this.#path),
 				el("fox-field", { label: "Git URL", required: true }, this.#url),
@@ -230,7 +237,7 @@ export class FoxRepos extends HTMLElement {
 			),
 			el("button.primary", { type: "submit" }, "Save"),
 		);
-		form.submit = (d) => {
+		this.#form.submit = (d) => {
 			const r = this.#shown();
 			if (!r) return;
 			const on = formText(d, "deployOn");
@@ -266,12 +273,12 @@ export class FoxRepos extends HTMLElement {
 			),
 			this.#delete,
 		);
-		this.#lore.toasts = this.#toasts;
 		this.#gallery.toasts = this.#toasts;
 		this.#detail.append(
 			back,
-			form,
-			this.#lore,
+			this.#title,
+			this.#pages,
+			this.#form,
 			this.#gallery,
 			this.#deleteCard,
 		);
@@ -463,15 +470,17 @@ export class FoxRepos extends HTMLElement {
 		}
 	}
 
-	/** The route: the list, or repo `name`'s settings. */
-	show(name?: string) {
-		if (name !== this.#open) {
+	/** The route: the list, or a page of `repo`. */
+	show({ repo, section, item }: RepoRoute) {
+		if (repo !== this.#open) {
 			// A Delete asked about one repo must not be confirmed on another.
 			this.#delete.reset();
 			this.#toggleWriter(false);
 		}
-		this.#open = name;
-		this.#readOf = undefined;
+		this.#open = repo;
+		this.#section = section;
+		this.#item = item;
+		this.#galleryShown = false;
 		this.#render();
 		void this.load();
 	}
@@ -504,15 +513,8 @@ export class FoxRepos extends HTMLElement {
 		if (!this.#repos.some((r) => r.name === this.#filled?.name))
 			this.#filled = undefined;
 		if (this.#open === undefined) return;
-		this.#deleteCard.hidden = !open;
-		this.#lore.hidden = !open;
-		this.#gallery.hidden = !open;
+		this.#renderPage(open);
 		this.#cloud.hidden = !open?.cloud;
-		if (open && this.conn && this.#readOf !== open.name) {
-			this.#readOf = open.name;
-			this.#lore.show(this.conn, open.name);
-			this.#gallery.show(this.conn, open.name);
-		}
 		setText(this.#title, this.#open);
 		setText(
 			this.#path,
@@ -532,6 +534,24 @@ export class FoxRepos extends HTMLElement {
 		if (!this.#writer.hidden) this.#fillRunners();
 	}
 
+	/** Shows the route's page alone; the settings are only hidden, so what was typed stays. */
+	#renderPage(open: RepoEntry | undefined) {
+		const section = this.#section;
+		this.#pages.hidden = !open;
+		this.#form.hidden = Boolean(section && (open || !this.#loaded));
+		this.#deleteCard.hidden = !open || Boolean(section);
+		this.#gallery.hidden = !open || !section;
+		if (!open || !section) this.#gallery.close();
+		if (!open) return;
+		for (const [to, link] of this.#links) {
+			link.href = repoHref(open.name, to);
+			link.ariaCurrent = to === section ? "page" : null;
+		}
+		if (!section || !this.conn || this.#galleryShown) return;
+		this.#galleryShown = true;
+		this.#gallery.show(this.conn, open.name, section, this.#item);
+	}
+
 	/**
 	 * One list card, keyed by name (FOX-130: like a Runner card): the name
 	 * and its tags, then the path and the Git URL on lines of their own; a
@@ -541,7 +561,7 @@ export class FoxRepos extends HTMLElement {
 		let a = this.#cards.get(r.name);
 		if (!a) {
 			a = el("a.runner-card.repo-card", {
-				href: `#/repos/${encodeURIComponent(r.name)}`,
+				href: repoHref(r.name),
 				"data-repo": r.name,
 			});
 			this.#cards.set(r.name, a);

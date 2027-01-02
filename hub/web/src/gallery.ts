@@ -1,6 +1,7 @@
 import {
 	type CommandBodies,
 	type GalleryCharacter,
+	type GalleryDoc,
 	type GalleryItem,
 	ReadCutOff,
 	type RepoFile,
@@ -13,6 +14,7 @@ import type { BrowserConn } from "./conn.ts";
 import { el, showText } from "./dom.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { READ_TIMEOUT_MS, runnerFor } from "./repos.ts";
+import { type RepoSection, repoHref } from "./router.ts";
 import { cutSheet } from "./sheet.ts";
 import type { ToastFeed } from "./toast-feed.ts";
 
@@ -24,174 +26,256 @@ interface Slot {
 	view: (file: RepoFile) => Node[] | Promise<Node[]>;
 }
 
+/** What a page shows, and the places in it its files are read into. */
+interface View {
+	nodes: Node[];
+	slots: Slot[];
+}
+
+const PAGE: Record<
+	RepoSection,
+	{ title: string; intro: string; all: string; empty: string }
+> = {
+	docs: {
+		title: "Documents",
+		intro:
+			"The .md files under lore/ and those listed in art/gallery.json, from the repo's pushed main branch. Read only.",
+		all: "All documents",
+		empty:
+			"No documents yet: this repo has no .md files under lore/ on its main branch and lists none in art/gallery.json.",
+	},
+	characters: {
+		title: "Characters",
+		intro:
+			"The characters under lore/characters/ and art/characters/, from the repo's pushed main branch. Read only.",
+		all: "All characters",
+		empty:
+			"No characters yet: this repo has none under lore/characters/ or art/characters/ on its main branch.",
+	},
+	art: {
+		title: "Art",
+		intro:
+			"The pictures and animations in art/gallery.json that belong to no character, from the repo's pushed main branch. Read only.",
+		all: "",
+		empty:
+			"No other art yet: art/gallery.json on this repo's main branch lists no pictures or animations without a character.",
+	},
+};
+
 /**
- * <fox-gallery>: the characters and the art of a repo's page (FOX-354), read
- * only: a card for everyone under lore/characters/ or art/characters/, what
- * the repo has of the one clicked, and the pictures and animations of
- * art/gallery.json that belong to nobody. A runner reads them from the pushed
- * base branch each time; the hub keeps nothing. The host sets `toasts` and
- * calls `show(conn, repo)` whenever the page is opened.
+ * <fox-gallery>: a repo's documents, characters or art, or one document or
+ * character (FOX-354), read only. The host sets `toasts` and calls `show` for
+ * each route and `close` when none of them is shown.
  */
 export class FoxGallery extends HTMLElement {
 	toasts?: ToastFeed;
 	#built = false;
 	#conn?: BrowserConn;
 	#repo = "";
-	#commit = "";
-	/** Ends the reads of the page shown before; `#opened` those of the open character. */
+	/** The last list read; an item opened from it shows without reading it again. */
+	#gallery?: RepoGallery;
+	/** Ends the reads of the page shown before. */
 	#shown = new AbortController();
-	#opened = new AbortController();
 	/** The toast has this section's error: only that one is taken down. */
 	#failed = false;
+	readonly #title = el("h3");
+	readonly #intro = el("p.sub");
+	readonly #all = el("a");
 	readonly #status = el("p.sub", { role: "status" });
-	/** Its own line: the reads that follow it write in `#status`. */
-	readonly #empty = el("p.sub", { hidden: true });
-	readonly #problems = el("ul.gallery-problems.sub.bad");
-	readonly #cards = el("ul.gallery-cards");
-	readonly #open = el("section.character", { hidden: true });
-	readonly #otherTitle = el("h3", {}, "Other art");
-	readonly #other = el("div.gallery-figures");
+	readonly #body = el("div.gallery-body");
 
 	connectedCallback() {
 		if (this.#built) return;
 		this.#built = true;
 		this.classList.add("runner-card", "gallery");
-		if (this.toasts) copyCodeOnClick(this.#open, this.toasts);
+		if (this.toasts) copyCodeOnClick(this.#body, this.toasts);
 		this.replaceChildren(
-			el("h3", {}, "Characters"),
-			el(
-				"p.sub",
-				{},
-				"The characters under lore/characters/ and art/characters/ and the art listed in art/gallery.json, from the repo's pushed main branch. Read only.",
-			),
+			this.#all,
+			this.#title,
+			this.#intro,
 			this.#status,
-			this.#empty,
-			this.#problems,
-			this.#cards,
-			this.#open,
-			this.#otherTitle,
-			this.#other,
+			this.#body,
 		);
 	}
 
 	disconnectedCallback() {
-		this.#stop();
+		this.close();
 	}
 
-	/** Reads `repo`'s characters and art anew; no character is open. */
-	show(conn: BrowserConn, repo: string) {
+	/** Shows `section` of `repo`, or its `item`: a document's path or a character's id. */
+	show(conn: BrowserConn, repo: string, section: RepoSection, item?: string) {
 		this.#stop();
+		if (!item || repo !== this.#repo) this.#gallery = undefined;
 		this.#conn = conn;
 		this.#repo = repo;
-		void this.#load(this.#shown.signal);
+		const { title, intro, all } = PAGE[section];
+		showText(this.#title, item ? "" : title);
+		showText(this.#intro, item ? "" : intro);
+		this.#all.hidden = !item;
+		this.#all.textContent = all;
+		this.#all.href = repoHref(repo, section);
+		void this.#load(section, item, this.#shown.signal);
 	}
 
 	/** Drops the reads under way and what they filled. */
-	#stop() {
-		this.#shown.abort();
-		this.#opened.abort();
-		this.#shown = new AbortController();
-		showText(this.#empty, "");
-		this.#problems.replaceChildren();
-		this.#cards.replaceChildren();
-		this.#other.replaceChildren();
-		this.#open.replaceChildren();
-		this.#open.hidden = true;
-		this.#otherTitle.hidden = true;
+	close() {
+		this.#stop();
+		this.#gallery = undefined;
 	}
 
-	async #load(signal: AbortSignal) {
+	#stop() {
+		this.#shown.abort();
+		this.#shown = new AbortController();
+		showText(this.#status, "");
+		this.#body.replaceChildren();
+	}
+
+	async #load(
+		section: RepoSection,
+		item: string | undefined,
+		signal: AbortSignal,
+	) {
 		try {
-			const gallery = await this.#read<RepoGallery, "repo.gallery">(
+			this.#gallery ??= await this.#read<RepoGallery, "repo.gallery">(
 				"repo.gallery",
 				{ repo: this.#repo },
 				signal,
 			);
 			if (this.#failed) this.toasts?.error("");
 			this.#failed = false;
-			this.#render(gallery, signal);
+			showText(this.#status, "");
+			if (item === undefined) this.#showList(section, this.#gallery, signal);
+			else if (section === "docs") this.#showDoc(item, this.#gallery, signal);
+			else this.#showCharacter(item, this.#gallery, signal);
 		} catch (e) {
 			if (signal.aborted) return;
-			showText(this.#status, "The characters and art could not be read.");
+			showText(this.#status, "This page could not be read.");
 			this.toasts?.error((e as Error).message);
 			this.#failed = true;
 		}
 	}
 
-	#render(
-		{ commit, characters, items, problems }: RepoGallery,
-		signal: AbortSignal,
-	) {
-		this.#commit = commit;
-		showText(this.#status, "");
-		showText(this.#empty, emptyText(characters.length, items.length));
-		this.#problems.replaceChildren(
-			...problems.map((p) => el("li", {}, `art/gallery.json: ${p}`)),
+	#showList(section: RepoSection, gallery: RepoGallery, signal: AbortSignal) {
+		const { nodes, slots } = {
+			docs: () => this.#docs(gallery.docs),
+			characters: () => this.#cards(gallery.characters),
+			art: () => figures(gallery.items.filter((i) => !i.character)),
+		}[section]();
+		this.#body.replaceChildren(
+			...(gallery.problems.length
+				? [
+						el(
+							"ul.gallery-problems.sub.bad",
+							{},
+							...gallery.problems.map((p) =>
+								el("li", {}, `art/gallery.json: ${p}`),
+							),
+						),
+					]
+				: []),
+			...(nodes.length ? nodes : [el("p.sub", {}, PAGE[section].empty)]),
 		);
-		const pictures: Slot[] = [];
-		this.#cards.replaceChildren(
-			...characters.map((c) => {
-				const picture = el("span.gallery-picture");
-				const card = el(
-					"button.row.gallery-card",
-					{ type: "button" },
-					picture,
-					el("span", {}, c.name),
-				);
-				card.onclick = () =>
-					this.#openCharacter(
-						c,
-						card,
-						items.filter((i) => i.character === c.id),
-					);
-				if (c.picture)
-					pictures.push({
-						path: c.picture,
-						into: picture,
-						view: (f) => [still(f, "")],
-					});
-				return el("li", {}, card);
-			}),
-		);
-		void this.#fill(pictures, signal);
-		const others = items.filter((i) => i.character === undefined);
-		this.#otherTitle.hidden = !others.length;
-		void this.#fill(figures(this.#other, others), signal);
+		void this.#fill(slots, signal);
 	}
 
-	#openCharacter(
-		{ name, lore, setting, picture }: GalleryCharacter,
-		card: HTMLButtonElement,
-		items: GalleryItem[],
+	#docs(docs: GalleryDoc[]): View {
+		const groups = Map.groupBy(docs, (d) => d.group);
+		const ungrouped = groups.get(undefined);
+		groups.delete(undefined);
+		const list = (of: GalleryDoc[]) =>
+			el(
+				"ul.repo-docs",
+				{},
+				...of.map(({ title, path }) =>
+					el(
+						"li",
+						{},
+						el(
+							"a.row-link",
+							{ href: repoHref(this.#repo, "docs", path) },
+							el("span", {}, title),
+							el("span.sub", {}, path),
+						),
+					),
+				),
+			);
+		const nodes = [...groups].flatMap(([group, of]) => [
+			el("h4", {}, group),
+			list(of),
+		]);
+		if (ungrouped && nodes.length) nodes.push(el("h4", {}, "Other documents"));
+		if (ungrouped) nodes.push(list(ungrouped));
+		return { nodes, slots: [] };
+	}
+
+	#cards(characters: GalleryCharacter[]): View {
+		if (!characters.length) return { nodes: [], slots: [] };
+		const slots: Slot[] = [];
+		const cards = characters.map(({ id, name, picture }) => {
+			const into = el("span.gallery-picture");
+			if (picture)
+				slots.push({ path: picture, into, view: (f) => [still(f, "")] });
+			return el(
+				"li",
+				{},
+				el(
+					"a.row-link.gallery-card",
+					{ href: repoHref(this.#repo, "characters", id) },
+					into,
+					el("span", {}, name),
+				),
+			);
+		});
+		return { nodes: [el("ul.gallery-cards", {}, ...cards)], slots };
+	}
+
+	#showDoc(
+		path: string,
+		{ docs, characters }: RepoGallery,
+		signal: AbortSignal,
 	) {
-		for (const other of this.#cards.querySelectorAll("button")) {
-			other.classList.toggle("active", other === card);
-			other.ariaCurrent = other === card ? "true" : null;
-		}
-		this.#opened.abort();
-		this.#opened = new AbortController();
-		const grid = el("div.gallery-figures");
-		const texts = [lore, setting].filter((path) => path !== undefined);
-		const slots = texts.map(
-			(path): Slot => ({
-				path,
-				into: el("div.md"),
-				view: (f) => renderMarkdown("text" in f ? f.text : ""),
-			}),
-		);
-		this.#open.ariaLabel = name;
-		this.#open.hidden = false;
-		this.#open.replaceChildren(grid, ...slots.map((s) => s.into));
-		void this.#fill(
-			[
-				...slots,
-				...figures(grid, [
-					...(picture ? [{ title: "Reference picture", path: picture }] : []),
-					...items,
-				]),
-			],
-			this.#opened.signal,
-		);
+		const doc = docs.find((d) => d.path === path);
+		if (!doc)
+			return this.#notFound(
+				`Document not found: ${path} is neither under lore/ nor listed in art/gallery.json on the repo's main branch.`,
+			);
+		showText(this.#intro, `${doc.title} · ${path}`);
+		const text = textSlot(path);
+		const slots = [text];
+		const picture = characters.find((c) => c.lore === path)?.picture;
+		if (picture)
+			slots.push({
+				path: picture,
+				into: el("div.doc-picture"),
+				view: (f) => [still(f, "Reference picture")],
+			});
+		this.#body.replaceChildren(...slots.map((s) => s.into).reverse());
+		void this.#fill(slots, signal);
+	}
+
+	#showCharacter(
+		id: string,
+		{ characters, items }: RepoGallery,
+		signal: AbortSignal,
+	) {
+		const character = characters.find((c) => c.id === id);
+		if (!character)
+			return this.#notFound(
+				`Character not found: ${id} is neither in lore/characters/ nor in art/characters/ on the repo's main branch.`,
+			);
+		const { name, lore, setting, picture } = character;
+		showText(this.#title, name);
+		const texts = [lore, setting].filter((p) => p !== undefined).map(textSlot);
+		const { nodes, slots } = figures([
+			...(picture ? [{ title: "Reference picture", path: picture }] : []),
+			...items.filter((i) => i.character === id),
+		]);
+		this.#body.replaceChildren(...nodes, ...texts.map((s) => s.into));
+		void this.#fill([...texts, ...slots], signal);
+	}
+
+	#notFound(why: string) {
+		this.#body.replaceChildren(el("p.bad", {}, why));
 	}
 
 	/** Reads one file at a time; one that fails says so in its place and holds up none of the others. */
@@ -216,7 +300,7 @@ export class FoxGallery extends HTMLElement {
 		for (let part = 0, pieces = 1; part < pieces; part++) {
 			const answer = await this.#read<RepoFilePart, "repo.read">(
 				"repo.read",
-				{ repo: this.#repo, path, commit: this.#commit, part },
+				{ repo: this.#repo, path, commit: this.#gallery?.commit, part },
 				signal,
 			);
 			json += answer.piece;
@@ -241,7 +325,7 @@ export class FoxGallery extends HTMLElement {
 			if (!runner) {
 				showText(
 					this.#status,
-					"No runner that handles this repo is connected, so its characters and art cannot be read now.",
+					"No runner that handles this repo is connected, so this page cannot be read now.",
 				);
 				await new Promise<void>((go) => {
 					const off = conn.onStatus(() => {
@@ -269,22 +353,29 @@ export class FoxGallery extends HTMLElement {
 	}
 }
 
-function emptyText(characters: number, items: number): string {
-	if (characters) return "";
-	const none =
-		"this repo has none under lore/characters/ or art/characters/ on its main branch";
-	return items
-		? `No characters: ${none}.`
-		: `No characters or art yet: ${none}, and no pictures or animations listed in art/gallery.json.`;
-}
+const textSlot = (path: string): Slot => ({
+	path,
+	into: el("div.md", {}, el("p.sub", {}, "Loading…")),
+	view: (f) => renderMarkdown("text" in f ? f.text : ""),
+});
 
-/** Puts a figure for each item in `grid`; the slots to fill them. */
-function figures(grid: HTMLElement, items: GalleryItem[]): Slot[] {
-	return items.map((item) => {
-		const into = el("div.gallery-view", {}, el("p.sub", {}, "Loading…"));
-		grid.append(el("figure", {}, into, el("figcaption", {}, item.title)));
-		return { path: item.path, into, view: (f) => itemView(item, f) };
-	});
+function figures(items: GalleryItem[]): View {
+	if (!items.length) return { nodes: [], slots: [] };
+	const slots = items.map(
+		(item): Slot => ({
+			path: item.path,
+			into: el("div.gallery-view", {}, el("p.sub", {}, "Loading…")),
+			view: (f) => itemView(item, f),
+		}),
+	);
+	const grid = el(
+		"div.gallery-figures",
+		{},
+		...slots.map(({ into }, i) =>
+			el("figure", {}, into, el("figcaption", {}, items[i].title)),
+		),
+	);
+	return { nodes: [grid], slots };
 }
 
 async function itemView(

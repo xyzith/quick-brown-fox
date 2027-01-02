@@ -48,8 +48,32 @@ test("routeHash round-trips", () => {
 		"#/tickets/followups",
 		"#/runners",
 		"#/daily",
+		"#/repos",
+		"#/repos/app",
+		"#/repos/app/docs",
+		"#/repos/app/docs/lore/a%20b.md",
+		"#/repos/app/characters/ash",
+		"#/repos/app/art",
 	])
 		assert.equal(routeHash(parseRoute(h)), h);
+});
+
+test("a repo's pages: a document's path keeps its slashes, an unknown page is the settings", () => {
+	assert.deepEqual(parseRoute("#/repos/app/docs/lore/a%20b.md"), {
+		tab: "repos",
+		repo: "app",
+		section: "docs",
+		item: "lore/a b.md",
+	});
+	assert.deepEqual(parseRoute("#/repos/app/docs/"), {
+		tab: "repos",
+		repo: "app",
+		section: "docs",
+	});
+	assert.deepEqual(parseRoute("#/repos/app/nope/x"), {
+		tab: "repos",
+		repo: "app",
+	});
 });
 
 test("a concept's route is its number; anything else is the list (FOX-138)", () => {

@@ -2,7 +2,8 @@
  * The page's hash routes (FOX-27): `#/chat`, `#/chat/new` (the New chat
  * form, FOX-139), `#/chat/<sessionId>`,
  * `#/tickets`, `#/tickets/FOX-<id>`, `#/tickets/followups` (FOX-362), `#/runners`, `#/daily` (FOX-70), `#/usage` (FOX-98),
- * `#/repos`, `#/repos/<name>` (FOX-128), `#/concepts`, `#/concepts/<id>`
+ * `#/repos`, `#/repos/<name>` (FOX-128) and its `/docs`, `/docs/<path>`,
+ * `/characters`, `/characters/<id>`, `/art`, `#/concepts`, `#/concepts/<id>`
  * (FOX-138). `<fox-app>` parses
  * `location.hash` and hands the result to the tab; clicks write it back
  * (links are plain `<a href="#/…">`). No hash, or one we do not know, is the
@@ -14,18 +15,30 @@
 
 import { parseTicketId, ticketRef } from "../../../shared/src/index.ts";
 
+const REPO_SECTIONS = ["docs", "characters", "art"] as const;
+/** A page of a repo other than its settings. */
+export type RepoSection = (typeof REPO_SECTIONS)[number];
+
+export interface RepoRoute {
+	tab: "repos";
+	repo?: string;
+	section?: RepoSection;
+	/** The open document's path or character's id. */
+	item?: string;
+}
+
 export type Route =
 	| { tab: "chat"; session?: string; compose?: true }
 	| { tab: "tickets"; ticket?: number; followups?: true }
 	| { tab: "runners" }
 	| { tab: "daily" }
 	| { tab: "usage" }
-	| { tab: "repos"; repo?: string }
+	| RepoRoute
 	| { tab: "concepts"; concept?: number };
 
 export function parseRoute(hash: string): Route {
 	const parts = hash.replace(/^#\/?/, "").split("/");
-	const [tab, arg] = parts.map((p) => {
+	const [tab, arg, ...rest] = parts.map((p) => {
 		try {
 			return decodeURIComponent(p);
 		} catch {
@@ -37,7 +50,7 @@ export function parseRoute(hash: string): Route {
 		const ticket = arg ? parseTicketId(arg) : undefined;
 		return ticket === undefined ? { tab } : { tab, ticket };
 	}
-	if (tab === "repos") return arg ? { tab, repo: arg } : { tab };
+	if (tab === "repos") return repoRoute(arg, rest);
 	if (tab === "concepts")
 		return /^\d+$/.test(arg ?? "") ? { tab, concept: Number(arg) } : { tab };
 	if (tab === "runners" || tab === "daily" || tab === "usage") return { tab };
@@ -45,9 +58,22 @@ export function parseRoute(hash: string): Route {
 	return arg ? { tab: "chat", session: arg } : { tab: "chat" };
 }
 
+function repoRoute(repo: string | undefined, rest: string[]): RepoRoute {
+	if (!repo) return { tab: "repos" };
+	const section = REPO_SECTIONS.find((s) => s === rest[0]);
+	if (!section) return { tab: "repos", repo };
+	const item = section === "art" ? "" : rest.slice(1).join("/");
+	return { tab: "repos", repo, section, ...(item ? { item } : {}) };
+}
+
 export function routeHash(r: Route): string {
 	if (r.tab === "repos")
-		return r.repo ? `#/repos/${encodeURIComponent(r.repo)}` : "#/repos";
+		return [
+			"#/repos",
+			...[r.repo, r.section, ...(r.item?.split("/") ?? [])]
+				.filter((p) => p !== undefined)
+				.map(encodeURIComponent),
+		].join("/");
 	if (r.tab === "concepts")
 		return r.concept === undefined ? "#/concepts" : `#/concepts/${r.concept}`;
 	if (r.tab === "tickets" && r.followups) return "#/tickets/followups";
@@ -90,6 +116,8 @@ export const ticketHref = (id: number) =>
 export const followupsHref = routeHash({ tab: "tickets", followups: true });
 export const sessionHref = (id: string) =>
 	routeHash({ tab: "chat", session: id });
+export const repoHref = (repo: string, section?: RepoSection, item?: string) =>
+	routeHash({ tab: "repos", repo, section, item });
 export const conceptHref = (id: number) =>
 	routeHash({ tab: "concepts", concept: id });
 

@@ -475,7 +475,7 @@ export interface RepoFilePart {
 	pieces: number;
 }
 
-/** What a listed repo's page shows of its characters and art (FOX-354). */
+/** What a listed repo's page shows of its documents, characters and art (FOX-354). */
 export interface RepoGalleryRead {
 	repo: string;
 }
@@ -486,8 +486,16 @@ export interface RepoGallery {
 	characters: GalleryCharacter[];
 	/** The items of art/gallery.json, in its order. */
 	items: GalleryItem[];
-	/** What is wrong with art/gallery.json; the entries named are not in `items`. */
+	/** The docs of art/gallery.json in its order, then the other .md files under lore/. */
+	docs: GalleryDoc[];
+	/** What is wrong with art/gallery.json; the entries named are left out. */
 	problems: string[];
+}
+export interface GalleryDoc {
+	title: string;
+	/** Of a .md file anywhere in the repo. */
+	path: string;
+	group?: string;
 }
 /** Its files are paths, there only when the repo has them. */
 export interface GalleryCharacter {

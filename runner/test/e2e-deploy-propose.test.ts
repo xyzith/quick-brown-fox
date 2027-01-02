@@ -72,7 +72,7 @@ async function proposeWorld() {
 async function toSettings(page: Page, name = APP.name) {
 	await page.goto(`/admin#/repos/${name}`);
 	await main(page)
-		.locator("section.repo-basic h3", { hasText: name })
+		.locator("fox-repos h2", { hasText: name })
 		.waitFor({ timeout: STEP });
 	await scriptBox(page).waitFor({ timeout: STEP });
 }

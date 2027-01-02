@@ -111,6 +111,11 @@ test("the gallery has everyone of lore/characters/ and art/characters/, and the 
 		"art/hill.png": PNG,
 		"art/gallery.json": JSON.stringify({
 			items: [{ title: "Hill", path: "art/hill.png" }],
+			docs: [
+				{ title: "Read me", path: "README.md", group: "Start" },
+				{ title: "World", path: "lore/world.md" },
+				{ title: "Link", path: "lore/link.md" },
+			],
 		}),
 	});
 	const { commit: at, ...gallery } = await (await openLore(local)).gallery();
@@ -128,8 +133,29 @@ test("the gallery has everyone of lore/characters/ and art/characters/, and the 
 			{ id: "c", name: "c", setting: "art/characters/c/setting.md" },
 		],
 		items: [{ title: "Hill", path: "art/hill.png" }],
-		problems: [],
+		docs: [
+			{ title: "Read me", path: "README.md", group: "Start" },
+			{ title: "World", path: "lore/world.md" },
+			{ title: "big.md", path: "lore/big.md" },
+			{ title: "Ash Vale", path: "lore/characters/a.md" },
+			{ title: "characters/b.md", path: "lore/characters/b.md" },
+		],
+		problems: [
+			"doc 3 (Link) names lore/link.md, which is not a file on the main branch",
+		],
 	});
+});
+
+test("a listed .md is read wherever it is; a .ts listed as a doc is not", async () => {
+	await commit({
+		"src/a.ts": "SECRET\n",
+		"art/gallery.json": JSON.stringify({
+			docs: ["README.md", "src/a.ts"].map((path) => ({ title: "T", path })),
+		}),
+	});
+	const lore = await openLore(local);
+	assert.deepEqual(await lore.read("README.md"), { text: "x\n" });
+	await assert.rejects(lore.read("src/a.ts"), /^Error: Not a readable file/);
 });
 
 test("of the listed files only pictures and motions are read, a motion with its pieces", async () => {

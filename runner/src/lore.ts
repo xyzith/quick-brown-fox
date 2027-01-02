@@ -10,7 +10,7 @@ import {
 	type RepoGallery,
 	sniffImage,
 } from "@fox/shared";
-import { parseGallery } from "./gallery.ts";
+import { type GalleryList, parseGallery } from "./gallery.ts";
 import {
 	checkedOut,
 	commitOf,
@@ -57,12 +57,12 @@ async function filesOf(top: string, commit: string) {
 export interface Lore {
 	/** The .md files under lore/, sorted. */
 	files: string[];
-	/** Its characters and what art/gallery.json lists. */
+	/** Its characters and documents and what art/gallery.json lists. */
 	gallery(): Promise<RepoGallery>;
 	/**
 	 * A .md file under lore/, a character's setting or reference picture,
-	 * art/gallery.json, or a picture or motion that list names; throws on any
-	 * other path.
+	 * art/gallery.json, or a .md file, picture or motion that list names; throws
+	 * on any other path.
 	 */
 	read(path: string): Promise<RepoFile>;
 }
@@ -96,30 +96,58 @@ export async function openLore(top: string, at?: string): Promise<Lore> {
 	const files = await filesOf(top, commit);
 	const bytes = (id: string) => gitBytes(top, ["cat-file", "blob", id]);
 
-	async function gallery(): Promise<RepoGallery> {
-		const characters = await charactersOf(files, bytes);
+	const loreFiles = [...files.keys()].filter(isMarkdown).sort();
+
+	async function galleryList(): Promise<GalleryList> {
 		const list = files.get(GALLERY);
+		return list
+			? parseGallery(
+					(await bytes(list)).toString(),
+					new Set(characterIds(files)),
+					files,
+				)
+			: { items: [], docs: [], problems: [] };
+	}
+
+	async function gallery(): Promise<RepoGallery> {
+		const { docs, ...list } = await galleryList();
+		const headings = new Map(
+			await Promise.all(
+				loreFiles.map(async (path) => {
+					const text = (await bytes(files.get(path) as string)).toString();
+					return [path, /^# +(.*\S)/m.exec(text)?.[1]] as const;
+				}),
+			),
+		);
+		const listed = new Set(docs.map((d) => d.path));
 		return {
 			commit,
-			characters,
-			...(list
-				? parseGallery(
-						(await bytes(list)).toString(),
-						new Set(characters.map((c) => c.id)),
-					)
-				: { items: [], problems: [] }),
+			characters: charactersOf(files, headings),
+			...list,
+			docs: [
+				...docs,
+				...loreFiles
+					.filter((path) => !listed.has(path))
+					.map((path) => ({
+						title: headings.get(path) ?? path.slice("lore/".length),
+						path,
+					})),
+			],
 		};
 	}
 
 	/** A file art/gallery.json lists; its content decides what it is, never its name alone. */
 	async function listed(path: string): Promise<RepoFile> {
-		if (!(await gallery()).items.some((i) => i.path === path))
+		const { items, docs } = await galleryList();
+		const doc = docs.some((d) => d.path === path);
+		if (!doc && !items.some((i) => i.path === path))
 			throw new Error(
 				`Not a readable file: only .md files under lore/, art/characters/<name>/setting.md and reference.webp, ${GALLERY} and what it lists on the base branch are`,
 			);
 		const id = files.get(path);
 		if (!id) throw new Error(`No file ${path} on the base branch`);
 		const data = await bytes(id);
+		if (doc) return { text: data.toString() };
 		return path.endsWith(".json")
 			? motionAt(path, data)
 			: { image: imageOf(path, data) };
@@ -152,7 +180,7 @@ export async function openLore(top: string, at?: string): Promise<Lore> {
 	}
 
 	return {
-		files: [...files.keys()].filter(isMarkdown).sort(),
+		files: loreFiles,
 		gallery,
 		async read(path) {
 			const id = files.get(path);
@@ -189,10 +217,7 @@ function imageOf(path: string, data: Buffer) {
 }
 
 /** Whoever has a file in lore/characters/ or a folder in art/characters/. */
-async function charactersOf(
-	files: ReadonlyMap<string, string>,
-	bytes: (id: string) => Promise<Buffer>,
-): Promise<GalleryCharacter[]> {
+function characterIds(files: ReadonlyMap<string, string>): string[] {
 	const ids = new Set<string>();
 	for (const path of files.keys()) {
 		const m =
@@ -200,23 +225,25 @@ async function charactersOf(
 			/^art\/characters\/([^/]+)\//.exec(path);
 		if (m) ids.add(m[1]);
 	}
-	return Promise.all(
-		[...ids].sort().map(async (id) => {
-			const lore = `lore/characters/${id}.md`;
-			const setting = `art/characters/${id}/setting.md`;
-			const picture = `art/characters/${id}/reference.webp`;
-			const text = files.get(lore);
-			const title =
-				text && /^# +(.*\S)/m.exec((await bytes(text)).toString())?.[1];
-			return {
-				id,
-				name: title || id,
-				...(text ? { lore } : {}),
-				...(files.has(setting) ? { setting } : {}),
-				...(files.has(picture) ? { picture } : {}),
-			};
-		}),
-	);
+	return [...ids].sort();
+}
+
+function charactersOf(
+	files: ReadonlyMap<string, string>,
+	headings: ReadonlyMap<string, string | undefined>,
+): GalleryCharacter[] {
+	return characterIds(files).map((id) => {
+		const lore = `lore/characters/${id}.md`;
+		const setting = `art/characters/${id}/setting.md`;
+		const picture = `art/characters/${id}/reference.webp`;
+		return {
+			id,
+			name: headings.get(lore) ?? id,
+			...(files.has(lore) ? { lore } : {}),
+			...(files.has(setting) ? { setting } : {}),
+			...(files.has(picture) ? { picture } : {}),
+		};
+	});
 }
 
 /** The reference picture of the character `lore/characters/<name>.md` is about, if there is one. */

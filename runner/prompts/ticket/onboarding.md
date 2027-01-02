@@ -17,7 +17,7 @@ If your ticket does not ask for these files and one you need is missing, do not 
 | `.fox/accept-check` | committed in the repo | only if Accept should check the merged result before it pushes |
 | `AGENTS.md` | the repo's root | recommended: the repo's own rules, which ticket sessions follow |
 | `lore/` | committed in the repo | only if the repo has background knowledge to keep: characters, a world, terms |
-| `art/gallery.json` | committed in the repo | only if the repo's page should show pictures and animations |
+| `art/gallery.json` | committed in the repo | only if the repo's page should show pictures, animations or documents outside `lore/` |
 | Name, Git URL, Path | the Repos tab of the Quick Brown Fox web page, by the owner | yes |
 | Deploy script | the repo's page in the Repos tab, by the owner | only if Accept should deploy something |
 
@@ -148,19 +148,21 @@ The repo's page in the Repos tab shows these files, read only, as pushed on the 
 
 If the repo has a check on where documents may be, let it accept `lore/`.
 
-### Characters and `art/gallery.json` (optional)
+### Documents, characters and `art/gallery.json` (optional)
 
-The repo's page in the Repos tab also shows its characters and art, as pushed on the base branch and read anew each time the page is opened. The repo owns all of it: Quick Brown Fox only shows and plays what is there. It knows nothing about any one repo, runs none of the repo's code or pages, and changes nothing. The places are the same in every repo and cannot be set:
+The repo's page in the Repos tab also shows its documents, characters and art, each on a page with its own address (`#/repos/<name>/docs`, `/characters`, `/art`, and one for every document and character), as pushed on the base branch and read anew each time one of these lists is opened. The repo owns all of it: Quick Brown Fox only shows and plays what is there. It knows nothing about any one repo, runs none of the repo's code or pages, and changes nothing. The places are the same in every repo and cannot be set:
 
 - `lore/characters/<character>.md`: who a character is (see above).
 - `art/characters/<character>/setting.md`: how the character looks and is drawn.
 - `art/characters/<character>/reference.webp`: its reference picture.
 - `art/style.md`: the drawing style.
-- `art/gallery.json`: which other pictures and animations the page shows.
+- `art/gallery.json`: which other pictures, animations and documents the page shows.
 
 The documents are plain markdown, the pictures plain pictures: no field in them is there for Quick Brown Fox. What only the page needs goes in `art/gallery.json`, nowhere else.
 
-A character is a name under `lore/characters/` or `art/characters/`; one of the two is enough. The page calls it by the title of its `lore/` file, else by the folder's name. Opening it shows both texts, the reference picture and the entries of the list that name it. Entries that name no character stand in a section of their own, in the list's order.
+A character is a name under `lore/characters/` or `art/characters/`; one of the two is enough. The page calls it by the title of its `lore/` file, else by the folder's name. Opening it shows both texts, the reference picture and the entries of the list that name it. Entries that name no character stand on the Art page, in the list's order.
+
+The Documents page lists every `.md` under `lore/` by itself, by its first `# ` title or else its file name. List a document in `docs` to show one from anywhere else in the repo, or to give one under `lore/` another title or a group; it then shows once.
 
 ```json
 {
@@ -169,14 +171,26 @@ A character is a name under `lore/characters/` or `art/characters/`; one of the 
 		{ "title": "Breathing", "path": "assets/ash/breathing.json", "character": "ash" },
 		{ "title": "Walking", "path": "assets/ash/walk.webp", "character": "ash", "frame": { "width": 512, "ms": 83 } },
 		{ "title": "Harbour", "path": "assets/harbour.webp" }
+	],
+	"docs": [
+		{ "title": "How we write", "path": "docs/language.md", "group": "Writing" },
+		{ "title": "The harbour town", "path": "lore/world.md" }
 	]
 }
 ```
 
+Either list may be left out. In `items`:
+
 - `title`: what stands under the picture.
-- `path`: the file, from the repo's root; a committed file, not a link. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` is a picture; a `.json` is motion data (piece pictures in the same folder, moved by numbers), the format `ticket blocker --image FILE.json` takes. Nothing else can be listed.
+- `path`: the file, from the repo's root; a committed file, not a link. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` is a picture; a `.json` is motion data (piece pictures in the same folder, moved by numbers), the format `ticket blocker --image FILE.json` takes. Nothing else can be listed here.
 - `character` (optional): the character's file name under `lore/characters/` without `.md`, or its folder under `art/characters/`.
 - `frame` (only for a frame-by-frame animation: one picture with its frames in one row, left to right): `width` is one frame's width in pixels, `ms` how long a frame shows, one number for all or a list with one per frame. The picture's width must be a whole number of frames.
+
+In `docs`:
+
+- `title`: what the document is called in the list.
+- `path`: a `.md` file anywhere in the repo, from its root; a committed file, not a link, listed once. Listing it lets the page read it; no other kind of file can be listed.
+- `group` (optional): the heading it stands under. Groups come in the order the list first names them; documents without one come last, in the list's order, then the unlisted ones of `lore/`.
 
 An entry that is wrong, or whose file is missing, says so on the page; the others still show. A ticket that settles art (a new picture or animation, one moved or removed, other frame times) updates `art/gallery.json` in the same ticket.
 

@@ -258,11 +258,7 @@ fox-ticket-detail.pane.new, fox-ticket-form.pane.new { max-width: none; }
 	/* Both columns start at the same height. */
 	.tab-col > :first-child, .tab-cols > fox-weekly h3 { margin-top: 0; }
 	.card-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
-	/* Lore comes before Delete in the page but stands beside them all; row 7 takes what it is taller by. The gallery is under both columns. */
-	.repo-pane.repo-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto) 1fr auto; column-gap: 28px; }
-	.repo-detail > button:first-child { grid-column: 1 / -1; }
-	.repo-detail > fox-lore { grid-area: 2 / 2 / 8; align-self: start; }
-	.repo-detail > fox-gallery { grid-area: 8 / 1 / auto / -1; }
+	.repo-detail .runner-card:not(.gallery) { max-width: 860px; }
 	/* The other columns are as wide as their text. */
 	.usage .table, .usage .usage-title { inline-size: 100%; }
 }
@@ -428,9 +424,9 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 10
 .followup strong fox-tag { margin-left: 6px; font-size: 12px; }
 .followup summary { cursor: pointer; font-size: 13px; }
 /* A link that looks like the column's rows (button.row, FOX-367). */
-.followups-entry { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--text); text-decoration: none; }
-.followups-entry:hover { background: var(--hover); }
-.followups-entry[aria-current="page"] { border-color: var(--accent); background: var(--accent-tint); }
+:is(.followups-entry, .row-link) { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--text); text-decoration: none; }
+:is(.followups-entry, .row-link):hover { background: var(--hover); }
+:is(.followups-entry, .row-link)[aria-current="page"] { border-color: var(--accent); background: var(--accent-tint); }
 .followups-entry .count { font-size: 12px; }
 .followup-list, .followup-repo { display: grid; gap: 10px; min-width: 0; }
 .followup-list { gap: 20px; }
@@ -540,28 +536,29 @@ a.repo-card { color: inherit; text-decoration: none; }
 a.repo-card:hover { border-color: var(--accent); }
 .repo-card fox-tag { font-size: 12px; }
 .repos .repo-line { display: grid; gap: 2px; overflow-wrap: anywhere; }
-.repos .repo-basic h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.repo-detail > h2 { overflow-wrap: anywhere; }
+.repo-pages { display: flex; flex-wrap: wrap; gap: 4px; }
 .repos .repo-writer { display: grid; gap: 8px; }
 .repos .repo-proposal { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); padding: 8px; border: 1px solid var(--accent); border-radius: 8px; }
 .repos .repo-note { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .repos .repo-proposal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .repo-pane { display: grid; gap: 14px; align-content: start; min-width: 0; }
 .repo-pane button { justify-self: start; }
-.repos .lore > h3 { margin: 0; font-size: 16px; }
-.lore-files { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.lore .md { overflow-wrap: anywhere; min-width: 0; }
-.lore-picture { display: block; max-width: 100%; max-height: 50vh; border-radius: 8px; }
-/* A repo's characters and art (FOX-354): any picture in a box of one size, a small one as it is. */
-.repos .gallery > h3 { margin: 0; font-size: 16px; }
+.repo-docs { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.repo-docs a { flex-wrap: wrap; overflow-wrap: anywhere; }
+.doc-picture img { display: block; max-width: 100%; max-height: 50vh; border-radius: 8px; }
+/* A repo's documents, characters and art (FOX-354): any picture in a box of one size, a small one as it is. */
+.repos .gallery > h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.repos .gallery h4 { margin: 0; }
+.gallery > a { justify-self: start; }
+.gallery-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .gallery .md { overflow-wrap: anywhere; min-width: 0; }
 .gallery-problems { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
-.gallery-problems:empty { display: none; }
 .gallery-cards, .gallery-figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .gallery-figures { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
 .gallery-card { display: grid; justify-items: center; align-content: end; gap: 6px; width: 100%; height: 100%; overflow-wrap: anywhere; }
 .gallery-picture { display: grid; place-items: center; height: 140px; }
 .gallery-picture img { max-width: 100%; max-height: 140px; border-radius: 8px; }
-.gallery .character { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-block: 14px; border-block: 1px solid var(--line); }
 .gallery figure { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; justify-items: center; gap: 6px; margin: 0; }
 .gallery figcaption { text-align: center; overflow-wrap: anywhere; }
 .gallery-view { display: grid; justify-items: center; gap: 8px; max-width: 100%; overflow-wrap: anywhere; }
