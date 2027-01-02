@@ -81,11 +81,10 @@ export class TicketStarts {
 		if (!this.#r.quotaWatch.quotaOk(resume, agent))
 			return this.#r.log(`quota low; not starting ticket ${ticketRef(ticket)}`);
 		try {
-			const { sessionId, cwd } = await this.startTicket(ticket, { agent });
+			const sessionId = await this.startTicket(ticket, { agent });
 			this.#r.log(
 				`auto-started ticket ${ticketRef(ticket)}: session ${sessionId}`,
 			);
-			await this.#r.broadcast("session.created", { sessionId, cwd });
 			// The owner pressed Prepare to shut down while this one started.
 			await this.#r.shutdown.askToStop([sessionId]);
 		} catch (e) {
@@ -111,7 +110,7 @@ export class TicketStarts {
 			/** The agent the scheduler or the owner's page picked; see #ticketAgent. */
 			agent?: string;
 		},
-	): Promise<{ sessionId: string; cwd: string }> {
+	): Promise<string> {
 		const startText = hasOwnerNote(o.prompt) ? o.prompt : undefined;
 		const refuse = (why: string) => this.refuse(id, why, startText);
 		if (this.#r.stopped) throw new Error("the runner is stopping");
@@ -360,7 +359,7 @@ export class TicketStarts {
 			this.#r.log(
 				`ticket ${ticketRef(id)}: session ${sessionId} (authorization ${auth.id} from ${check.kid})`,
 			);
-			return { sessionId, cwd };
+			return sessionId;
 		} finally {
 			// Let through (maybe) but never started: give the place back.
 			if (checked && !started)
@@ -476,11 +475,12 @@ export class TicketStarts {
 	 * may take minutes): a conflict return waits it out (≤10 min) rather
 	 * than give up.
 	 */
-	async startPatiently(id: number) {
+	async startPatiently(id: number): Promise<void> {
 		const end = Date.now() + 10 * 60_000;
 		for (;;) {
 			try {
-				return await this.startTicket(id, { held: true });
+				await this.startTicket(id, { held: true });
+				return;
 			} catch (e) {
 				if ((e as Error).message !== ANOTHER_STARTING || Date.now() > end)
 					throw e;

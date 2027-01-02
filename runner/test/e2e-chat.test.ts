@@ -248,7 +248,7 @@ describe("chat as fox-chat (FOX-29)", () => {
 			await box(page).evaluate((e) => {
 				(e as unknown as { foxMark: boolean }).foxMark = true;
 			});
-			// Another session meanwhile: session.created and its init refresh the list.
+			// Another session meanwhile: its session.state adds it to the list.
 			await create("AC3 旁邊的", { wait: false });
 			await chat(page)
 				.locator("button.session")

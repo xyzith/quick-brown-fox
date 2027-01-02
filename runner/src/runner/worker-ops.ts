@@ -94,7 +94,6 @@ export class WorkerOps {
 					ticket: await this.#r.sessions.ticketOf(managerId),
 				});
 				this.#r.log(`manager ${managerId} started worker ${sessionId}`);
-				await this.#r.broadcast("session.created", { sessionId, cwd });
 				const info = (await mine()).find((s) => s.sessionId === sessionId);
 				return {
 					sessionId,

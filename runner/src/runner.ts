@@ -1043,7 +1043,6 @@ export class Runner {
 						{ title, concept, images, agent },
 					);
 					this.log(`session ${sessionId} (concept ${concept.id ?? "idea"})`);
-					await this.broadcast("session.created", { sessionId, cwd });
 					return { sessionId };
 				}
 				// The page's cwd is relative to this runner's home (FOX-59).
@@ -1057,8 +1056,7 @@ export class Runner {
 				const clone = listed && (await this.repos.cloneProblem(listed.name));
 				if (clone) throw new Error(clone);
 				const sessionId = ticket
-					? (await this.starts.startTicket(ticket, { prompt, agent: named }))
-							.sessionId
+					? await this.starts.startTicket(ticket, { prompt, agent: named })
 					: await this.sessions.create(dir, outgoingText(prompt), {
 							title,
 							worktree,
@@ -1073,7 +1071,6 @@ export class Runner {
 				this.log(
 					`session ${sessionId} in ${cwd}${worktree ? " (worktree)" : ""}${manager ? " (manager)" : ""}${planner ? " (planner)" : ""}${deployScript ? " (deploy script)" : ""}${triage ? " (triage)" : ""}`,
 				);
-				await this.broadcast("session.created", { sessionId, cwd });
 				return { sessionId };
 			}
 			case "session.close": {

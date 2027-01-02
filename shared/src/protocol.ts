@@ -605,7 +605,6 @@ export interface RunnerBodies {
 	"pair.error": { reason: string };
 	/** Reply to one command, addressed to the browser that sent it. */
 	ack: { re: string; ok: boolean; error?: string; result?: unknown };
-	"session.created": { sessionId: string; cwd: string };
 	/** One line of claude's stream-json output. `seq` counts lines per session. */
 	"session.event": { sessionId: string; seq: number; event: unknown };
 	"session.exit": {

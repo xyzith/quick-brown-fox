@@ -83,14 +83,12 @@ export class WeeklyChecks {
 			const cwd = r.repos.dir(repo);
 			// The session cannot write in the clone (FOX-316), so not fetch.
 			if (await hasSyncRemote(cwd)) await fetchSync(cwd);
-			const session = await r.sessions.create(cwd, WEEKLY_PROMPT, {
+			return await r.sessions.create(cwd, WEEKLY_PROMPT, {
 				title: WEEKLY_TITLE,
 				planner: true,
 				weekly: true,
 				agent,
 			});
-			await r.broadcast("session.created", { sessionId: session, cwd });
-			return session;
 		} catch (e) {
 			// It opened nothing: that does not use up the week.
 			if (last === undefined) this.#last.delete(repo);

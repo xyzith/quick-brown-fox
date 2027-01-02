@@ -29,7 +29,11 @@ export function register(ctx: MainCtx) {
 	const { CN, FAKE, NO_SESSION, REPOS, restartTo, runnerLog } = ctx;
 	test("signed session.create → claude output → session.send → reply", async () => {
 		const rejectedBefore = ctx.device.rejected;
-		const created = ctx.device.next((m) => m.type === "session.created");
+		const listed = new Set<string>();
+		const off = ctx.device.on((m) => {
+			if (m.type === "session.state" && m.body.session)
+				listed.add(m.body.sessionId);
+		});
 		const firstResult = ctx.device.next(
 			(m) =>
 				m.type === "session.event" &&
@@ -41,10 +45,11 @@ export function register(ctx: MainCtx) {
 		});
 		assert.equal(ack.ok, true, ack.error ?? "");
 		const { sessionId } = ack.result as { sessionId: string };
-		assert.equal(
-			((await created).body as { sessionId: string }).sessionId,
-			sessionId,
+		await waitFor(
+			() => listed.has(sessionId),
+			"the new session's session.state",
 		);
+		off();
 		const r1 = (await firstResult).body as {
 			sessionId: string;
 			seq: number;

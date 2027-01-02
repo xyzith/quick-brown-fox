@@ -65,7 +65,6 @@ async function world() {
 				x.closed.push(id);
 			},
 		},
-		broadcast: async () => {},
 		whenHub: (f: () => Promise<unknown>) => f(),
 		ticketCall: async (
 			_: unknown,

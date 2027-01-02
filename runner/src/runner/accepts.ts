@@ -551,11 +551,10 @@ export class Accepts {
 			}
 		}
 		try {
-			const { cwd } = await this.#r.starts.startPatiently(id);
+			await this.#r.starts.startPatiently(id);
 			this.#r.log(
 				`ticket ${ticketRef(id)}: sent back to ${session} on an Accept conflict`,
 			);
-			await this.#r.broadcast("session.created", { sessionId: session, cwd });
 		} catch (e) {
 			const why = (e as Error).message;
 			// Auto-start took the held grant first: sent back all the same.
