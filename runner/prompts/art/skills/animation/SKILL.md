@@ -1,6 +1,6 @@
 ---
 name: animation
-description: Before making or planning any animation of a character (walk, run, stop, turn, breathing, blinking, typing) or its shadow - pieces on a skeleton, neck, tail and hair, mesh warp, motion blur, facing left, and what to do when the repo has no program for it.
+description: Before making or planning any animation of a character (walk, run, stop, turn, breathing, blinking, typing) or its shadow - pieces on a skeleton, neck, tail and hair, mesh warp, motion blur, facing left, and what to do when the repo has no program of its own (piying-tool for a side-view walk or run).
 ---
 
 # Frame-by-frame animation
@@ -11,18 +11,42 @@ Everything here was done on side-view humanoid characters in flat style, unless 
 
 ## First: does the repo have the program?
 
-Pieces on a skeleton, a mesh warp and a finished picture with moving pieces are put together by a program that belongs to the repo. This skill brings none. The repo's art documents (its AGENTS.md leads to them) say where it is, how to run it, which pieces there are and their numbers. Read them before you go on.
+Pieces on a skeleton, a mesh warp and a finished picture with moving pieces are put together by a program. This skill brings none. The repo's art documents (its AGENTS.md leads to them) say whether the repo has its own, where it is, how to run it, which pieces there are and their numbers. Read them before you go on. `piying-tool` (below) is never a repo's own program, also where the documents say that the repo uses it.
 
-**The documents describe such a program:** use it, without asking first. That they have not done this movement yet is no reason to stop. A piece that is missing, or has to look different, comes from `"$FOX_RUNNER_BIN" ticket draw` (art ticket only), never from code.
+**The documents describe the repo's own program:** use it, not `piying-tool`, without asking first. That they have not done this movement yet is no reason to stop. A piece that is missing, or has to look different, comes from `"$FOX_RUNNER_BIN" ticket draw` (art ticket only), never from code.
 
-**They describe none**, and the animation needs one (a walk, a run, breathing, anything but the exception below): do not write one (unless building that program is what your ticket itself asks for), and do not fall back to drawing every cell, which was tried and failed.
+**They describe none, and it is a walk or a run of a humanoid (two arms, two legs) seen from the side:** use `piying-tool`, as the next section says. That the repo has no program is then no reason to stop.
 
-- Art ticket: report it with `"$FOX_RUNNER_BIN" ticket blocker` (the repo has no program that puts pieces together or warps a picture, so this animation cannot be made), and stop. Draw no pieces first.
-- Planner or plain chat: tell the owner while you talk the spec over, before you record any draft: the animation cannot be made in this repo until it has such a program. Let the owner decide what to do.
+**They describe none, and it is any other animation that needs one** (breathing, braking, turning round, starting, stopping, anything but the exception below): do not write one (unless building that program is what your ticket itself asks for), do not force it out of `piying-tool`, and do not fall back to drawing every cell, which was tried and failed.
+
+- Art ticket: report it with `"$FOX_RUNNER_BIN" ticket blocker` (the repo has no program that can make this movement), and stop. Draw no pieces for it first.
+- Planner or plain chat: tell the owner while you talk the spec over, before you record any draft: this animation cannot be made in this repo until it has such a program. Let the owner decide what to do.
 
 The exception: a few cells that differ in one place only, such as a blink, need no such program; have the existing picture edited (Blinking, below). Resizing, cutting out and comparing with ordinary image tools or a few throwaway lines is fine.
 
+## A side-view walk or run without a program of the repo's own: piying-tool
+
+`piying-tool` is a public command line tool that turns drawn pieces and a few numbers into a walk or a run whose feet do not slide. Its document is the one place that says how to get and run it from another repo, its commands, what each number means, and how the pieces are drawn and measured: <https://github.com/xyzith/piying/blob/main/docs/tool.md>. Read it before you plan the pieces, and follow it from the pieces to the candidates.
+
+- Version: the repo that uses the tool pins one, the way the document says, and writes it down in its art documents, with how to make the files again. When the repo has one written down, use that one, and read the document at that version (put it in place of `main` in the address).
+- The sections below were learned with a repo's own program. Where they and the tool's document differ (how limbs are cut, the order of the pieces, writing out cells), the document counts. It says nothing about a skirt or a tail: one that the owner accepted as a stiff piece hangs on a bone, and its place in the order is under Joints and overlap.
+- The tool is used as it is: do not change it or write something around it for what it cannot do. (A throwaway script that only draws stills of the finished motion, to look at them, is fine.)
+- It needs Rust (`cargo`) on the machine that makes the animation. In an art ticket, install the tool the way its document says, and see it run, before any piece is drawn (`cargo` may be in `~/.cargo/bin` without being on the PATH). When Rust is missing or too old, or the tool cannot be installed, do not make the animation another way: say what is missing or failed, and on which machine, to the owner (art ticket: with `ticket blocker`, and stop).
+
+What the owner has to know while the spec is talked over, before any draft is recorded:
+
+- The result is motion data (piece pictures and numbers, Motion data below), not a sprite: whatever shows it needs a player for such data. The ticket page has one.
+- The width and height of the whole picture follow from the movement and cannot be set: the spec gives the size as how tall the character is shown, not as exact pixels of the picture.
+- It has no motion blur, and the character faces right. (Art ticket: when a criterion asks for a sprite, an exact picture size, motion blur or a character facing left, ask with `ticket blocker` and stop, before any piece is drawn.)
+- It needs Rust on the machine that makes it (above).
+- What was done with it: the run with one drawn character (limbs in segments with ball joints, the hair following a little late). The walk only with a dummy of flat shapes, never yet with a drawn character: say that it is a first.
+- A skirt, the hem of a coat and a soft tail do not bend yet: each can only turn as one stiff piece with its bone. When the character has any of these:
+  - Planner or plain chat: tell the owner so before you record any draft, and propose a ticket in the repo `piying` for it first. The owner decides: wait for that, or accept the stiff piece (write that into the story).
+  - Art ticket: when the story and the criteria do not say what to do about it, ask with `ticket blocker` and stop, before any piece is drawn.
+
 ## Pieces on a skeleton
+
+This section and those up to Motion blur: with a repo's own program. For `piying-tool` its document goes first (above).
 
 Each part of the body is one drawing. The program turns and bends these along a skeleton and writes out the cells, so every cell uses the same pieces and the face and clothes cannot change.
 
@@ -45,7 +69,7 @@ Order of work:
 - Skirt, if there is one.
 - Tail, if there is one, laid out straight.
 
-One arm and one leg do for both sides. Long hair that swings by itself would be a piece like the tail; only short hair, bent as part of the head piece, was done.
+One arm and one leg do for both sides. Long hair that swings by itself would be a piece like the tail; with a repo's own program only short hair, bent as part of the head piece, was done; with `piying-tool` shoulder-length hair as a piece of its own was, in one run.
 
 ### Neck
 
@@ -82,7 +106,7 @@ On the page, the subject moves forward by one step at the very moment the cell c
 
 ### Tail and other soft parts
 
-A soft part is moved from its root, and the movement travels to the tip. Turned as a whole around its root, or bent to one side in one arc, it looks like a stick; that was tried first and replaced. Done with a tail; for hair only with the ends of short hair. Long hair, a scarf or a ribbon as pieces of their own were never tried; the same way is the one to start with.
+A soft part is moved from its root, and the movement travels to the tip. Turned as a whole around its root, or bent to one side in one arc, it looks like a stick; that was tried first and replaced. Done with a tail; for hair only with the ends of short hair. Long hair bent this way, a scarf or a ribbon were never tried; the same way is the one to start with.
 
 - Its own piece, behind the body, on a body picture without it (what it covered is drawn anew by the drawing agent). Warped as a part of the whole picture it pulls skirt and legs along; that was used for small swings before and replaced.
 - Bend it along its middle line and keep the thickness as drawn. The further out, the more it turns and the later. In a stop, a walk or a run the root turns too, at the place where it joins the body; for the swings while standing or sitting a short part at the root was held fixed to the body, so that the join does not show.
@@ -201,7 +225,7 @@ For typing and the like: the finished picture, a hand turned over it around the 
 
 ## Motion data
 
-Where the ticket page (and a page whose repo has such a player) should play a movement smoothly, hand it over as a motion instead of cells: one JSON file with its piece pictures beside it. A player that knows no character draws it, so the file holds pictures and numbers only, no formula and no code. The repo's own program works the numbers out and writes the file. Done with a breath, a sigh, a swaying tail, papers and typing while sitting.
+Where the ticket page (and a page whose repo has such a player) should play a movement smoothly, hand it over as a motion instead of cells: one JSON file with its piece pictures beside it. A player that knows no character draws it, so the file holds pictures and numbers only, no formula and no code. The repo's own program, or `piying-tool` for a walk or a run, works the numbers out and writes the file. Done with a breath, a sigh, a swaying tail, papers and typing while sitting, and with a run.
 
 ```json
 {
@@ -241,6 +265,6 @@ Measure first; the owner sees nothing that fails.
 
 ## Never done
 
-Jumping, walking seen from the front, starting to run from standing, long hair as a piece of its own, and anything but humanoid characters. You can try them with the repo's program; say to the owner that it is a first.
+Jumping, walking seen from the front, starting to run from standing, long hair that bends as a piece of its own, and anything but humanoid characters. You can try them with the repo's own program (not with `piying-tool`); say to the owner that it is a first.
 
 AI video cut into cells and 3D models rendered to sprites were never tried either: see "Never tried" in `fox-art:technique`.

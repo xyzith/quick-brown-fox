@@ -39,7 +39,7 @@ In short:
 
 The mesh warp and the finished picture with moving pieces can also be handed over as motion data (piece pictures and numbers) that the ticket page plays smoothly, instead of as cells: Motion data in `fox-art:animation`.
 
-The rig, the mesh warp and the finished picture with moving pieces need a program of the repo's own. Before you settle on one, or plan any animation, load the skill `fox-art:animation`: it says how to find that program and what to do when the repo has none (do not write one, and do not draw the cells one by one instead).
+The rig, the mesh warp and the finished picture with moving pieces need a program. When the repo has its own, that is the one to use. When it has none, a side-view walk or run of a humanoid is made with `piying-tool`, and nothing else can be made that way (do not write a program, and do not draw the cells one by one instead). Before you settle on one, or plan any animation, load the skill `fox-art:animation`: it says how to find the repo's program, where the document of `piying-tool` is, what to tell the owner about its limits, and what to do when neither will do.
 
 ### Never tried
 
@@ -64,7 +64,7 @@ Words about sides go wrong often ("facing left, the fringe over the other eye"):
 
 ### A cut-out piece
 
-- One piece per picture, drawn whole: an arm or a leg is one piece from its round top to the hand or the boot, straight, with the elbow or the knee not bent. The program bends it.
+- One piece per picture, drawn whole: an arm or a leg is one piece from its round top to the hand or the boot, straight, with the elbow or the knee not bent. The program bends it. (For `piying-tool`, limbs with ball joints are drawn in segments instead: its document, linked in `fox-art:animation`, says how pieces are drawn.)
 - A plain background of one colour that appears nowhere on the character, so that it can be cut out. Name the colour with its hex value. (A cream coat on white cannot be cut out; light blue-grey worked.)
 - Flat colours, no shadows, no folds and no ribbing (cuffs and collars get it from the reference image unless the prompt forbids it): the piece is going to turn, and a painted shadow turns with it.
 - One good drawing per piece is enough: for the first set two were drawn of each, and all were usable the first time. Later ones that had to fit in between others (a neck, a head for the other side) took more tries: put them together and look before you go on.
@@ -76,4 +76,6 @@ An arm, as an example. Put your character's own clothes, colours, style and back
 
 ### Editing an existing picture
 
-Attach the picture itself as the base, say the one thing that changes, and say that all the rest stays exactly as it is. Do not trust that it did: cut the changed patch out and lay it on the original. Moving only the pupils keeps the face and the hair, but may be a change of one pixel at the size it is shown; look at it at that size, and turn the head a little as well (a draw of its own) when it cannot be seen.
+Attach the picture itself as the base, say the one thing that changes, and say that all the rest stays exactly as it is. Do not trust that it did: cut the changed patch out and lay it on the original.
+
+Another gaze: first have only the pupils moved, the pose unchanged; that keeps the face and the hair. It may be a change of one pixel at the size it is shown, so look at it at that size. When it can be seen there, the pose stays as it is. Only when it cannot be seen, the head may be turned a little as well, as a draw of its own that starts from the picture with the moved pupils; the patch is then the whole head, and the rest of the picture still stays as it was.
