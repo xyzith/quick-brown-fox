@@ -56,7 +56,7 @@ const HIDDEN_FILES = [
 	".netrc",
 ];
 
-/** Package caches a session may fill; the last two only when they exist. */
+/** Package caches a session may fill; cargo's only when `~/.cargo` exists. */
 const CACHES = [".npm", ".cache", ".cargo/registry", ".cargo/git"];
 
 /** Where playwright keeps the browsers it starts. */
@@ -414,7 +414,8 @@ export class Sandbox {
 		}
 
 		const caches = CACHES.map((c) => join(home, c));
-		for (const c of caches.slice(0, 2)) tryMake(() => mkdirSync(c));
+		for (const c of caches)
+			if (existsSync(dirname(c))) tryMake(() => mkdirSync(c));
 		for (const c of caches) if (existsSync(c)) bind("--bind", real(c));
 		// The runner itself runs this Chromium (shrink-images.ts).
 		// Made when missing: a session could else put its own there.

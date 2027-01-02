@@ -376,6 +376,23 @@ describe("sandbox (FOX-316)", () => {
 		assert.deepEqual(readdirSync(at), []);
 	});
 
+	test("cargo's caches are made and writable with a fresh Rust, the rest of ~/.cargo is not, and without Rust nothing is made", async () => {
+		const cargo = join(home, ".cargo");
+		await run("true");
+		assert.ok(!existsSync(cargo));
+		mkdirSync(join(cargo, "bin"), { recursive: true });
+		const filled = await run(
+			"mkdir -p ~/.cargo/registry ~/.cargo/git && echo a >~/.cargo/registry/f && echo b >~/.cargo/git/f",
+		);
+		assert.ok(filled.ok, filled.out);
+		assert.equal(readFileSync(join(cargo, "registry/f"), "utf8"), "a\n");
+		assert.equal(readFileSync(join(cargo, "git/f"), "utf8"), "b\n");
+		assert.ok(!(await run("echo >~/.cargo/bin/evil")).ok);
+		assert.ok(!(await run("echo >~/.cargo/config.toml")).ok);
+		assert.deepEqual(readdirSync(cargo).sort(), ["bin", "git", "registry"]);
+		assert.deepEqual(readdirSync(join(cargo, "bin")), []);
+	});
+
 	test("a protected entry that is a link is refused, what the runner shares with another account is read-only", async () => {
 		const base = mkdtempSync(join(dir, "links-"));
 		const shared = join(base, ".claude");
