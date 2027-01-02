@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { type Ack, generateSigningKey, type SessionInfo } from "@fox/shared";
 import type { Locator, Page } from "playwright";
 import { RunnerStore } from "../../../hub/src/runners.ts";
+import { TicketStore } from "../../../hub/src/tickets.ts";
 import type { DeviceClient } from "../../src/devtools/device.ts";
 import { controlSocket, type RunnerPaths } from "../../src/paths.ts";
 import { Runner } from "../../src/runner.ts";
@@ -88,11 +89,17 @@ export class MarkWorld {
 		const repo = gitRepo(join(tmp, "repo"));
 		const named = namedRepos();
 		const store = new RunnerStore(join(tmp, "hub.db"));
+		const tickets = new TicketStore(
+			join(tmp, "tickets.db"),
+			undefined,
+			named.repos,
+		);
 		const web = await webDirs();
 		await buildWeb(web);
 		const hub = await startHub({
 			web,
 			runners: store,
+			tickets,
 			repos: named.repos,
 			log: () => {},
 		});

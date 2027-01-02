@@ -22,6 +22,7 @@ import {
 import type { Locator, Page } from "playwright";
 import { loadConfig } from "../../hub/src/config.ts";
 import { RunnerStore } from "../../hub/src/runners.ts";
+import { TicketStore } from "../../hub/src/tickets.ts";
 import type { DeviceClient } from "../src/devtools/device.ts";
 import { controlSocket, type RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
@@ -73,12 +74,14 @@ before(async () => {
 		ACCESS_AUD_RUNNER: "aud-runner",
 	});
 	const store = new RunnerStore(join(tmp, "hub.db"));
+	const tickets = new TicketStore(join(tmp, "tickets.db"), undefined, REPOS);
 	web = await webDirs();
 	const built = buildWeb(web);
 	const hub = await startHub({
 		config,
 		web,
 		runners: store,
+		tickets,
 		repos: REPOS,
 		log: () => {},
 	});

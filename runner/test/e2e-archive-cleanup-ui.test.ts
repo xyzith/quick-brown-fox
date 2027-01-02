@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { type Ack, generateSigningKey, type SigningKey } from "@fox/shared";
 import type { Page } from "playwright";
 import { RunnerStore } from "../../hub/src/runners.ts";
+import { TicketStore } from "../../hub/src/tickets.ts";
 import type { DeviceClient } from "../src/devtools/device.ts";
 import { controlSocket, type RunnerPaths } from "../src/paths.ts";
 import { Runner } from "../src/runner.ts";
@@ -64,9 +65,10 @@ before(async () => {
 	tmp = await mkdtemp(join(tmpdir(), "fox-e2e-archive-cleanup-ui-"));
 	repo = gitRepo(join(tmp, "repo"));
 	const store = new RunnerStore(join(tmp, "hub.db"));
+	const tickets = new TicketStore(join(tmp, "tickets.db"));
 	web = await webDirs();
 	const built = buildWeb(web);
-	hub = await startHub({ web, runners: store, log: () => {} });
+	hub = await startHub({ web, runners: store, tickets, log: () => {} });
 
 	paths = { configDir: join(tmp, "config"), stateDir: join(tmp, "state") };
 	await mkdir(paths.configDir, { recursive: true, mode: 0o700 });
