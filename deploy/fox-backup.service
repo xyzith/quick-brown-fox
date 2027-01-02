@@ -15,7 +15,7 @@ EnvironmentFile=-%h/.config/fox.env
 # The host may have no RTC: a catch-up run at boot (Persistent=true) waits for
 # NTP, so the file is named after the real day; not synced in 10 min → this run
 # fails (journal) and writes nothing, tomorrow's tries again.
-ExecStartPre=/usr/bin/timeout 600 /bin/sh -c 'until [ "$(timedatectl show -P NTPSynchronized)" = yes ]; do sleep 10; done'
+ExecStartPre=/usr/bin/timeout 600 /bin/sh -c 'until [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; do sleep 10; done'
 TimeoutStartSec=15min
 # hub.db-wal / -shm it may create while the hub is stopped stay private.
 UMask=0077
