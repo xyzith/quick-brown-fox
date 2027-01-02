@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CACHE_MS, SlashCommands } from "../src/commands.ts";
+import { CACHE_MS, PROBE_TIMEOUT_MS, SlashCommands } from "../src/commands.ts";
 import "./fixtures/claude-dir.ts";
 
 const FAKE = fileURLToPath(
@@ -60,23 +60,43 @@ test("terminal_slash_commands from a session's init are left out (cached lists t
 	assert.ok(!(await fresh.list(a)).some((c) => c.name === "doctor"));
 });
 
-test("at most 2 probes at once (no queue); failures are not cached", async () => {
+test("at most 2 probes at once (no queue); failures are not cached", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const { state, dir } = setup();
-	const s = new SlashCommands(claude, state, { timeoutMs: 400 });
+	const s = new SlashCommands(claude, state);
+	const spawned = async (n: number) => {
+		while (s.spawned < n) await new Promise((r) => setImmediate(r));
+	};
 	const h1 = dir("h1", ".fake-slash-hang");
 	const h2 = dir("h2", ".fake-slash-hang");
-	// Expected from the start: either may time out first.
 	const timedOut = [h1, h2].map((h) => assert.rejects(s.list(h), /timed out/));
-	// Let both register before the third.
-	await new Promise((r) => setTimeout(r, 20));
+	await spawned(2);
 	await assert.rejects(s.list(dir("c")), /too many/);
+	t.mock.timers.tick(PROBE_TIMEOUT_MS);
 	await Promise.all(timedOut);
-	const before = s.spawned;
-	await assert.rejects(s.list(h1), /timed out/);
-	assert.equal(s.spawned, before + 1, "a failure is asked again");
+	const again = assert.rejects(s.list(h1), /timed out/);
+	await spawned(3);
+	t.mock.timers.tick(PROBE_TIMEOUT_MS);
+	await again;
+	assert.equal(s.spawned, 3, "a failure is asked again");
 	await assert.rejects(
 		s.list(dir("f", ".fake-slash-fail")),
 		/exited before answering/,
+	);
+});
+
+test("an answer read only after claude's exit still counts", async () => {
+	const { state, dir } = setup();
+	const late = fileURLToPath(
+		new URL("./fixtures/claude-answers-last.mjs", import.meta.url),
+	);
+	const s = new SlashCommands(
+		{ bin: process.execPath, prefixArgs: [late] },
+		state,
+	);
+	assert.deepEqual(
+		(await s.list(dir("a"))).map((c) => c.name),
+		["last-line"],
 	);
 });
 

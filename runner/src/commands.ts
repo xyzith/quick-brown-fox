@@ -197,7 +197,8 @@ export class SlashCommands {
 				this.#o.timeoutMs ?? PROBE_TIMEOUT_MS,
 			);
 			child.once("error", (e) => finish(e));
-			child.once("exit", (code, signal) =>
+			// "close", not "exit": stdout is drained by then, so a last line is not lost.
+			child.once("close", (code, signal) =>
 				finish(
 					new Error(
 						`claude exited before answering (${signal ?? `code ${code}`})`,

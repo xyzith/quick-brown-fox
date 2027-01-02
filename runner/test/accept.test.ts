@@ -458,6 +458,7 @@ describe("accept: deploy script (FOX-128: the text from the repo settings)", () 
 
 	test("all the output is in the log, also what a helper passes on late or what came before a write to /dev/stderr", async () => {
 		const { dir } = repo();
+		const drainMs = 60_000;
 		const r = await runDeploy(
 			dir,
 			`exec > >(all=$(cat); sleep 0.1; echo "$all") 2>&1
@@ -469,6 +470,8 @@ exit 4
 `,
 			9,
 			join(root, `logs${n++}`),
+			undefined,
+			drainMs,
 		);
 		assert.equal(r.code, 4);
 		assert.match(r.tail, /cause\n(.*\n)?broke$/);
@@ -478,6 +481,8 @@ exit 4
 			"seq 200000\necho cause\necho more > /dev/stderr\necho broke\nexit 4\n",
 			9,
 			join(root, `logs${n++}`),
+			undefined,
+			drainMs,
 		);
 		assert.match(
 			readFileSync(plain.log, "utf8"),

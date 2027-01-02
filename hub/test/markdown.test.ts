@@ -218,32 +218,44 @@ describe("markdown blocks", () => {
 	});
 
 	test("hostile input returns fast", () => {
-		for (const s of [
-			"*".repeat(50000),
-			"[".repeat(50000),
-			"]".repeat(50000),
-			">".repeat(50000),
-			"`".repeat(50000),
-			"*a ".repeat(20000),
-			"_a ".repeat(20000) + "_".repeat(20000),
-			"**a ".repeat(10000) + "**".repeat(10000),
-			"[a](".repeat(20000),
-			"<".repeat(50000),
-			`\`\`\`${" ".repeat(50000)}\``,
-			`# a${" ".repeat(50000)}b`,
-			`a|b\n-${" ".repeat(50000)}x`,
-			`\` ${"a".repeat(50000)}\``,
-			`1.${" ".repeat(50000)}x`,
-			`${"- ".repeat(5000)}x`,
-			"  - x\n".repeat(5000),
-			`| a |\n|-|\n${"| b |\n".repeat(20000)}`,
-		]) {
-			// Catches runaway (quadratic or worse) parsing, not speed: the slowest
-			// input takes about 1s alone and over 2s with the whole unit suite
-			// running on a busy machine or the Rho, so the cap leaves room for load.
-			const t = performance.now();
+		const cpuMs = (s: string) => {
+			const from = process.cpuUsage();
 			parseMarkdown(s);
-			assert.ok(performance.now() - t < 5000, `${s.slice(0, 8)}… too slow`);
+			const { user, system } = process.cpuUsage(from);
+			return (user + system) / 1000;
+		};
+		const inputs: ((size: number) => string)[] = [
+			(n) => "*".repeat(50000 * n),
+			(n) => "[".repeat(50000 * n),
+			(n) => "]".repeat(50000 * n),
+			(n) => ">".repeat(50000 * n),
+			(n) => "`".repeat(50000 * n),
+			(n) => "*a ".repeat(20000 * n),
+			(n) => "_a ".repeat(20000 * n) + "_".repeat(20000 * n),
+			(n) => "**a ".repeat(10000 * n) + "**".repeat(10000 * n),
+			(n) => "[a](".repeat(20000 * n),
+			(n) => "<".repeat(50000 * n),
+			(n) => `\`\`\`${" ".repeat(50000 * n)}\``,
+			(n) => `# a${" ".repeat(50000 * n)}b`,
+			(n) => `a|b\n-${" ".repeat(50000 * n)}x`,
+			(n) => `\` ${"a".repeat(50000 * n)}\``,
+			(n) => `1.${" ".repeat(50000 * n)}x`,
+			(n) => `${"- ".repeat(5000 * n)}x`,
+			(n) => "  - x\n".repeat(5000 * n),
+			(n) => `| a |\n|-|\n${"| b |\n".repeat(20000 * n)}`,
+		];
+		for (const input of inputs) {
+			const eighth = input(1 / 8);
+			const full = input(1);
+			// Not timed: the first parse of a shape also pays for its compilation.
+			parseMarkdown(eighth);
+			// 8 times the input takes about 8 times the CPU, 64 times if quadratic.
+			const limit = 24 * cpuMs(eighth) + 250;
+			const took = cpuMs(full);
+			assert.ok(
+				took < limit,
+				`${full.slice(0, 8)}… too slow: ${took} ms of CPU, limit ${limit}`,
+			);
 		}
 	});
 });

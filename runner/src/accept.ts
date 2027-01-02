@@ -594,6 +594,7 @@ export async function runDeploy(
 	ticket: number,
 	stateDir: string,
 	timeoutMs = DEPLOY_TIMEOUT_MS,
+	drainMs?: number,
 ): Promise<DeployResult> {
 	const logDir = join(stateDir, "deploys");
 	const top = await git(repo, ["rev-parse", "--show-toplevel"]);
@@ -615,6 +616,7 @@ export async function runDeploy(
 		},
 		log,
 		timeoutMs,
+		drainMs,
 	});
 	const tail = out.split("\n").slice(-15).join("\n");
 	return { ok: code === 0, code, tail, log };
@@ -645,9 +647,10 @@ export async function runLogged(
 		cwd: string;
 		log: string;
 		timeoutMs: number;
+		drainMs?: number;
 	},
 ): Promise<{ code: number | null; out: string }> {
-	const { what, cwd, bin, args, env, log, timeoutMs } = o;
+	const { what, cwd, bin, args, env, log, timeoutMs, drainMs = DRAIN_MS } = o;
 	// A new file: what an earlier run left behind may still write to its own.
 	await rm(log, { force: true });
 	const fh = await open(log, "a+", 0o600);
@@ -688,7 +691,12 @@ export async function runLogged(
 			child.once("exit", end);
 		});
 		// At once, unless something left running still holds the output.
-		await Promise.race([drained, sleep(DRAIN_MS)]);
+		const waited = new AbortController();
+		await Promise.race([
+			drained,
+			sleep(drainMs, undefined, { signal: waited.signal }),
+		]);
+		waited.abort();
 		const { size } = await fh.stat();
 		const { buffer, bytesRead } = await fh.read({
 			buffer: Buffer.alloc(OUT_BYTES),
