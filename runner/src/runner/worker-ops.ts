@@ -104,15 +104,17 @@ export class WorkerOps {
 			}
 			case "list":
 				return {
-					workers: (await mine()).map((s) => ({
-						sessionId: s.sessionId,
-						title: s.title,
-						state: this.#r.sessions.state(s.sessionId),
-						branch: s.worktree?.branch,
-						base: s.worktree?.base,
-						path: s.cwd,
-						worktreeRemoved: s.worktree?.removed,
-					})),
+					workers: await Promise.all(
+						(await mine()).map(async (s) => ({
+							sessionId: s.sessionId,
+							title: s.title,
+							state: await this.#r.sessions.stateWithLeftover(s.sessionId),
+							branch: s.worktree?.branch,
+							base: s.worktree?.base,
+							path: s.cwd,
+							worktreeRemoved: s.worktree?.removed,
+						})),
+					),
 				};
 			case "send": {
 				const id = await worker();
@@ -138,7 +140,7 @@ export class WorkerOps {
 			}
 			case "read": {
 				const id = await worker();
-				const state = this.#r.sessions.state(id);
+				const state = await this.#r.sessions.stateWithLeftover(id);
 				return {
 					sessionId: id,
 					state,

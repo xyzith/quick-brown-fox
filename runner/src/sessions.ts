@@ -476,6 +476,8 @@ export function userMessage(
 	return `${JSON.stringify({ type: "user", ...(uuid && { uuid }), message: { role: "user", content } })}\n`;
 }
 
+const LEFTOVER_LOOK_MS = 500;
+
 /** How long a control_request (interrupt, withdraw) waits for claude's answer. */
 const CONTROL_TIMEOUT_MS = 5000;
 
@@ -1921,7 +1923,7 @@ export class SessionManager {
 			const item: InspectItem = {
 				sessionId: s.sessionId,
 				title: s.title,
-				state: meta && this.#leftover(meta) ? "busy" : this.state(s.sessionId),
+				state: await this.stateWithLeftover(s.sessionId),
 				...(s.manager && { manager: true }),
 				...(s.planner && { planner: true }),
 				...(s.parent && { parent: s.parent }),
@@ -2383,6 +2385,11 @@ export class SessionManager {
 		return s.busy ? "busy" : "idle";
 	}
 
+	/** `state`, with a claude left alive from before a restart as busy. */
+	async stateWithLeftover(id: string): Promise<WorkerState> {
+		return (await this.isLeftover(id)) ? "busy" : this.state(id);
+	}
+
 	/**
 	 * What a waiting session is blocked on, for its manager: tool name and a
 	 * short summary of the input (AskUserQuestion: the question texts).
@@ -2404,15 +2411,19 @@ export class SessionManager {
 		id: string,
 		timeoutMs: number,
 	): Promise<WorkerState | "timeout"> {
+		const deadline = Date.now() + timeoutMs;
 		const setup = this.#settingUp.get(id);
 		if (setup) {
-			const start = Date.now();
 			const done = await Promise.race([
 				setup.then(() => true),
 				new Promise<false>((r) => setTimeout(() => r(false), timeoutMs)),
 			]);
 			if (!done) return "timeout";
-			timeoutMs = Math.max(1, timeoutMs - (Date.now() - start));
+		}
+		while (await this.isLeftover(id)) {
+			const left = deadline - Date.now();
+			if (left <= 0) return "timeout";
+			await new Promise((r) => setTimeout(r, Math.min(left, LEFTOVER_LOOK_MS)));
 		}
 		const s = this.#live.get(id);
 		if (!s || this.state(id) !== "busy") return this.state(id);
@@ -2426,7 +2437,8 @@ export class SessionManager {
 				const st = this.state(id);
 				if (st !== "busy") done(st);
 			};
-			const timer = setTimeout(() => done("timeout"), timeoutMs);
+			const left = Math.max(1, deadline - Date.now());
+			const timer = setTimeout(() => done("timeout"), left);
 			s.waiters.add(check);
 		});
 	}

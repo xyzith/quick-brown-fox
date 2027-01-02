@@ -48,17 +48,21 @@ export async function leftoverChat(
 	return sessionId;
 }
 
-export async function heldOpenChat(w: FinishWorld, d: DeviceClient) {
+/** A message whose turn lasts until `release`. */
+export function heldTurn(w: FinishWorld) {
 	const file = join(w.dir, `let-go-${holds.length}`);
 	holds.push(file);
-	const sid = await leftoverChat(
-		w,
-		d,
-		shText(
+	return {
+		text: shText(
 			`for i in $(seq 3000); do [ -e '${file}' ] && break; sleep 0.1; done; echo finished`,
 		),
-	);
-	return { sid, release: () => writeFile(file, "") };
+		release: () => writeFile(file, ""),
+	};
+}
+
+export async function heldOpenChat(w: FinishWorld, d: DeviceClient) {
+	const { text, release } = heldTurn(w);
+	return { sid: await leftoverChat(w, d, text), release };
 }
 
 export async function restartUnder(
