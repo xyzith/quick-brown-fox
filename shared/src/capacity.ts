@@ -9,7 +9,7 @@ import type {
 import type { Repo } from "./repos.ts";
 import { runnerProblem } from "./runner-env.ts";
 import { isRunnerId, type RunnerId } from "./runner-id.ts";
-import { kindOf, type Ticket, waitsForTest } from "./tickets.ts";
+import { kindOf, type TicketRow, waitsForTest } from "./tickets.ts";
 import { resetText } from "./time-text.ts";
 
 /**
@@ -230,7 +230,7 @@ export const HOLD_MS = 60 * 60_000;
  * HOLD_MS. Only
  * from stored fields, so a restarted hub holds the same.
  */
-export function heldUntil(t: Ticket, now = Date.now()): number | undefined {
+export function heldUntil(t: TicketRow, now = Date.now()): number | undefined {
 	if (t.status !== "blocked" && t.status !== "ready") return undefined;
 	const b = sessionBlocker(t);
 	if (!b) return undefined;
@@ -246,7 +246,7 @@ export function heldUntil(t: Ticket, now = Date.now()): number | undefined {
  * is not that blocker's any more) and no reassign since (FOX-65: the new
  * runner opens a new session).
  */
-function sessionBlocker(t: Ticket) {
+function sessionBlocker(t: TicketRow) {
 	const b = t.blocker;
 	if (!b || b.by === "runner" || !t.ranOn) return undefined;
 	if (t.delivery && t.delivery.at >= b.at) return undefined;
@@ -260,7 +260,7 @@ function sessionBlocker(t: Ticket) {
  * starts past a use block and the estimate; only its runner's limit and a
  * rejected window (`rejectedUntil`) hold it.
  */
-export const resumesWork = (t: Ticket): boolean =>
+export const resumesWork = (t: TicketRow): boolean =>
 	t.status === "ready" && !!sessionBlocker(t);
 
 /**
@@ -281,7 +281,7 @@ export function rejectedUntil(
 
 /** When the first place a ticket in `list` holds ends (FOX-73), if any. */
 export function firstHoldEnd(
-	list: readonly Ticket[],
+	list: readonly TicketRow[],
 	now = Date.now(),
 ): number | undefined {
 	const ends = list
@@ -296,17 +296,23 @@ export function firstHoldEnd(
  * The list, the detail and the header use this, `runningOn` its
  * complement.
  */
-export const isPending = (t: Ticket): boolean => waitsForTest(t);
+export const isPending = (t: TicketRow): boolean => waitsForTest(t);
 
 /** The tickets running on that runner, not counting the pending ones (`isPending`). */
-export function runningOn(tickets: readonly Ticket[], id: RunnerId): Ticket[] {
+export function runningOn(
+	tickets: readonly TicketRow[],
+	id: RunnerId,
+): TicketRow[] {
 	return tickets.filter(
 		(t) => t.status === "running" && t.ranOn === id && !isPending(t),
 	);
 }
 
 /** The pending tickets on that runner (`isPending`, FOX-170). */
-export function pendingOn(tickets: readonly Ticket[], id: RunnerId): Ticket[] {
+export function pendingOn(
+	tickets: readonly TicketRow[],
+	id: RunnerId,
+): TicketRow[] {
 	return tickets.filter((t) => t.ranOn === id && isPending(t));
 }
 
@@ -322,7 +328,7 @@ export const takesNewTickets = (r: RunnerState): boolean =>
  * takesNewTickets for this ticket: art tickets have a switch of their own,
  * whatever the other one says (FOX-176).
  */
-export const takesTicket = (r: RunnerState, t: Ticket): boolean =>
+export const takesTicket = (r: RunnerState, t: TicketRow): boolean =>
 	kindOf(t) === "art" ? r.art === true : takesNewTickets(r);
 
 const takesAnyTicket = (r: RunnerState): boolean =>
@@ -340,7 +346,7 @@ export function runsTicket(
 	// name the ticket's repo (FOX-59); both kept so the callers stay as they
 	// are.
 	_id: RunnerId,
-	t: Ticket,
+	t: TicketRow,
 	r: RunnerState,
 	_repos: readonly Repo[],
 ): boolean {
@@ -358,7 +364,7 @@ export function runsTicket(
  */
 export const agentRunsTicket = (
 	{ runner, agent }: AgentRef,
-	t: Ticket,
+	t: TicketRow,
 	r: RunnerState,
 	repos: readonly Repo[],
 ): boolean =>
@@ -384,7 +390,7 @@ export function repoOffText(name: string, repo: string): string {
  * any of its runner's).
  */
 export function agentsFor(
-	t: Ticket,
+	t: TicketRow,
 	order: readonly AgentRef[],
 ): readonly AgentRef[] {
 	const id = t.ranOn;
@@ -402,7 +408,7 @@ export function agentsFor(
 export function takesWork(
 	r: RunnerState,
 	now = Date.now(),
-	t?: Ticket,
+	t?: TicketRow,
 ): boolean {
 	return (
 		r.online &&
@@ -427,7 +433,7 @@ const inGrace = (r: RunnerState, now: number, graceMs: number) =>
  * nowhere meanwhile.
  */
 export function graceWait(
-	t: Ticket,
+	t: TicketRow,
 	runner: (id: RunnerId, agent?: string) => RunnerState,
 	repos: readonly Repo[] = [],
 	order: readonly AgentRef[],
@@ -626,7 +632,7 @@ const MIN_RESERVED_PART = 0.5;
  * TICKET_QUOTA_SHARE while the total or the booking is not known (FOX-196).
  */
 function bookedShare(
-	t: Ticket | undefined,
+	t: TicketRow | undefined,
 	spent: number,
 	total: number | undefined,
 	threshold: number,
@@ -671,9 +677,9 @@ export function startBlock(
 	on: RunnerId,
 	quota: QuotaReport | undefined,
 	limit: number,
-	tickets: readonly Ticket[],
+	tickets: readonly TicketRow[],
 	now = Date.now(),
-	self?: Ticket,
+	self?: TicketRow,
 	sameAccount: (id: RunnerId, agent?: string) => boolean = () => true,
 ): StartBlock | undefined {
 	const others = self ? tickets.filter((t) => t.id !== self.id) : tickets;
@@ -707,7 +713,7 @@ export function startBlock(
 			runner: on,
 			...(quota?.resetsAt !== undefined && { resetsAt: quota.resetsAt }),
 		};
-	const ours = (t: Ticket) => !t.ranOn || sameAccount(t.ranOn, t.agent);
+	const ours = (t: TicketRow) => !t.ranOn || sameAccount(t.ranOn, t.agent);
 	const running = [
 		...others.filter((t) => t.status === "running"),
 		...held,

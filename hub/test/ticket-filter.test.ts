@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Ticket, TicketStatus } from "../../shared/src/index.ts";
+import type {
+	Ticket,
+	TicketMatches,
+	TicketStatus,
+} from "../../shared/src/index.ts";
 import { TEST_REPOS } from "../../shared/test/fixtures/repos.ts";
 import type { Store } from "../web/src/repos.ts";
 import {
@@ -25,19 +29,24 @@ const t = (id: number, status: TicketStatus, repo = REPOS[0].path) =>
 	({ id, status, repo, title: "", story: "" }) as Ticket;
 
 describe("ticket filter", () => {
-	test("search text: title and story within the filter, a commit's hash or its start whatever the status", () => {
+	test("a search: what the hub found within the filter, what it found by commit whatever the filter", () => {
 		const list = [
-			{ ...t(1, "review"), title: "Dark page" },
-			{ ...t(2, "review"), story: "so the page is dark" },
-			{ ...t(3, "done"), title: "dark too", commit: "abcdef12".repeat(5) },
+			t(1, "review", REPOS[0].name),
+			t(2, "review", REPOS[0].name),
+			t(3, "done", REPOS[0].name),
+			t(4, "done", REPOS[1].name),
 		];
-		const found = (q: string) =>
-			applyFilter(list, defaultFilter(), REPOS, q).shown.map((x) => x.id);
-		assert.deepEqual(found(""), [1, 2]);
-		assert.deepEqual(found(" DARK "), [1, 2]);
-		assert.deepEqual(found("abcdef12"), [3]);
-		assert.deepEqual(found("ABCDEF12".repeat(5)), [3]);
-		assert.deepEqual(found("bcdef12a"), []);
+		const shown = (found?: TicketMatches) =>
+			applyFilter(
+				list,
+				{ ...defaultFilter(), repo: REPOS[0].name },
+				REPOS,
+				found,
+			).shown.map((x) => x.id);
+		assert.deepEqual(shown(), [1, 2]);
+		assert.deepEqual(shown({ ids: [2, 3], commit: [] }), [2]);
+		assert.deepEqual(shown({ ids: [2, 4], commit: [4] }), [2, 4]);
+		assert.deepEqual(shown({ ids: [], commit: [] }), []);
 	});
 
 	test("default: everything but done and cancelled, manual steps left included, every repo", () => {

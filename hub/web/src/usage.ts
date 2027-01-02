@@ -7,7 +7,7 @@ import {
 	pctText,
 	type SessionUsage,
 	sumContextStats,
-	type Ticket,
+	type TicketUsage,
 	type Tokens,
 	ticketRef,
 	ticketSessions,
@@ -65,14 +65,14 @@ const figures = (s: Sums) => [
 	countText(s.peakContext),
 ];
 
-const ticketSums = (t: Ticket): Sums => ({
+const ticketSums = (t: TicketUsage): Sums => ({
 	usd: t.costUsd,
 	tokens: ticketTokens(t),
 	...sumContextStats(ticketSessions(t)),
 });
 
 /** The columns; the last nine show figures()'s texts. */
-const BASE_COLS: TableCol<Ticket>[] = [
+const BASE_COLS: TableCol<TicketUsage>[] = [
 	{
 		key: "id",
 		label: "ID",
@@ -127,7 +127,7 @@ const BASE_COLS: TableCol<Ticket>[] = [
 	},
 ];
 const COLS = BASE_COLS.map((c, i) =>
-	i < 4 ? c : { ...c, cell: (t: Ticket) => figures(ticketSums(t))[i - 4] },
+	i < 4 ? c : { ...c, cell: (t: TicketUsage) => figures(ticketSums(t))[i - 4] },
 );
 
 /**
@@ -143,12 +143,11 @@ const COLS = BASE_COLS.map((c, i) =>
  * `<fox-table>` (FOX-103).
  */
 export class FoxUsage extends HTMLElement {
-	readonly #tickets: Api = api("/admin/api/tickets");
 	readonly #usage: Api = api("/admin/api/usage");
 	readonly #toasts = new ToastFeed(this);
 	#built = false;
 	#loads = 0;
-	#list: Ticket[] = [];
+	#list: TicketUsage[] = [];
 	#planners: PlannerUsage[] = [];
 	#days: number = RANGES[0].days;
 	readonly #range = el(
@@ -156,7 +155,7 @@ export class FoxUsage extends HTMLElement {
 		{ "aria-label": "Time range" },
 		...RANGES.map((r) => el("option", { value: r.value }, r.label)),
 	);
-	readonly #table = el("fox-table") as FoxTable<Ticket>;
+	readonly #table = el("fox-table") as FoxTable<TicketUsage>;
 
 	connectedCallback() {
 		if (this.#built) return;
@@ -192,12 +191,12 @@ export class FoxUsage extends HTMLElement {
 	async load() {
 		const n = ++this.#loads;
 		try {
-			const [t, u] = await Promise.all([
-				this.#tickets<{ tickets: Ticket[] }>("GET"),
-				this.#usage<{ planners: PlannerUsage[] }>("GET"),
-			]);
+			const u = await this.#usage<{
+				planners: PlannerUsage[];
+				tickets: TicketUsage[];
+			}>("GET");
 			if (n !== this.#loads) return;
-			this.#list = t.tickets;
+			this.#list = u.tickets;
 			this.#planners = u.planners;
 			this.#toasts.failure("");
 		} catch (e) {
@@ -214,7 +213,7 @@ export class FoxUsage extends HTMLElement {
 
 	#render() {
 		if (!this.#built) return;
-		const inRange = (t: Ticket) => this.#inRange(t.updatedAt);
+		const inRange = (t: TicketUsage) => this.#inRange(t.updatedAt);
 		const tickets = this.#list.filter(inRange);
 		const ticketSum = sum(tickets.map(ticketSums));
 		const plannerSum = sum(this.#planners.filter((p) => this.#inRange(p.at)));

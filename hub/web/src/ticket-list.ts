@@ -2,7 +2,8 @@ import type {
 	Repo,
 	RunnerId,
 	RunnerStandby,
-	Ticket,
+	TicketMatches,
+	TicketRow,
 } from "../../../shared/src/index.ts";
 import {
 	dependencies,
@@ -60,8 +61,9 @@ import {
  * ＋ 新工單, the way to the follow-ups, one line per runner that needs
  * attention (FOX-367; its auto-start is switched on its Runner tab card
  * since FOX-105), the status / repo filter (saved in `store`), the search box (not saved) and one row per ticket it lets through.
- * `<fox-tickets>` sets `tickets`, `active`, `stale` and `runner`; it fires
- * `fox-ticket-open` (a ticket id) and `fox-ticket-new`.
+ * `<fox-tickets>` sets `tickets`, `found`, `active`, `stale` and `runner`; it
+ * fires `fox-ticket-open` (a ticket id), `fox-ticket-new` and
+ * `fox-ticket-search` (the search box's text).
  *
  * Rows are keyed by ticket id and the filter controls are built once, so an
  * update from the hub never detaches what has the focus.
@@ -71,7 +73,8 @@ export class FoxTicketList extends HTMLElement {
 	/** The hub's repo list (FoxApp → FoxTickets). */
 	repos: readonly Repo[] = [];
 	#built = false;
-	#tickets: Ticket[] = [];
+	#tickets: TicketRow[] = [];
+	#found?: TicketMatches;
 	/** What the right side shows: a ticket, or the follow-ups. */
 	#active?: number | "followups";
 	#stale = false;
@@ -138,7 +141,8 @@ export class FoxTicketList extends HTMLElement {
 		);
 		this.#repo.onchange = () =>
 			this.#setFilter({ ...this.#f, repo: this.#repo.value });
-		this.#search.oninput = () => this.#render();
+		this.#search.oninput = () =>
+			emit(this, "fox-ticket-search", this.#search.value.trim());
 		this.#filterRow.append(
 			this.#search,
 			this.#statuses,
@@ -154,8 +158,14 @@ export class FoxTicketList extends HTMLElement {
 		this.#rerun = undefined;
 	}
 
-	set tickets(list: Ticket[]) {
+	set tickets(list: TicketRow[]) {
 		this.#tickets = list;
+		this.#render();
+	}
+	/** What the hub found for the search box; undefined = nothing searched. */
+	set found(m: TicketMatches | undefined) {
+		if (m === this.#found) return;
+		this.#found = m;
 		this.#render();
 	}
 	set active(id: number | "followups" | undefined) {
@@ -189,7 +199,7 @@ export class FoxTicketList extends HTMLElement {
 			this.#tickets,
 			this.#f,
 			this.repos,
-			this.#search.value,
+			this.#found,
 		);
 		this.#statuses.value = this.#f.statuses;
 		const opts = [
@@ -230,7 +240,7 @@ export class FoxTicketList extends HTMLElement {
 	}
 
 	/** Its runner is offline while it runs or waits to go on there (FOX-262). */
-	#away(t: Ticket): boolean {
+	#away(t: TicketRow): boolean {
 		return (
 			(t.status === "running" || t.status === "ready") &&
 			this.#runner.runners.some((r) => r.id === t.ranOn && !r.online)
@@ -238,7 +248,7 @@ export class FoxTicketList extends HTMLElement {
 	}
 
 	/** A ticket's row; rebuilt inside the same button only when what it shows changed. */
-	#row(t: Ticket): HTMLButtonElement {
+	#row(t: TicketRow): HTMLButtonElement {
 		const overruled = t.decisions.filter(
 			(d) => d.review === "overruled",
 		).length;
@@ -404,5 +414,6 @@ declare global {
 	interface HTMLElementEventMap {
 		"fox-ticket-open": CustomEvent<number>;
 		"fox-ticket-new": CustomEvent<null>;
+		"fox-ticket-search": CustomEvent<string>;
 	}
 }

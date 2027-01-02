@@ -1,8 +1,11 @@
 import type {
 	DeviceConn,
+	FollowupView,
 	ImageAttachment,
 	Repo,
 	Ticket,
+	TicketMatches,
+	TicketRow,
 	TicketStatus,
 } from "../../../shared/src/index.ts";
 import {
@@ -20,6 +23,7 @@ import {
 import { type Api, api } from "./api.ts";
 import { copyCodeOnClick, copyText } from "./code-copy.ts";
 import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
+import type { FollowupActionDetail } from "./followup.ts";
 import "./followups.ts";
 import type { FoxFollowups } from "./followups.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
@@ -70,7 +74,7 @@ export class FoxTickets extends HTMLElement {
 	conn!: DeviceConn;
 	store!: Store;
 	/** Given every loaded ticket list; the header counts from it (FOX-367). */
-	onList?: (list: Ticket[]) => void;
+	onList?: (list: TicketRow[]) => void;
 	/** The hub's repo list, passed to the list, the editor and ＋ 新工單. */
 	get repos() {
 		return this.#repos;
@@ -84,10 +88,15 @@ export class FoxTickets extends HTMLElement {
 	#repos: readonly Repo[] = [];
 	#built = false;
 	#api: Api;
-	#list: Ticket[] = [];
+	#list: TicketRow[] = [];
 	#mode: Mode = { m: "list" };
+	/** The search box's text, and what the hub last found for it. */
+	#query = "";
+	#found?: TicketMatches;
+	/** As last read; only while their page shows. */
+	#followups?: FollowupView[];
 	/** The open ticket; without `list` until the first load of it has the list too. */
-	#detail?: TicketDetail & { list?: Ticket[] };
+	#detail?: TicketDetail & { list?: TicketRow[] };
 	/** The hub has no ticket by the id the route names. */
 	#missing?: number;
 	/**
@@ -130,6 +139,12 @@ export class FoxTickets extends HTMLElement {
 		this.addEventListener("fox-ticket-edit", (e) =>
 			this.#go({ m: "edit", id: e.detail }),
 		);
+		this.addEventListener("fox-ticket-search", (e) => {
+			this.#query = e.detail;
+			if (this.#query) return void this.#search();
+			this.#found = undefined;
+			this.#render();
+		});
 		this.addEventListener("fox-ticket-new", () => {
 			// Not a route of its own: #/tickets, which show() leaves as it is.
 			navigate(routeHash({ tab: "tickets" }));
@@ -140,6 +155,9 @@ export class FoxTickets extends HTMLElement {
 		});
 		this.addEventListener("fox-ticket-action", (e) =>
 			answer(e, this.#do(e.detail)),
+		);
+		this.addEventListener("fox-followup-action", (e) =>
+			answer(e, this.#doFollowup(e.detail)),
 		);
 		this.addEventListener("fox-ticket-save", (e) =>
 			answer(e, this.#save(e.detail)),
@@ -194,6 +212,25 @@ export class FoxTickets extends HTMLElement {
 	/** For the hub's hints, which may come faster than it answers. */
 	readonly #reload = oneAtATime(() => this.#load());
 
+	/** For the search box: typing may be faster than the hub answers. */
+	readonly #search = oneAtATime(async () => {
+		const q = this.#query;
+		try {
+			const found = await this.#find();
+			if (q !== this.#query) return;
+			this.#found = found;
+			this.#render();
+		} catch (e) {
+			this.#toasts.error((e as Error).message);
+		}
+	});
+
+	async #find(): Promise<TicketMatches | undefined> {
+		if (!this.#query) return undefined;
+		const q = new URLSearchParams({ q: this.#query });
+		return this.#api<TicketMatches>("GET", `/search?${q}`);
+	}
+
 	async #load() {
 		const n = ++this.#asked;
 		const m = this.#mode;
@@ -215,13 +252,20 @@ export class FoxTickets extends HTMLElement {
 				}
 				return d;
 			};
-			const [{ tickets: list }, detail] = await Promise.all([
-				this.#api<{ tickets: Ticket[] }>("GET", ""),
+			const query = this.#query;
+			const [{ tickets: list }, detail, matches, f] = await Promise.all([
+				this.#api<{ tickets: TicketRow[] }>("GET", ""),
 				id === undefined ? undefined : loadDetail(),
+				this.#find(),
+				m.m === "followups"
+					? this.#api<{ followups: FollowupView[] }>("GET", "/followups")
+					: undefined,
 			]);
 			if (n < this.#oldest) return;
 			this.#oldest = n;
 			this.#list = list;
+			if (query === this.#query) this.#found = matches;
+			if (f) this.#followups = f.followups;
 			this.onList?.(list);
 			if (this.#mode === m) {
 				this.#missing = detail ? undefined : id;
@@ -302,17 +346,25 @@ export class FoxTickets extends HTMLElement {
 	 * and hold up no other action. Pressed again while its planner starts (the
 	 * detail was rebuilt meanwhile), it joins the one under way.
 	 */
-	#makeDraft(t: Ticket, fid: string): Promise<unknown> {
-		const key = `${t.id}:${fid}`;
+	#makeDraft(id: number, fid: string): Promise<unknown> {
+		const key = `${id}:${fid}`;
 		const out = this.#drafts.get(key);
 		if (out) return out;
 		// Not `error`: the reload after another one would take the reason away.
 		this.#toasts.failure("");
 		return this.#drafts.track(
 			key,
-			this.#planFollowup(t, fid)
+			this.#planFollowup(id, fid)
 				.catch((e: Error) => this.#toasts.failure(e.message))
 				.then(() => this.load()),
+		);
+	}
+
+	#doFollowup({ ticket: id, action: a }: FollowupActionDetail) {
+		if (a.a === "draft") return this.#makeDraft(id, a.followup);
+		return this.#act(
+			() => this.#api("POST", `/${id}/followups/${a.followup}`, a.body),
+			true,
 		);
 	}
 
@@ -366,13 +418,6 @@ export class FoxTickets extends HTMLElement {
 					);
 					emit(this, "fox-open-session", sessionId);
 				});
-			case "followup":
-				return this.#makeDraft(t, a.followup);
-			case "followupSet":
-				return this.#act(
-					() => this.#api("POST", `/${t.id}/followups/${a.followup}`, a.body),
-					true,
-				);
 			case "manualAdd":
 				return this.#act(() =>
 					this.#api("POST", `/${t.id}/manual`, {
@@ -413,11 +458,8 @@ export class FoxTickets extends HTMLElement {
 	 * tie it (another page took it meanwhile), the runner interrupts and
 	 * closes the planner.
 	 */
-	async #planFollowup(origin: Ticket, fid: string) {
-		const { ticket: t } = await this.#api<{ ticket: Ticket }>(
-			"GET",
-			`/${origin.id}`,
-		);
+	async #planFollowup(id: number, fid: string) {
+		const { ticket: t } = await this.#api<{ ticket: Ticket }>("GET", `/${id}`);
 		const f = followupOf(t, fid);
 		if (!f) throw new Error(`No follow-up ${fid}`);
 		const v = followupViewsOf(t, this.#list).find((x) => x.f.id === fid);
@@ -519,6 +561,7 @@ export class FoxTickets extends HTMLElement {
 		if (!this.#built) return;
 		const m = this.#mode;
 		this.#nav.tickets = this.#list;
+		this.#nav.found = this.#found;
 		this.#nav.active = "id" in m ? m.id : m.m === "followups" ? m.m : undefined;
 		this.#nav.runner = this.#runner();
 		this.#layout.className = `layout tickets${m.m === "list" ? "" : " has-chat"}`;
@@ -535,7 +578,8 @@ export class FoxTickets extends HTMLElement {
 			if (m.m === "view") (this.#pane as FoxTicketDetail).data = d;
 			else (this.#pane as FoxTicketForm).ticket = d.ticket;
 		}
-		if (m.m === "followups") (this.#pane as FoxFollowups).tickets = this.#list;
+		if (m.m === "followups")
+			(this.#pane as FoxFollowups).views = this.#followups;
 		reconcile(this.#layout, [this.#nav, this.#pane]);
 	}
 

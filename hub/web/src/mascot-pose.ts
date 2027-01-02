@@ -1,4 +1,4 @@
-import { manualLeft, type Ticket } from "../../../shared/src/index.ts";
+import { manualLeft, type TicketRow } from "../../../shared/src/index.ts";
 
 /** What the mascot does (FOX-288). */
 export type Pose = "blocked" | "asking" | "done" | "working" | "idle";
@@ -6,11 +6,11 @@ export type Pose = "blocked" | "asking" | "done" | "working" | "idle";
 /** How long she shows that a ticket is done. */
 export const DONE_MS = 30_000;
 
-type Seen = Pick<Ticket, "id" | "status" | "manualSteps">;
+type Seen = Pick<TicketRow, "id" | "status" | "manualSteps">;
 
 /** What each new ticket list means for her: the pose, and whether a ticket just started. */
 export class TicketWatch {
-	#before?: Map<number, Ticket["status"]>;
+	#before?: Map<number, TicketRow["status"]>;
 	#blocked = false;
 	#running = false;
 	/** A ticket waits for the owner: in review, or done with manual steps left (FOX-326). */
@@ -20,7 +20,7 @@ export class TicketWatch {
 	/** Takes a list loaded at `now`; true = a ticket started since the one before (the first only says how things are). */
 	update(tickets: readonly Seen[], now: number): boolean {
 		const before = this.#before;
-		const became = (status: Ticket["status"]) =>
+		const became = (status: TicketRow["status"]) =>
 			before !== undefined &&
 			tickets.some((t) => t.status === status && before.get(t.id) !== status);
 		if (became("done")) this.#doneUntil = now + DONE_MS;

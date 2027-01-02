@@ -143,14 +143,14 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/followup.ts`
 - DOM：light
 - 用途：一個 followup（FOX-362）：標題、分級、狀態、平常使用會怎樣、記錄原文、再次遇到的情況、處理理由、遇到它的工單連結，以及 Make draft、Mark fixed、Acceptable、Severe／Later、Reopen 按鈕。工單詳細頁與 `<fox-followups>` 共用。
-- 介面：property `across: boolean`（在跨工單清單裡：顯示完整編號、原文收合；要在 `view` 之前設）、`view: FollowupView`；event `fox-ticket-action`（`TicketActionDetail` 的 `plan`／`followupSet`，以 `request` 發出）。
+- 介面：property `across: boolean`（在跨工單清單裡：顯示完整編號、原文收合；要在 `view` 之前設）、`view: FollowupView`；event `fox-followup-action`（`FollowupActionDetail`：記錄它的工單編號和動作 `draft`／`set`，以 `request` 發出）。
 
 ### `fox-followups`
 
 - 檔案：`hub/web/src/followups.ts`
 - DOM：light
 - 用途：Follow-ups 清單（`#/tickets/followups`，FOX-362）：所有工單的 followup 依 repo 分組，預設只列值得注意的，可篩選與搜尋；每個 repo 顯示未分級數與 Triage。
-- 介面：property `tickets: readonly Ticket[]`、`repos: readonly Repo[]`；event `fox-triage`（repo 名稱，以 `request` 發出）、`fox-ticket-back`（`null`）。
+- 介面：property `views: readonly FollowupView[] | undefined`（沒給 = 還在讀）、`repos: readonly Repo[]`；event `fox-triage`（repo 名稱，以 `request` 發出）、`fox-ticket-back`（`null`）。
 
 ### `fox-form`
 
@@ -343,7 +343,7 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/ticket-list.ts`
 - DOM：light
 - 用途：工單分頁左欄：過期提示、＋ 新工單、Follow-ups 入口（`a.followups-entry`，樣式同清單列，打開時 `aria-current="page"`）、在線但需要注意的 runner 各一行並寫出原因（`div.autostart[data-runner]`，依 owner 的順序，以名稱開頭；自動開工暫停（開關在 Runner 分頁的卡上，FOX-105）、額度暫停、環境問題、「待命（Lab 離線 N 分，滿 30 分接手）」；正常的和離線的只在 header，FOX-367）、篩選、工單列（進行中或待開工而 `ranOn` 的 runner 離線時整列變淡，仍可點：`button.row.away`，FOX-262）。
-- 介面：property `store: Store`、`repos: readonly Repo[]`、`tickets: Ticket[]`、`active: number | "followups" | undefined`、`stale: boolean`、`runner: RunnerBoard`（`{runners, order}`）；event `fox-ticket-open`（`number`）、`fox-ticket-new`（`null`）。
+- 介面：property `store: Store`、`repos: readonly Repo[]`、`tickets: TicketRow[]`、`found: TicketMatches | undefined`（hub 搜到的工單；沒有 = 沒在搜尋）、`active: number | "followups" | undefined`、`stale: boolean`、`runner: RunnerBoard`（`{runners, order}`）；event `fox-ticket-open`（`number`）、`fox-ticket-new`（`null`）、`fox-ticket-search`（`string`，搜尋框的字）。
 
 ### `fox-ticket-new`
 

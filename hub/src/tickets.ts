@@ -100,11 +100,14 @@ import {
 	type Ticket,
 	type TicketAuthorization,
 	type TicketEvent,
+	type TicketMatches,
 	type TicketRef,
+	type TicketRow,
 	type TicketSpec,
 	type TicketStatus,
 	type TicketStop,
 	type TicketSummary,
+	type TicketUsage,
 	testRunNote,
 	ticketRef,
 	ticketSummary,
@@ -126,6 +129,7 @@ import {
 } from "./pictures.ts";
 import { listRepos, type RepoSource } from "./repos.ts";
 import { SHOW_BUDGET } from "./show-fit.ts";
+import { ticketRow } from "./ticket-row.ts";
 
 export type Actor = "user" | "runner" | `session:${string}`;
 
@@ -1776,12 +1780,46 @@ export class TicketStore {
 				(t) =>
 					(repo === "all" || t.repo === repo) &&
 					(!status.length || status.includes(t.status)) &&
-					(!query ||
-						t.title.toLowerCase().includes(query) ||
-						t.story.toLowerCase().includes(query) ||
-						matchesCommit(t, query)),
+					(!query || holdsText(t, query) || matchesCommit(t, query)),
 			)
 			.map(ticketSummary);
+	}
+
+	/** What the page's ticket list shows. */
+	rows(): TicketRow[] {
+		return this.list().map(ticketRow);
+	}
+
+	/** The page's ticket search: title, story or commit, in any case. */
+	search(q: unknown): TicketMatches {
+		const query = queryArg(q).trim();
+		if (!query) return { ids: [], commit: [] };
+		const all = this.list();
+		const commit = all.filter((t) => matchesCommit(t, query));
+		const text = all.filter((t) => holdsText(t, query));
+		return {
+			ids: [...new Set([...commit, ...text])].map((t) => t.id),
+			commit: commit.map((t) => t.id),
+		};
+	}
+
+	/** Every ticket's followups, for the Follow-ups page. */
+	followupItems(): FollowupView[] {
+		return followupViews(this.list());
+	}
+
+	usage(): TicketUsage[] {
+		return this.list().map(
+			({ id, title, status, weight, costUsd, usage, updatedAt }) => ({
+				id,
+				title,
+				status,
+				weight,
+				costUsd,
+				usage,
+				updatedAt,
+			}),
+		);
 	}
 
 	/** The repo a list is of: the one named (or "all"), else ticket `own`'s. */
@@ -2351,6 +2389,11 @@ function refusePlanned(v: FollowupView, session?: string) {
 	if (planner && planner !== session)
 		throw new TicketError(`followup ${v.ref} is being planned in ${planner}`);
 }
+
+/** Whether `query` (lower case) is in the ticket's title or story. */
+const holdsText = (t: Ticket, query: string): boolean =>
+	t.title.toLowerCase().includes(query) ||
+	t.story.toLowerCase().includes(query);
 
 /** A list's `--query`, lower case ("" = none). */
 function queryArg(q: unknown): string {

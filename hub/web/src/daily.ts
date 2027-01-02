@@ -14,7 +14,7 @@ import {
 	type Repo,
 	type RunnerId,
 	type SigningKey,
-	type Ticket,
+	type TicketRow,
 	ticketRef,
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
@@ -273,7 +273,7 @@ export class FoxDaily extends HTMLElement {
 					records: DailyRecord[];
 					runners?: SettingRunner[];
 				}>("GET"),
-				this.#ticketsApi<{ tickets: Ticket[] }>("GET"),
+				this.#ticketsApi<{ tickets: TicketRow[] }>("GET"),
 			]);
 			if (n !== this.#loads) return;
 			// Before the choices: they keep the saved runner even if revoked (FOX-126).

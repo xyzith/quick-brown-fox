@@ -6,9 +6,11 @@
 
 import {
 	type Followup,
+	type FollowupMark,
 	followupsOf,
 	parseTicketId,
 	type Ticket,
+	type TicketRow,
 	ticketRef,
 } from "./tickets.ts";
 
@@ -43,24 +45,30 @@ export function parseFollowupRef(
 		: undefined;
 }
 
-export interface FollowupView {
+export interface FollowupView<F extends FollowupMark = Followup> {
 	ref: string;
 	/** The ticket whose session recorded it. */
-	origin: Ticket;
-	f: Followup;
+	origin: Pick<Ticket, "id" | "repo">;
+	f: F;
 	status: FollowupStatus;
 	/** Every ticket that met it, those of the followups merged into it too. */
 	tickets: number[];
 }
 
+type Recorder = Pick<TicketRow, "id" | "repo" | "status" | "followups">;
+type RecordedBy<T extends Recorder> = NonNullable<T["followups"]>[number];
+
 /** Every followup of `tickets` (all the hub's: one may point at any other). */
-export function followupViews(tickets: readonly Ticket[]): FollowupView[] {
+export function followupViews<T extends Recorder>(
+	tickets: readonly T[],
+): FollowupView<RecordedBy<T>>[] {
+	type View = FollowupView<RecordedBy<T>>;
 	const status = new Map(tickets.map((t) => [t.id, t.status]));
 	const views = tickets.flatMap((origin) =>
-		followupsOf(origin).map(
-			(f): FollowupView => ({
+		(followupsOf(origin) as RecordedBy<T>[]).map(
+			(f): View => ({
 				ref: followupRef(origin.id, f.id),
-				origin,
+				origin: { id: origin.id, repo: origin.repo },
 				f,
 				status: statusOf(f, status),
 				tickets: [],
@@ -71,7 +79,7 @@ export function followupViews(tickets: readonly Ticket[]): FollowupView[] {
 	for (const v of views) {
 		const met = [v.origin.id, ...(v.f.seen ?? []).map((s) => s.ticket)];
 		// A merged one counts for itself and for all it was merged into.
-		let to: FollowupView | undefined = v;
+		let to: View | undefined = v;
 		while (to) {
 			to.tickets = [...new Set([...to.tickets, ...met])];
 			to = to.f.closed?.into ? byRef.get(to.f.closed.into) : undefined;
@@ -83,14 +91,14 @@ export function followupViews(tickets: readonly Ticket[]): FollowupView[] {
 /** The followups of `t` as given, which may be newer than its copy in `all`. */
 export const followupViewsOf = (
 	t: Ticket,
-	all: readonly Ticket[],
+	all: readonly TicketRow[],
 ): FollowupView[] =>
 	followupViews([...all.filter((x) => x.id !== t.id), t]).filter(
-		(v) => v.origin === t,
+		(v): v is FollowupView => v.origin.id === t.id,
 	);
 
 function statusOf(
-	f: Followup,
+	f: FollowupMark,
 	tickets: ReadonlyMap<number, Ticket["status"]>,
 ): FollowupStatus {
 	if (f.closed) return f.closed.as;
@@ -100,16 +108,16 @@ function statusOf(
 }
 
 /** What the owner's list shows by default, and the entry counts. */
-export const needsAttention = (v: FollowupView): boolean =>
+export const needsAttention = (v: FollowupView<FollowupMark>): boolean =>
 	v.status === "open" &&
 	(v.f.severity === "severe" || v.tickets.length >= RECURRING_TICKETS);
 
 /** Open and never graded: what a triage session is for. */
-export const isUngraded = (v: FollowupView): boolean =>
+export const isUngraded = (v: FollowupView<FollowupMark>): boolean =>
 	v.status === "open" && !v.f.severity;
 
 /** The planner session on an open followup, if one is planning it now. */
-export const plannedIn = (v: FollowupView): string | undefined =>
+export const plannedIn = (v: FollowupView<FollowupMark>): string | undefined =>
 	v.status === "open" && !v.f.planClosed ? v.f.planning : undefined;
 
 /** Whether `query` (lower case) is in what a followup says. */

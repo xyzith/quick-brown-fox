@@ -19,7 +19,7 @@ import type { RunnerId } from "./runner-id.ts";
 import {
 	PRIORITY_RANK,
 	priorityOf,
-	type Ticket,
+	type TicketRow,
 	unmetDependencies,
 } from "./tickets.ts";
 
@@ -31,7 +31,7 @@ import {
 
 /** What the scheduler decides from. */
 export interface Schedule {
-	tickets: readonly Ticket[];
+	tickets: readonly TicketRow[];
 	runner: (id: RunnerId, agent?: string) => RunnerState;
 	repos: readonly Repo[];
 	/** The owner's agent order (FOX-178). */
@@ -45,15 +45,18 @@ export interface Schedule {
 /** A Claude account as RunnerState names it (undefined: not known, one group). */
 type Account = RunnerState["account"];
 
-const rank = (t: Ticket) => PRIORITY_RANK[priorityOf(t)];
+const rank = (t: TicketRow) => PRIORITY_RANK[priorityOf(t)];
 
 /**
  * The ready tickets whose prerequisites are all done, first the one to
  * start first: answered ones still holding their place (heldUntil, FOX-73),
  * then highest priority, then earliest approved.
  */
-export function readyQueue(tickets: readonly Ticket[], now: number): Ticket[] {
-	const held = (t: Ticket) => (heldUntil(t, now) === undefined ? 1 : 0);
+export function readyQueue(
+	tickets: readonly TicketRow[],
+	now: number,
+): TicketRow[] {
+	const held = (t: TicketRow) => (heldUntil(t, now) === undefined ? 1 : 0);
 	return tickets
 		.filter(
 			(t) => t.status === "ready" && unmetDependencies(t, tickets).length === 0,
@@ -72,10 +75,11 @@ export function readyQueue(tickets: readonly Ticket[], now: number): Ticket[] {
 /** An account kept for a ticket that waits for it (FOX-204). */
 export interface Reservation {
 	account: Account;
-	ticket: Ticket;
+	ticket: TicketRow;
 }
 
-const isConflict = (t: Ticket) => t.authorization?.type === CONFLICT_AUTH_TYPE;
+const isConflict = (t: TicketRow) =>
+	t.authorization?.type === CONFLICT_AUTH_TYPE;
 
 /**
  * Where ready ticket `t` goes now, if anywhere. One that ran on a runner
@@ -100,7 +104,7 @@ const isConflict = (t: Ticket) => t.authorization?.type === CONFLICT_AUTH_TYPE;
  * resets. A conflict return (#35) reserves none.
  */
 export function targetOf(
-	t: Ticket,
+	t: TicketRow,
 	s: Schedule,
 	kept: Reservation[] = [],
 ): AgentRef | undefined {
@@ -150,10 +154,10 @@ export function targetOf(
  * none for a ticket holding its place, FOX-73) or a conflict return (#35).
  */
 function keptFrom(
-	t: Ticket,
+	t: TicketRow,
 	kept: readonly Reservation[],
-): Map<Account, Ticket> {
-	const out = new Map<Account, Ticket>();
+): Map<Account, TicketRow> {
+	const out = new Map<Account, TicketRow>();
 	if (resumesWork(t) || isConflict(t)) return out;
 	for (const { account, ticket } of kept)
 		if (rank(ticket) < rank(t) && !out.has(account)) out.set(account, ticket);
@@ -165,7 +169,10 @@ function keptFrom(
  * with the ticket it is kept for (keptFrom): at most one account per
  * higher-priority ticket (targetOf). A manual Start does not ask this.
  */
-export function reservedFor(t: Ticket, s: Schedule): Map<Account, Ticket> {
+export function reservedFor(
+	t: TicketRow,
+	s: Schedule,
+): Map<Account, TicketRow> {
 	const kept: Reservation[] = [];
 	for (const u of readyQueue(s.tickets, s.now))
 		if (rank(u) < rank(t)) targetOf(u, s, kept);

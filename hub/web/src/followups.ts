@@ -2,18 +2,16 @@ import type {
 	FollowupStatus,
 	FollowupView,
 	Repo,
-	Ticket,
 } from "../../../shared/src/index.ts";
 import {
 	FOLLOWUP_STATUSES,
 	followupMatches,
-	followupViews,
 	isUngraded,
 	needsAttention,
 	RECURRING_TICKETS,
 } from "../../../shared/src/index.ts";
 import { backButton } from "./back-button.ts";
-import { BusyKeys, el, reconcile, request } from "./dom.ts";
+import { BusyKeys, el, reconcile, request, setText } from "./dom.ts";
 import "./followup.ts";
 import { FOLLOWUP_STATUS, type FoxFollowup } from "./followup.ts";
 import { emit, repoTag } from "./ticket-util.ts";
@@ -50,7 +48,8 @@ interface Group {
  * a triage session with `fox-triage` (the repo's name).
  */
 export class FoxFollowups extends HTMLElement {
-	#tickets: readonly Ticket[] = [];
+	/** Undefined until the hub's answer is there. */
+	#views?: readonly FollowupView[];
 	#repos: readonly Repo[] = [];
 	#built = false;
 	readonly #busy = new BusyKeys();
@@ -67,10 +66,10 @@ export class FoxFollowups extends HTMLElement {
 		placeholder: "Search all follow-ups",
 	});
 	readonly #body = el("div.followup-list");
-	readonly #none = el("p.sub", {}, "No follow-ups to show.");
+	readonly #none = el("p.sub");
 
-	set tickets(t: readonly Ticket[]) {
-		this.#tickets = t;
+	set views(v: readonly FollowupView[] | undefined) {
+		this.#views = v;
 		this.#render();
 	}
 
@@ -107,7 +106,7 @@ export class FoxFollowups extends HTMLElement {
 		if (!this.#built) return;
 		const show = this.#show.value as Show;
 		const query = this.#search.value.trim().toLowerCase();
-		const all = followupViews(this.#tickets);
+		const all = this.#views ?? [];
 		const shown = all.filter((v) =>
 			query
 				? followupMatches(v, query) && (show === "attention" || shows(v, show))
@@ -121,6 +120,10 @@ export class FoxFollowups extends HTMLElement {
 		const repos = [
 			...new Set([...byRepo.keys(), ...ungraded.keys()]),
 		].toSorted();
+		setText(
+			this.#none,
+			this.#views ? "No follow-ups to show." : "Loading follow-ups…",
+		);
 		reconcile(this.#body, [
 			...repos.map((repo) =>
 				this.#group(

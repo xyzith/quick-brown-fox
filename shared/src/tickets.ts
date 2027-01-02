@@ -529,6 +529,60 @@ export interface Ticket {
 }
 
 /**
+ * A ticket as the list gives it. Each field has a Ticket's shape with the
+ * texts left out, so a whole Ticket is a TicketRow too.
+ */
+export interface TicketRow
+	extends Pick<
+		Ticket,
+		| "id"
+		| "title"
+		| "kind"
+		| "repo"
+		| "status"
+		| "weight"
+		| "priority"
+		| "dependsOn"
+		| "ranOn"
+		| "agent"
+		| "approvedAt"
+		| "updatedAt"
+		| "costUsd"
+		| "waitingTest"
+		| "mergeCheck"
+	> {
+	booking?: Pick<Booking, "usd">;
+	bookingBaseline?: Pick<BookingBaseline, "usd">;
+	blocker?: Pick<Blocker, "at" | "by">;
+	delivery?: Pick<NonNullable<Ticket["delivery"]>, "head" | "at">;
+	handover?: Pick<Handover, "at">;
+	sessionStop?: Pick<SessionStop, "at">;
+	authorization?: Pick<StartGrant, "type">;
+	decisions: Pick<Decision, "review">[];
+	manualSteps?: Pick<ManualStep, "when" | "doneAt">[];
+	followups?: FollowupMark[];
+}
+
+/**
+ * The tickets a search finds: every one (`ids`), and those of them found by
+ * their commit (`commit`), which no filter hides.
+ */
+export interface TicketMatches {
+	ids: number[];
+	commit: number[];
+}
+
+/** What a followup's status and count are worked out from. */
+export interface FollowupMark
+	extends Pick<
+		Followup,
+		"id" | "severity" | "convertedTo" | "planning" | "planClosed"
+	> {
+	closed?: Pick<FollowupClosed, "as" | "into">;
+	seen?: Pick<FollowupSeen, "ticket">[];
+}
+
+/**
  * A running ticket whose session waits for a test job (FOX-161): `job` and
  * its `kind`, the runners it waits for (all offline), since when (hub
  * clock). `due` = the job ended and the runner wakes the session as soon
@@ -552,7 +606,7 @@ export interface RedTest {
 }
 
 /** The ticket gave up its runner slot for a test job (FOX-161, not due yet). */
-export const waitsForTest = (t: Ticket): boolean =>
+export const waitsForTest = (t: TicketRow): boolean =>
 	t.status === "running" && !!t.waitingTest && !t.waitingTest.due;
 
 export interface Handover {
@@ -581,7 +635,7 @@ export const MAX_MERGE_FILES = 200;
  * when it merges cleanly.
  */
 export function mergeConflicts(
-	t: Pick<Ticket, "status" | "delivery" | "mergeCheck">,
+	t: Pick<TicketRow, "status" | "delivery" | "mergeCheck">,
 ): string[] | undefined {
 	const m = t.mergeCheck;
 	if (t.status !== "review" || !m || m.head !== t.delivery?.head) return;
@@ -776,13 +830,16 @@ export interface DependencyInfo {
 export const dependencyMet = (d: { status?: TicketStatus }) =>
 	d.status === "done";
 
+/** What is read of a prerequisite; a list row has no branch or commit. */
+type DependencySource = Pick<Ticket, "id" | "status" | "title" | "ranOn"> & {
+	delivery?: { branch?: string; head: string };
+	commit?: string;
+};
+
 /** What `t`'s prerequisites are now, from the tickets in `all`. */
 export function dependencies(
 	t: { dependsOn?: unknown },
-	all: readonly Pick<
-		Ticket,
-		"id" | "status" | "title" | "delivery" | "commit" | "ranOn"
-	>[],
+	all: readonly DependencySource[],
 ): DependencyInfo[] {
 	return dependsOf(t).map((id) => {
 		const d = all.find((x) => x.id === id);
@@ -791,7 +848,7 @@ export function dependencies(
 			id,
 			status: d.status,
 			title: d.title,
-			...(d.delivery && {
+			...(d.delivery?.branch && {
 				delivery: { branch: d.delivery.branch, head: d.delivery.head },
 			}),
 			...(d.commit && { commit: d.commit }),
@@ -803,10 +860,7 @@ export function dependencies(
 /** The prerequisites of `t` that are not met (not done), in its order. */
 export const unmetDependencies = (
 	t: { dependsOn?: unknown },
-	all: readonly Pick<
-		Ticket,
-		"id" | "status" | "title" | "delivery" | "commit" | "ranOn"
-	>[],
+	all: readonly DependencySource[],
 ) => dependencies(t, all).filter((d) => !dependencyMet(d));
 
 /**

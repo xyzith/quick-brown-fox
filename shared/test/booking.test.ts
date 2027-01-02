@@ -77,10 +77,7 @@ describe("a booking's baseline (FOX-196)", () => {
 	test("a set booking goes before the baseline", () => {
 		const bookingBaseline = { usd: 3, tickets: 5, basis: "class" } as const;
 		assert.equal(bookingUsd({ bookingBaseline }), 3);
-		assert.equal(
-			bookingUsd({ bookingBaseline, booking: { usd: 9, by: "owner" } }),
-			9,
-		);
+		assert.equal(bookingUsd({ bookingBaseline, booking: { usd: 9 } }), 9);
 		assert.equal(bookingUsd({}), undefined);
 	});
 

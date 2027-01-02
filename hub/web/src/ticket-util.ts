@@ -14,6 +14,7 @@ import type {
 	RunnerView,
 	StartBlock,
 	Ticket,
+	TicketRow,
 	TicketStatus,
 } from "../../../shared/src/index.ts";
 import {
@@ -72,7 +73,7 @@ const STATUS_TONE: Record<TicketStatus, TagTone> = {
  * in the ask tone, though its status stays running. So does a done one with
  * manual steps left (`manualLeft`, FOX-199): Manual steps.
  */
-export const statusTag = (t: Ticket) => {
+export const statusTag = (t: TicketRow) => {
 	if (isPending(t)) return el("fox-tag", { tone: "ask" }, "Pending");
 	if (manualLeft(t)) return el("fox-tag", { tone: "ask" }, MANUAL_LABEL);
 	return el("fox-tag", { tone: STATUS_TONE[t.status] }, STATUS[t.status]);
@@ -166,14 +167,14 @@ export const E2E = {
 } as const;
 
 /** The list's 「Conflicts」 mark: 驗收 would hit a merge conflict now (#34). */
-export function conflictBadge(t: Ticket): HTMLElement | "" {
+export function conflictBadge(t: TicketRow): HTMLElement | "" {
 	return mergeConflicts(t)
 		? el("fox-tag", { solid: true, tone: "bad" }, "Conflicts")
 		: "";
 }
 
 /** 「Session stopped」: an error stopped its session and nothing goes on by itself (FOX-357). */
-export const stoppedTag = (t: Ticket): HTMLElement | "" =>
+export const stoppedTag = (t: TicketRow): HTMLElement | "" =>
 	t.sessionStop ? el("fox-tag", { tone: "bad" }, "Session stopped") : "";
 
 const PRIORITY_ICON: Record<Priority, string> = {
@@ -183,7 +184,7 @@ const PRIORITY_ICON: Record<Priority, string> = {
 };
 
 /** The priority's icon before a ticket's title (FOX-237), named 「High priority」 etc.; its colour is in app.css. */
-export function prioIcon(t: Ticket): HTMLElement {
+export function prioIcon(t: TicketRow): HTMLElement {
 	const p = priorityOf(t);
 	const name = `${PRIORITY[p]} priority`;
 	return el(
@@ -227,7 +228,7 @@ export function cancelledDeps(deps: DependencyInfo[]): string[] {
 }
 
 /** A ticket's prerequisites as the Depends on field shows them: "FOX-7, FOX-8". */
-export function depsField(t: Ticket): string {
+export function depsField(t: TicketRow): string {
 	return dependsOf(t).map(ticketRef).join(", ");
 }
 
@@ -321,9 +322,9 @@ function agentState(r: RunnerBoard, { runner, agent }: AgentRef): RunnerState {
 
 /** startBlock for that agent, from what the page knows. */
 function agentBlock(
-	t: Ticket,
+	t: TicketRow,
 	r: RunnerBoard,
-	list: readonly Ticket[],
+	list: readonly TicketRow[],
 	{ runner, agent }: AgentRef,
 	now: number,
 ): StartBlock | undefined {
@@ -347,9 +348,9 @@ function agentBlock(
  * conflict return is exempt there, so here too.
  */
 export function startBlockOf(
-	t: Ticket,
+	t: TicketRow,
 	r: RunnerBoard,
-	list: readonly Ticket[],
+	list: readonly TicketRow[],
 	repos: readonly Repo[],
 	now = Date.now(),
 	/** The runner the owner picked for it (no ranOn yet). */
@@ -368,9 +369,9 @@ export function startBlockOf(
  * not turn Start off), else the first that can run it at all.
  */
 export function startAgent(
-	t: Ticket,
+	t: TicketRow,
 	r: RunnerBoard,
-	list: readonly Ticket[],
+	list: readonly TicketRow[],
 	repos: readonly Repo[],
 	now = Date.now(),
 	on?: RunnerId,
@@ -440,9 +441,9 @@ function blockReason(r: RunnerBoard, ref: AgentRef, b: StartBlock): WaitReason {
  * agent has Art on for says only that.
  */
 export function waitReasons(
-	t: Ticket,
+	t: TicketRow,
 	r: RunnerBoard,
-	list: readonly Ticket[],
+	list: readonly TicketRow[],
 	repos: readonly Repo[],
 	now = Date.now(),
 	/** The runner the owner picked for it (no ranOn yet). */
@@ -517,14 +518,14 @@ export function waitReasons(
 }
 
 /** 「Place held until HH:MM」 while ticket `t` holds its runner place (FOX-73), else "". */
-export function holdText(t: Ticket, now = Date.now()): string {
+export function holdText(t: TicketRow, now = Date.now()): string {
 	const end = heldUntil(t, now);
 	return end === undefined ? "" : `Place held until ${hhmm(end)}`;
 }
 
 /** 「Waiting for e2e tests (Lab offline)」 while ticket `t` gave up its runner slot for a test job (FOX-161), else "". */
 export function waitTestText(
-	t: Ticket,
+	t: TicketRow,
 	nameOf: (id: RunnerId) => string,
 ): string {
 	const w = t.status === "running" ? t.waitingTest : undefined;

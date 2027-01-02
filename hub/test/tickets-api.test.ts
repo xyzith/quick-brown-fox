@@ -72,6 +72,11 @@ describe("ticket API", () => {
 		assert.equal(ticket.weight, "light");
 		const list = await (await call("GET", "")).json();
 		assert.equal(list.tickets.length, 1);
+		assert.equal("story" in list.tickets[0], false);
+		const found = await (await call("GET", "/search?q=STORY")).json();
+		assert.deepEqual(found, { ids: [ticket.id], commit: [] });
+		const all = await (await call("GET", "/followups")).json();
+		assert.deepEqual(all, { followups: [] });
 		const got = await (await call("GET", `/${ticket.id}`)).json();
 		assert.equal(got.events[0].kind, "created");
 		const edited = await call("PUT", `/${ticket.id}`, { ...spec, title: "T2" });

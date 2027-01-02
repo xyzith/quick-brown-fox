@@ -13,8 +13,21 @@ import { renderMarkdown } from "./markdown.ts";
 import { sessionHref, ticketHref } from "./router.ts";
 import "./tag.ts";
 import type { TagTone } from "./tag.ts";
-import type { TicketAction, TicketActionDetail } from "./ticket-detail.ts";
 import { FOLLOWUP_KIND } from "./ticket-util.ts";
+
+type FollowupChange =
+	| { state: "open" | "fixed" | "acceptable" }
+	| { severity: FollowupSeverity };
+
+type FollowupAction =
+	| { a: "draft"; followup: string }
+	| { a: "set"; followup: string; body: FollowupChange };
+
+export interface FollowupActionDetail {
+	/** The ticket that recorded it. */
+	ticket: number;
+	action: FollowupAction;
+}
 
 const SEVERITY: Record<FollowupSeverity, string> = {
 	severe: "Severe",
@@ -33,7 +46,7 @@ export const FOLLOWUP_STATUS: Record<FollowupStatus, string> = {
  * <fox-followup> (FOX-362): one follow-up with all the owner can do to it, on
  * its ticket's page and, with `across`, in the list over all tickets (named by
  * its full ref, the note folded). Set `view`; an action goes out as
- * `fox-ticket-action` on the ticket that recorded it. Updated in place.
+ * `fox-followup-action` on the ticket that recorded it. Updated in place.
  */
 export class FoxFollowup extends HTMLElement {
 	across = false;
@@ -138,12 +151,9 @@ export class FoxFollowup extends HTMLElement {
 				),
 			);
 		else if (status === "open")
-			out.push(this.#button("Make draft", { a: "followup", followup: f.id }));
-		const set = (
-			text: string,
-			body: (TicketAction & { a: "followupSet" })["body"],
-		) =>
-			out.push(this.#button(text, { a: "followupSet", followup: f.id, body }));
+			out.push(this.#button("Make draft", { a: "draft", followup: f.id }));
+		const set = (text: string, body: FollowupChange) =>
+			out.push(this.#button(text, { a: "set", followup: f.id, body }));
 		if (status === "open") {
 			set("Mark fixed", { state: "fixed" });
 			set("Acceptable", { state: "acceptable" });
@@ -156,16 +166,20 @@ export class FoxFollowup extends HTMLElement {
 	}
 
 	/** Kept by its text, so it stays focused, and busy, over an update. */
-	#button(text: string, action: TicketAction): HTMLButtonElement {
+	#button(text: string, action: FollowupAction): HTMLButtonElement {
 		let b = this.#buttons.get(text);
 		if (!b) {
 			const made = el("button", {}, text);
 			made.onclick = () => {
 				if (!this.#view) return;
-				const work = request<TicketActionDetail>(this, "fox-ticket-action", {
-					ticket: this.#view.origin,
-					action,
-				});
+				const work = request<FollowupActionDetail>(
+					this,
+					"fox-followup-action",
+					{
+						ticket: this.#view.origin.id,
+						action,
+					},
+				);
 				void this.#busy.run(text, made, work);
 			};
 			this.#buttons.set(text, made);
@@ -201,6 +215,9 @@ const links = (tickets: readonly number[]) =>
 customElements.define("fox-followup", FoxFollowup);
 
 declare global {
+	interface HTMLElementEventMap {
+		"fox-followup-action": CustomEvent<FollowupActionDetail>;
+	}
 	interface HTMLElementTagNameMap {
 		"fox-followup": FoxFollowup;
 	}

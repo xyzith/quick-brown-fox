@@ -1021,7 +1021,12 @@ export function createApp({
 	);
 	admin.route("/api/weekly", weeklyApi(weeklyTimer, runners));
 	admin.route("/api/concepts", conceptApi(concepts, relay, tickets));
-	admin.get("/api/usage", (c) => c.json({ planners: plannerUsage.list() }));
+	admin.get("/api/usage", (c) =>
+		c.json({
+			planners: plannerUsage.list(),
+			tickets: tickets?.usage() ?? [],
+		}),
+	);
 	app.route("/admin", admin);
 
 	/**
@@ -1456,7 +1461,9 @@ function ticketApi(
 		return t;
 	};
 
-	api.get("/", (c) => c.json({ tickets: store.list() }));
+	api.get("/", (c) => c.json({ tickets: store.rows() }));
+	api.get("/search", (c) => c.json(store.search(c.req.query("q"))));
+	api.get("/followups", (c) => c.json({ followups: store.followupItems() }));
 	// The page reads the open ticket again on every ticket's change; unchanged,
 	// it is not sent again.
 	api.get("/:id", etag(), (c) => {

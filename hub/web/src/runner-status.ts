@@ -3,7 +3,7 @@ import type {
 	DeviceStatus,
 	RunnerId,
 	RunnerView,
-	Ticket,
+	TicketRow,
 } from "../../../shared/src/index.ts";
 import { pendingOn, runningOn } from "../../../shared/src/index.ts";
 import { busyUntil, el, reconcile } from "./dom.ts";
@@ -28,7 +28,7 @@ const PHONE = matchMedia("(max-width: 760px)");
 export class FoxRunnerStatus extends HTMLElement {
 	trust?: (id: RunnerId) => Promise<void>;
 	#status?: DeviceStatus;
-	#tickets?: readonly Ticket[];
+	#tickets?: readonly TicketRow[];
 	/** The use shown, kept so a re-render does not rebuild it. */
 	readonly #quota = el("fox-quota");
 	readonly #brief = Object.assign(el("fox-quota"), { brief: true });
@@ -70,7 +70,7 @@ export class FoxRunnerStatus extends HTMLElement {
 		this.#render();
 	}
 
-	setTickets(list: readonly Ticket[]) {
+	setTickets(list: readonly TicketRow[]) {
 		this.#tickets = list;
 		this.#render();
 	}

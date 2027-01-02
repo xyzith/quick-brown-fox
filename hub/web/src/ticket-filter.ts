@@ -1,8 +1,8 @@
 import {
 	manualLeft,
-	matchesCommit,
 	type Repo,
-	type Ticket,
+	type TicketMatches,
+	type TicketRow,
 	type TicketStatus,
 } from "../../../shared/src/index.ts";
 import type { Store } from "./repos.ts";
@@ -27,7 +27,7 @@ export const FILTER_STATUSES: readonly FilterStatus[] = ALL_STATUSES.flatMap(
 );
 
 /** The one choice a ticket belongs to. */
-const filterStatus = (t: Ticket): FilterStatus =>
+const filterStatus = (t: TicketRow): FilterStatus =>
 	manualLeft(t) ? "manual" : t.status;
 
 /** The 工單 list's filter: statuses shown (none = all), and one repo (its name) or "" = all. */
@@ -104,22 +104,22 @@ export function repoOptions(
  * choice counts as all repos.
  */
 export function applyFilter(
-	list: Ticket[],
+	list: TicketRow[],
 	f: TicketFilter,
 	repos: readonly Repo[],
-	query = "",
-): { shown: Ticket[]; hidden: number; repo: string } {
+	matches?: TicketMatches,
+): { shown: TicketRow[]; hidden: number; repo: string } {
 	const repo = repoOptions(list, repos).some((o) => o.value === f.repo)
 		? f.repo
 		: "";
-	const q = query.trim().toLowerCase();
+	const found = matches && new Set(matches.ids);
+	const byCommit = new Set(matches?.commit);
 	const shown = list.filter(
 		(t) =>
-			matchesCommit(t, q) ||
+			byCommit.has(t.id) ||
 			((!f.statuses.length || f.statuses.includes(filterStatus(t))) &&
 				(!repo || t.repo === repo) &&
-				(t.title.toLowerCase().includes(q) ||
-					t.story.toLowerCase().includes(q))),
+				(!found || found.has(t.id))),
 	);
 	return { shown, hidden: list.length - shown.length, repo };
 }

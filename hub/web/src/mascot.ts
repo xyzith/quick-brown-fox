@@ -1,4 +1,4 @@
-import type { DeviceConn, Ticket } from "../../../shared/src/index.ts";
+import type { DeviceConn, TicketRow } from "../../../shared/src/index.ts";
 import { api } from "./api.ts";
 import { el, pageVersion } from "./dom.ts";
 import {
@@ -178,7 +178,7 @@ export class FoxMascot extends HTMLElement {
 	async #load() {
 		const watch = this.#watch;
 		if (!watch) return;
-		const { tickets } = await this.#api<{ tickets: Ticket[] }>("GET");
+		const { tickets } = await this.#api<{ tickets: TicketRow[] }>("GET");
 		if (watch !== this.#watch) return;
 		if (watch.update(tickets, performance.now())) this.#lap();
 		this.#render();

@@ -1,4 +1,4 @@
-import type { Ticket, Weight } from "./tickets.ts";
+import type { TicketRow, Weight } from "./tickets.ts";
 
 /**
  * What a ticket is expected to use (FOX-196): its booking, in USD at API
@@ -80,7 +80,7 @@ export function bookingBaseline(
 
 /** The booking in force: the one set, else the history's; none without either. */
 export const bookingUsd = (
-	t: Pick<Ticket, "booking" | "bookingBaseline">,
+	t: Pick<TicketRow, "booking" | "bookingBaseline">,
 ): number | undefined => t.booking?.usd ?? t.bookingBaseline?.usd;
 
 /**

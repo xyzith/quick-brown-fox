@@ -1,7 +1,6 @@
 import type {
 	AnswerPictures,
 	Blocker,
-	FollowupSeverity,
 	ImageAttachment,
 	ManualStep,
 	ManualWhen,
@@ -12,6 +11,7 @@ import type {
 	StartBlock,
 	Ticket,
 	TicketEvent,
+	TicketRow,
 	TicketStatus,
 } from "../../../shared/src/index.ts";
 import {
@@ -158,14 +158,6 @@ export type TicketAction =
 	| { a: "depends"; dependsOn: string[] }
 	| { a: "overrule"; decision: string; note: string }
 	| { a: "start"; prompt: string; runner?: RunnerId; agent?: string }
-	| { a: "followup"; followup: string }
-	| {
-			a: "followupSet";
-			followup: string;
-			body:
-				| { state: "open" | "fixed" | "acceptable" }
-				| { severity: FollowupSeverity };
-	  }
 	| { a: "manualAdd"; title: string; note: string; when: ManualWhen }
 	| { a: "manualDone"; step: string; done: boolean }
 	| { a: "manualDelete"; step: string }
@@ -205,7 +197,7 @@ export interface TicketDetail {
  */
 export class FoxTicketDetail extends HTMLElement {
 	#built = false;
-	#d?: TicketDetail & { list?: Ticket[] };
+	#d?: TicketDetail & { list?: TicketRow[] };
 	/** Fields that hold typing, by what they are for; reset for another ticket. */
 	readonly #fields = new Map<string, HTMLElement>();
 	#fieldsOf?: number;
@@ -237,7 +229,7 @@ export class FoxTicketDetail extends HTMLElement {
 		this.#rerun = undefined;
 	}
 
-	set data(d: TicketDetail & { list?: Ticket[] }) {
+	set data(d: TicketDetail & { list?: TicketRow[] }) {
 		this.#d = d;
 		this.#render();
 	}
@@ -709,7 +701,7 @@ export class FoxTicketDetail extends HTMLElement {
 	 * Followups the ticket's session left: each with 轉成草稿 (starts a
 	 * planner), or a link to the planner on it, or to the draft it became.
 	 */
-	#followups(d: TicketDetail & { list?: Ticket[] }): HTMLElement | false {
+	#followups(d: TicketDetail & { list?: TicketRow[] }): HTMLElement | false {
 		const t = d.ticket;
 		if (!followupsOf(t).length) return false;
 		return this.#card(
@@ -1092,7 +1084,7 @@ export class FoxTicketDetail extends HTMLElement {
 	}
 
 	/** 解除卡點 (blocked), 驗收 (review with a delivery) or 開工 (ready). */
-	#startBox(t: Ticket, list: Ticket[] | undefined): HTMLElement | "" {
+	#startBox(t: Ticket, list: TicketRow[] | undefined): HTMLElement | "" {
 		if (t.status === "blocked") {
 			if (picksCandidate(t)) return this.#pickForm(t.blocker);
 			const answer = this.#field(`answer:${t.blocker?.at}`, () =>
@@ -1308,7 +1300,7 @@ export class FoxTicketDetail extends HTMLElement {
 	}
 
 	/** What keeps the ticket waiting (#54, FOX-178), and for a full runner what runs there (links). */
-	#blockNote(list: Ticket[]): HTMLElement | false {
+	#blockNote(list: TicketRow[]): HTMLElement | false {
 		if (!this.#reasons.length) return false;
 		return el(
 			"span.start-block",
@@ -1321,7 +1313,10 @@ export class FoxTicketDetail extends HTMLElement {
 	}
 
 	/** 「Lab runs: …」 with a link per ticket. */
-	#runningOn(b: NonNullable<WaitReason["full"]>, list: Ticket[]): HTMLElement {
+	#runningOn(
+		b: NonNullable<WaitReason["full"]>,
+		list: TicketRow[],
+	): HTMLElement {
 		const running = b.running.map((id) => {
 			const r = list.find((x) => x.id === id);
 			return el(
@@ -1442,7 +1437,7 @@ export class FoxTicketDetail extends HTMLElement {
 	 * Prerequisites: each one's status (a link to it), cancelled ones called
 	 * out, and an editor that works in any status (no signing, like priority).
 	 */
-	#dependsRow(t: Ticket, list: Ticket[] | undefined): HTMLElement {
+	#dependsRow(t: Ticket, list: TicketRow[] | undefined): HTMLElement {
 		const deps = list ? dependencies(t, list) : [];
 		const input = this.#field("depends", () =>
 			el("input", {

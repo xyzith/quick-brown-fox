@@ -6,6 +6,7 @@
  */
 
 import type { RunnerId } from "./runner-id.ts";
+import type { Ticket } from "./tickets.ts";
 
 /** The four kinds of tokens claude bills. All input = input + cacheWrite + cacheRead. */
 export type Tokens = {
@@ -183,6 +184,12 @@ export const countText = (v: number | undefined) =>
 /** "92.1%", or "—" for no ratio. */
 export const pctText = (r: number | undefined) =>
 	r === undefined ? "—" : `${(r * 100).toFixed(1)}%`;
+
+/** What the Usage tab shows of a ticket. */
+export type TicketUsage = Pick<
+	Ticket,
+	"id" | "title" | "status" | "weight" | "costUsd" | "usage" | "updatedAt"
+>;
 
 /** A ticket's tokens summed over its runners; undefined if none reported any. */
 export function ticketTokens(t: {
