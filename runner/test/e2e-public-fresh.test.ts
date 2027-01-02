@@ -4,7 +4,6 @@
  * of their systemd units, and the owner approves the runner in Chromium.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,8 +13,9 @@ import { closeBrowser, openAdmin } from "./fixtures/browser.ts";
 import {
 	type AccessStandIn,
 	accessStandIn,
-	listeningPort,
+	hubPortOf,
 	singleCommitCheckout,
+	startUnit,
 } from "./fixtures/public.ts";
 import { fakeClaudeBin } from "./fixtures/rename.ts";
 import { run, waitFor } from "./fixtures/util.ts";
@@ -45,47 +45,6 @@ function fillIn(text: string, values: Record<string, string>): string {
 	return out;
 }
 
-/** Runs a unit's command as systemd would, in a process group of its own; what it printed. */
-function unit(
-	cmd: string,
-	args: string[],
-	cwd: string,
-	env: Record<string, string>,
-) {
-	const child = spawn(cmd, args, {
-		cwd,
-		env,
-		detached: true,
-		stdio: ["ignore", "pipe", "pipe"],
-	});
-	let out = "";
-	for (const s of [child.stdout, child.stderr])
-		s.on("data", (b: Buffer) => {
-			out += b.toString();
-		});
-	let ended = false;
-	const over = () => {
-		ended = true;
-	};
-	child.once("close", over);
-	child.once("error", (e) => {
-		out += e.message;
-		over();
-	});
-	const signal = (s: NodeJS.Signals) => {
-		try {
-			if (child.pid) process.kill(-child.pid, s);
-		} catch {}
-	};
-	stops.push(async () => {
-		signal("SIGTERM");
-		await waitFor(() => ended, `${cmd} stopped`, 10_000).catch(() =>
-			signal("SIGKILL"),
-		);
-	});
-	return { out: () => out, ended: () => ended };
-}
-
 test("on an empty home with only the two env files filled in, the hub and the runner start, the owner approves the runner on /admin and it shows online [FOX-281 AC5]", async () => {
 	const checkout = singleCommitCheckout(join(tmp, "checkout"));
 	const home = join(tmp, "home");
@@ -111,19 +70,13 @@ test("on an empty home with only the two env files filled in, the hub and the ru
 		}),
 		{ mode: 0o600 },
 	);
-	const hub = unit("npm", ["start"], join(checkout, "hub"), {
+	const hub = startUnit("npm", ["start"], join(checkout, "hub"), {
 		...base,
 		NODE_ENV: "production",
 		...(parseEnv(await readFile(hubEnv, "utf8")) as Record<string, string>),
 	});
-	access.hubPort = await waitFor(
-		() => {
-			assert.ok(!hub.ended(), `the hub ended:\n${hub.out()}`);
-			return listeningPort(hub.out());
-		},
-		"the hub listens",
-		60_000,
-	);
+	stops.push(hub.stop);
+	access.hubPort = await hubPortOf(hub);
 
 	// The runner, from its env file alone.
 	const runnerEnv = join(home, ".config/fox-runner/env");
@@ -134,12 +87,13 @@ test("on an empty home with only the two env files filled in, the hub and the ru
 		{ mode: 0o600 },
 	);
 	await fakeClaudeBin(join(home, ".local/bin/claude"));
-	const runner = unit(
+	const runner = startUnit(
 		join(checkout, "runner/bin/fox-runner"),
 		["serve"],
 		join(checkout, "runner"),
 		{ ...base, PATH: `${home}/.local/bin:${base.PATH}` },
 	);
+	stops.push(runner.stop);
 	const code = await waitFor(
 		() => {
 			assert.ok(!runner.ended(), `the runner ended:\n${runner.out()}`);

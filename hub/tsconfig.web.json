@@ -12,5 +12,9 @@
     "outDir": "dist/web",
     "types": []
   },
-  "include": ["web/src/**/*.ts", "../shared/src/**/*.ts"]
+  "include": [
+    "web/src/**/*.ts",
+    "../shared/src/**/*.ts",
+    "../node_modules/piying/web/src/painter.ts"
+  ]
 }

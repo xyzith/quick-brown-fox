@@ -4,6 +4,8 @@
  * and the proxy that adds the login's JWT) and a checkout of the repo's files
  * with one single commit and no history.
  */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
 import {
 	createServer,
@@ -15,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportJWK } from "jose";
 import { accessKeyPair, jwt, OWNER } from "./access.ts";
-import { git, repoFiles } from "./util.ts";
+import { git, repoFiles, waitFor } from "./util.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -144,16 +146,73 @@ export const listeningPort = (out: string): number | undefined => {
 	return m ? Number(m[1]) : undefined;
 };
 
+/** Runs a unit's command as systemd would, in a process group of its own; what it printed. */
+export function startUnit(
+	cmd: string,
+	args: string[],
+	cwd: string,
+	env: Record<string, string>,
+) {
+	const child = spawn(cmd, args, {
+		cwd,
+		env,
+		detached: true,
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	let out = "";
+	for (const s of [child.stdout, child.stderr])
+		s.on("data", (b: Buffer) => {
+			out += b.toString();
+		});
+	let ended = false;
+	const over = () => {
+		ended = true;
+	};
+	child.once("close", over);
+	child.once("error", (e) => {
+		out += e.message;
+		over();
+	});
+	const signal = (s: NodeJS.Signals) => {
+		try {
+			if (child.pid) process.kill(-child.pid, s);
+		} catch {}
+	};
+	const stop = async () => {
+		signal("SIGTERM");
+		await waitFor(() => ended, `${cmd} stopped`, 10_000).catch(() =>
+			signal("SIGKILL"),
+		);
+	};
+	return { out: () => out, ended: () => ended, stop };
+}
+
+/** The port the hub that `startUnit` started listens on, once it does. */
+export const hubPortOf = (hub: ReturnType<typeof startUnit>) =>
+	waitFor(
+		() => {
+			assert.ok(!hub.ended(), `the hub ended:\n${hub.out()}`);
+			return listeningPort(hub.out());
+		},
+		"the hub listens",
+		60_000,
+	);
+
+/** Copies every file git tracks or would track to `dir`. */
+export function copyRepoFiles(dir: string) {
+	for (const f of repoFiles(ROOT)) {
+		mkdirSync(dirname(join(dir, f)), { recursive: true });
+		cpSync(join(ROOT, f), join(dir, f));
+	}
+}
+
 /**
  * Every file git tracks or would track, copied to `dir` as a new repo with
  * one commit. Its node_modules links this checkout's packages, the
  * workspaces' own to the copy.
  */
 export function singleCommitCheckout(dir: string): string {
-	for (const f of repoFiles(ROOT)) {
-		mkdirSync(dirname(join(dir, f)), { recursive: true });
-		cpSync(join(ROOT, f), join(dir, f));
-	}
+	copyRepoFiles(dir);
 	git(dir, "init", "-q", "-b", "main");
 	git(dir, "add", ".");
 	git(dir, "commit", "-qm", "Quick Brown Fox");

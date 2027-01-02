@@ -2,7 +2,7 @@
 
 Web hub for its owner. The hub runs on a small always-on host as the systemd user unit `fox.service` on `127.0.0.1:3010`, reached only through a Cloudflare tunnel with Access in front. Development and the runners are on other machines or on that host too. 機器相關細節見 `~/AGENTS.md`（hosts, users, paths, the domain, Cloudflare setup, deploy targets）: they are not in this repo.
 
-Keep personal data out of the repo: no user names, home paths, host names, domains, Access team names, emails or private repo names in code, tests, docs or commit messages. Tests use made-up values (`/srv/…`, `example-team`, `other-repo`). The real values live outside git:
+Keep personal data out of the repo: no user names, home paths, host names, domains, Access team names, emails or private repo names in code, tests, docs or commit messages. Tests use made-up values (`/srv/…`, `example-team`, `other-repo`). The only exception: the public URL of `piying`, account name included, may stand in `package.json`, `package-lock.json` and the document that says how to update it (`.claude/rules/web.md`). The real values live outside git:
 
 - Repo list (name, path, Git URL, deploy script): in the hub (hub.db), managed by the owner in the web page's Repos tab. To add a repo: Repos tab → Add repo, from a browser paired with the runners, whose save signs it; no file to edit and nothing to restart, the hub pushes the list to every runner. What the repo itself needs: `runner/prompts/ticket/onboarding.md`; how the list works: `.claude/rules/protocol.md`.
 - Deploy host: `DEPLOY_HOST`, set in Quick Brown Fox's deploy script in the Repos tab (or in the optional `~/.config/fox/deploy.env`): `.claude/skills/deploy/SKILL.md`.
