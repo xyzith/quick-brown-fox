@@ -12,6 +12,7 @@ import { logoButton } from "./logo-button.ts";
 import "./login-expired.ts";
 import "./mascot.ts";
 import "./pair.ts";
+import { KeywordStore } from "./keyword-store.ts";
 import { tabPanes } from "./panes.ts";
 import "./runner-status.ts";
 import { fetchRepos, LS, reloadRepos } from "./repos.ts";
@@ -115,6 +116,9 @@ class FoxApp extends HTMLElement {
 			Object.assign(this.#panes.repos, { key, conn: this.#conn });
 			this.#tickets.conn = this.#runners.conn = this.#conn;
 			this.#chat.store = this.#tickets.store = LS;
+			const keywords = new KeywordStore(this.#conn);
+			this.#chat.keywords = this.#tickets.keywords = keywords;
+			this.#panes.repos.keywords = this.#panes.reports.keywords = keywords;
 			this.#tickets.onList = (list) => this.#runnerStatus.setTickets(list);
 			const newest = () => this.#runners.devices.newest();
 			this.#runners.pair = pairAndSave(this.#conn, newest);
@@ -151,6 +155,7 @@ class FoxApp extends HTMLElement {
 					this.#panes.concepts,
 					this.#panes.daily,
 					this.#runners,
+					keywords,
 				]);
 				void this.#panes.repos.load();
 				this.#panes.daily.statusChanged();
@@ -163,7 +168,7 @@ class FoxApp extends HTMLElement {
 			this.#access.watch(this.#conn);
 			this.#chat.repos = this.#tickets.repos = await repos;
 			this.#panes.concepts.repos = this.#runners.repos = this.#chat.repos;
-			this.#panes.daily.repos = this.#chat.repos;
+			this.#panes.daily.repos = keywords.repos = this.#chat.repos;
 			this.#view = paired ? "ready" : "unpaired";
 			this.#conn.start();
 			void this.#runners.load();

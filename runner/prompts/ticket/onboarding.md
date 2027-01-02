@@ -134,7 +134,16 @@ Background knowledge the owner has settled, so that every session that writes te
 - `lore/world.md`: the world the repo's content is set in.
 - `lore/glossary.md`: the repo's terms, one or two sentences each, with the official spelling.
 
-Create a file only when there is something to put in it; no empty files. How a character looks and is drawn does not go here but in the repo's art settings (`art/characters/<character>/setting.md`, unless its `AGENTS.md` names another place). Write each fact on one side only, and start each of the two files with a pointer to the other.
+In `glossary.md` each term is one item of a bullet list, its other names in brackets behind it (may be left out), then a colon and the explanation:
+
+```markdown
+- **Rigging**（binding, skinning）：ties a picture to its bones, so that moving a bone moves the picture.
+- **USD**: the file format scenes are exchanged in.
+```
+
+The page marks these terms, and every character of `lore/characters/` by its name, in the repo's tickets, documents and chats, and in every report. Pointing at one shows a card with its explanation (a character's: the first paragraph of its file, and its reference picture); another name opens the same card. Terms match as written, upper and lower case included; a term in Latin letters or digits only as a whole word. The card reads the explanation as markdown, where an image is only a link. An item in any other form is not marked.
+
+Create a file only when there is something to put in it; no empty files. How a character looks and is drawn does not go here but in the repo's art settings (`art/characters/<character>/setting.md`, unless its `AGENTS.md` names another place). Write each fact on one side only, and near the top of each of the two files point to the other. Begin the `lore/` one with a sentence on who the character is, before the pointer: its first paragraph is what the card shows.
 
 Sessions edit these files from what the owner says; the owner mostly only reads them. Never make up what they do not say: when your work needs it, ask the owner first, then write the answer down.
 
@@ -170,7 +179,7 @@ The Documents page lists every `.md` under `lore/` by itself, by its first `# ` 
 		{ "title": "Standing", "path": "art/characters/ash/standing.webp", "character": "ash" },
 		{ "title": "Breathing", "path": "assets/ash/breathing.json", "character": "ash" },
 		{ "title": "Walking", "path": "assets/ash/walk.webp", "character": "ash", "frame": { "width": 512, "ms": 83 } },
-		{ "title": "Harbour", "path": "assets/harbour.webp" }
+		{ "title": "Harbour", "path": "assets/harbour.webp", "keyword": "Harbour" }
 	],
 	"docs": [
 		{ "title": "How we write", "path": "docs/language.md", "group": "Writing" },
@@ -184,6 +193,7 @@ Either list may be left out. In `items`:
 - `title`: what stands under the picture.
 - `path`: the file, from the repo's root; a committed file, not a link. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` is a picture; a `.json` is motion data (piece pictures in the same folder, moved by numbers), the format `ticket blocker --image FILE.json` takes. Nothing else can be listed here.
 - `character` (optional): the character's file name under `lore/characters/` without `.md`, or its folder under `art/characters/`.
+- `keyword` (optional): a term of `lore/glossary.md` (any of its names) or a character's name, whose card then shows this picture or animation. A title alone makes no keyword.
 - `frame` (only for a frame-by-frame animation: one picture with its frames in one row, left to right): `width` is one frame's width in pixels, `ms` how long a frame shows, one number for all or a list with one per frame. The picture's width must be a whole number of frames.
 
 In `docs`:

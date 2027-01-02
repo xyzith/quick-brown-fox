@@ -377,3 +377,21 @@
 - 檔案：`hub/web/src/motion-player.ts`
 - 簽名：`new MotionPlayer(loaded: LoadedMotion, options?: PlayerOptions)`；`canvas`、`start()`、`stop()`、`finish(): {ms, over}`、`step(by: 1 | -1)`、`paused: boolean`、`rate: number`（設定）、`key: number`
 - 用途：把一個動作畫在自己的 canvas 上，不認得任何角色。canvas 放進頁面後呼叫 `start()`，拿掉前呼叫 `stop()`；頁面在背景或 canvas 沒有大小時不畫；`finish()` 離開循環、播完後面的時間點。沒有 WebGL 時停在停留的那一張。
+
+### `KeywordStore`
+
+- 檔案：`hub/web/src/keyword-store.ts`
+- 簽名：`new KeywordStore(conn: BrowserConn)`；`mark(roots: readonly Node[], repo: string): Promise<void>`、`markReport(roots: readonly Node[], own: Term[])`
+- 用途：把已經顯示的文字標上關鍵字（FOX-429）：`mark` 只用那個 repo 的，`markReport` 用日報自己的名詞加上所有 repo 的。整頁一個，由 `FoxApp` 建好交給各分頁；讀不到就不標，也不報錯。
+
+### `RepoReader`
+
+- 檔案：`hub/web/src/repo-reader.ts`
+- 簽名：`new RepoReader(conn, repo, {signal?, onwait?})`；`gallery(): Promise<RepoGallery>`、`file(path, commit): Promise<RepoFile>`
+- 用途：用簽名指令讀一個 repo 的清單和檔案（`repo.gallery`、`repo.read`），大檔分段讀完再回傳。
+
+### `itemView`
+
+- 檔案：`hub/web/src/repo-picture.ts`
+- 簽名：`itemView(item: GalleryItem, file: RepoFile, controls: boolean): Promise<Node>`
+- 用途：`art/gallery.json` 的一項畫成圖或會播的動畫；只有一張圖時用同檔的 `still(file, alt)`。

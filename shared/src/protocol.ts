@@ -518,6 +518,8 @@ export interface GalleryItem {
 	character?: string;
 	/** The picture is a sheet, its frames in one row: each one's width in pixels and time, or a time each. */
 	frame?: { width: number; ms: number | number[] };
+	/** The keyword whose card shows it. */
+	keyword?: string;
 }
 
 /**

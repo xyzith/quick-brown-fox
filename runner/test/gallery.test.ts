@@ -15,6 +15,7 @@ test("a gallery's good items are kept in their order", () => {
 		{ title: "Wave", path: "art/wave.json", character: "ash" },
 		{ title: "Run", path: "art/run.webp", frame: { width: 64, ms: 80 } },
 		{ title: "Jump", path: "art/j.webp", frame: { width: 64, ms: [80, 90] } },
+		{ title: "Rig", path: "art/rig.webp", keyword: "rigging" },
 	];
 	assert.deepEqual(parse({ items }), { items, docs: [], problems: [] });
 });
@@ -55,6 +56,8 @@ test("an item with a problem is left out and named; the others stay", () => {
 		[{ ...good, charater: "ash" }, /\(Hill\) has an unknown field "charater"/],
 		[{ ...good, character: "bo" }, /names the character "bo"/],
 		[{ ...good, path: "a.json", frame: { width: 1, ms: 1 } }, /only for a pic/],
+		[{ ...good, keyword: " " }, /has a keyword that is not a name/],
+		[{ ...good, keyword: 3 }, /has a keyword that is not a name/],
 		[{ ...good, frame: 64 }, /needs frame.width/],
 		[{ ...good, frame: { width: 0, ms: 80 } }, /needs frame.width/],
 		[{ ...good, frame: { width: 64 } }, /needs frame.ms/],

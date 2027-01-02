@@ -1,20 +1,13 @@
 import type { Block } from "./markdown.ts";
-
-const isTerms = (b: Block) =>
-	b.t === "list" &&
-	!b.ordered &&
-	b.items.every(({ c: [first] }) => {
-		if (first?.t !== "p") return false;
-		const [term, says] = first.c;
-		return (
-			term?.t === "strong" && says?.t === "text" && /^\s*[：:]/.test(says.v)
-		);
-	});
+import { isTermList, termsOf } from "./term-list.ts";
 
 export interface Span {
 	from: number;
 	to: number;
 }
+
+const isPlainTerms = (b: Block) =>
+	isTermList(b) && termsOf(b).every(({ names }) => names.length === 1);
 
 /**
  * Where a report's list of terms (`- **term**：explanation`) is among its
@@ -23,9 +16,11 @@ export interface Span {
  */
 export function termSpan(blocks: Block[]): Span | undefined {
 	const at = blocks.findIndex((b) => b.t === "list");
-	if (at < 0 || !isTerms(blocks[at])) return undefined;
+	if (at < 0 || !isTermList(blocks[at])) return undefined;
 	const rest = blocks.slice(at + 1);
-	if (rest.some(isTerms) || rest.every((b) => b.t === "h" || b.t === "hr"))
+	// `- **name** (v2): news` has the form of a term with another name too.
+	const repeats = isPlainTerms(blocks[at]) ? isPlainTerms : isTermList;
+	if (rest.some(repeats) || rest.every((b) => b.t === "h" || b.t === "hr"))
 		return undefined;
 	const head = blocks[at - 1];
 	const titled = head?.t === "h" && head.level > 1;

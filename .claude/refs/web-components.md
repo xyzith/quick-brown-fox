@@ -143,14 +143,14 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 檔案：`hub/web/src/followup.ts`
 - DOM：light
 - 用途：一個 followup（FOX-362）：標題、分級、狀態、平常使用會怎樣、記錄原文、再次遇到的情況、處理理由、遇到它的工單連結，以及 Make draft、Mark fixed、Acceptable、Severe／Later、Reopen 按鈕。工單詳細頁與 `<fox-followups>` 共用。
-- 介面：property `across: boolean`（在跨工單清單裡：顯示完整編號、原文收合；要在 `view` 之前設）、`view: FollowupView`；event `fox-followup-action`（`FollowupActionDetail`：記錄它的工單編號和動作 `draft`／`set`，以 `request` 發出）。
+- 介面：property `across: boolean`（在跨工單清單裡：顯示完整編號、原文收合；要在 `view` 之前設）、`keywords?: KeywordStore`（標關鍵字，FOX-429，也在 `view` 之前設）、`view: FollowupView`；event `fox-followup-action`（`FollowupActionDetail`：記錄它的工單編號和動作 `draft`／`set`，以 `request` 發出）。
 
 ### `fox-followups`
 
 - 檔案：`hub/web/src/followups.ts`
 - DOM：light
 - 用途：Follow-ups 清單（`#/tickets/followups`，FOX-362）：所有工單的 followup 依 repo 分組，預設只列值得注意的，可篩選與搜尋；每個 repo 顯示未分級數與 Triage。
-- 介面：property `views: readonly FollowupView[] | undefined`（沒給 = 還在讀）、`repos: readonly Repo[]`；event `fox-triage`（repo 名稱，以 `request` 發出）、`fox-ticket-back`（`null`）。
+- 介面：property `views: readonly FollowupView[] | undefined`（沒給 = 還在讀）、`repos: readonly Repo[]`、`keywords?: KeywordStore`（在 `views` 之前設）；event `fox-triage`（repo 名稱，以 `request` 發出）、`fox-ticket-back`（`null`）。
 
 ### `fox-form`
 
@@ -225,6 +225,20 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - DOM：light
 - 用途：repo 的文件、角色、美術三頁，以及單一文件、單一角色的頁（FOX-354、FOX-413，唯讀）：文件依 `docs` 的分組列出標題與路徑，打開是 render 後的 markdown（角色檔上方有參考圖）；每個角色一張卡（參考圖、名字），打開只顯示它的參考圖、`art/gallery.json` 裡屬於它的圖和動畫、lore 與 setting 兩份文字；不屬於角色的圖在 Art，照清單順序。網址指的文件或角色不存在時寫出是哪一個，並有回列表的連結。動畫用 `fox-animation`（動作資料直接播，整列的逐格圖先用 `cutSheet` 切格）。內容由 runner 讀（簽名指令 `repo.gallery`、`repo.read`），不經 hub 儲存；檔案一次讀一個，讀不到的在自己的位置寫出路徑和原因。
 - 介面：property `toasts?: ToastFeed`（放進頁面前設好）；method `show(conn, repo, section, item?)`（列表重新讀；從列表打開的項目沿用剛讀的）、`close()`（不顯示這幾頁時）。
+
+### `fox-keyword`
+
+- 檔案：`hub/web/src/keyword.ts`
+- DOM：light
+- 用途：文字裡標出來的一個關鍵字（FOX-429），由 `markKeywords` 產生；滑鼠停留、點一下或 Tab 聚焦時由 `keyword-stack.ts` 開小卡，離開頁面時關掉它的小卡。
+- 介面：property `keyword?: Keyword`、`dictionary?: Dictionary`（小卡裡的文字用它再標）。
+
+### `fox-keyword-card`
+
+- 檔案：`hub/web/src/keyword-card.ts`
+- DOM：light
+- 用途：關鍵字小卡（FOX-429）：名詞、別的叫法、解釋（同樣標出關鍵字）、圖或動畫。位置、層數與關閉由 `keyword-stack.ts` 管。
+- 介面：method `show(keyword, dictionary)`。
 
 ### `fox-concepts`
 

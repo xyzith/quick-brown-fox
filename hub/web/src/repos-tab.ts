@@ -11,6 +11,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { type Api, api } from "./api.ts";
 import { backButton } from "./back-button.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import "./confirm.ts";
 import type { BrowserConn } from "./conn.ts";
 import "./diff-view.ts";
@@ -71,6 +72,7 @@ const repoLine = (label: string, value: Node) =>
 export class FoxRepos extends HTMLElement {
 	key?: SigningKey;
 	conn?: BrowserConn;
+	keywords?: KeywordStore;
 	readonly #api: Api = api("/admin/api/repos");
 	#built = false;
 	#repos: RepoEntry[] = [];
@@ -274,6 +276,7 @@ export class FoxRepos extends HTMLElement {
 			this.#delete,
 		);
 		this.#gallery.toasts = this.#toasts;
+		this.#gallery.keywords = this.keywords;
 		this.#detail.append(
 			back,
 			this.#title,

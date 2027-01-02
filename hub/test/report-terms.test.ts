@@ -26,6 +26,19 @@ test("the terms take the heading over them along, never the report's title", () 
 	});
 });
 
+test("a later list of names with brackets does not hide the terms", () => {
+	const news = "- **Spade** (v2): out today\n- **Rake**（new）：sold out";
+	assert.deepEqual(span("# Day", "## Words", TERMS, "## News", news), {
+		from: 1,
+		to: 3,
+	});
+});
+
+test("a report whose every list is of names with brackets has no terms", () => {
+	const news = "- **Spade** (v2): out today\n- **Rake** (v3): sold out";
+	assert.equal(span("# Day", "## New", news, "## Old", news), undefined);
+});
+
 test("only a first list whose every item is a term counts", () => {
 	assert.equal(span("Text", "- 原文：a link", "More", TERMS), undefined);
 	assert.equal(span("Text", `${TERMS}\n- plain`), undefined);

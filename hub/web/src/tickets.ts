@@ -24,6 +24,7 @@ import { type Api, api } from "./api.ts";
 import { copyCodeOnClick, copyText } from "./code-copy.ts";
 import { answer, BusyKeys, el, icon, pageVersion, reconcile } from "./dom.ts";
 import type { FollowupActionDetail } from "./followup.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import "./followups.ts";
 import type { FoxFollowups } from "./followups.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
@@ -73,6 +74,7 @@ const INTRO =
 export class FoxTickets extends HTMLElement {
 	conn!: DeviceConn;
 	store!: Store;
+	keywords?: KeywordStore;
 	/** Given every loaded ticket list; the header counts from it (FOX-367). */
 	onList?: (list: TicketRow[]) => void;
 	/** The hub's repo list, passed to the list, the editor and ＋ 新工單. */
@@ -599,6 +601,7 @@ export class FoxTickets extends HTMLElement {
 		if (m.m === "view") {
 			const d = el("fox-ticket-detail");
 			d.repos = this.repos;
+			d.keywords = this.keywords;
 			d.runner = this.#runner();
 			return d;
 		}
@@ -616,6 +619,7 @@ export class FoxTickets extends HTMLElement {
 		}
 		if (m.m === "followups") {
 			const f = el("fox-followups");
+			f.keywords = this.keywords;
 			f.repos = this.repos;
 			return f;
 		}

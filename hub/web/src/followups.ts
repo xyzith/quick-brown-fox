@@ -14,6 +14,7 @@ import { backButton } from "./back-button.ts";
 import { BusyKeys, el, reconcile, request, setText } from "./dom.ts";
 import "./followup.ts";
 import { FOLLOWUP_STATUS, type FoxFollowup } from "./followup.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import { emit, repoTag } from "./ticket-util.ts";
 
 type Show = "attention" | "ungraded" | "all" | FollowupStatus;
@@ -48,6 +49,7 @@ interface Group {
  * a triage session with `fox-triage` (the repo's name).
  */
 export class FoxFollowups extends HTMLElement {
+	keywords?: KeywordStore;
 	/** Undefined until the hub's answer is there. */
 	#views?: readonly FollowupView[];
 	#repos: readonly Repo[] = [];
@@ -168,6 +170,7 @@ export class FoxFollowups extends HTMLElement {
 		if (!item) {
 			item = el("fox-followup");
 			item.across = true;
+			item.keywords = this.keywords;
 			this.#items.set(v.ref, item);
 		}
 		item.view = v;

@@ -55,6 +55,7 @@ import {
 	writeRatio,
 } from "../../../shared/src/index.ts";
 import { backButton } from "./back-button.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import "./attach.ts";
 import type { FoxAttach } from "./attach.ts";
 import { cloudMark } from "./cloud-mark.ts";
@@ -210,6 +211,7 @@ export class FoxTicketDetail extends HTMLElement {
 
 	/** The hub's repo list (which runner can run a ticket, the repo tag's colour). */
 	repos: readonly Repo[] = [];
+	keywords?: KeywordStore;
 	#runner: RunnerBoard = NO_BOARD;
 	/** Re-renders every RERUN_MS while what shows may change by time alone. */
 	#rerun?: ReturnType<typeof setInterval>;
@@ -303,6 +305,16 @@ export class FoxTicketDetail extends HTMLElement {
 		return f as T;
 	}
 
+	/** A field whose text has its keywords marked, the ticket's repo's. */
+	#marked(key: string, make: () => HTMLElement): HTMLElement {
+		const repo = this.#d?.ticket.repo ?? "";
+		return this.#field(`${repo}:${key}`, () => {
+			const field = make();
+			void this.keywords?.mark([field], repo);
+			return field;
+		});
+	}
+
 	/**
 	 * `text` as markdown (FOX-352), after `lead` on its first line. Kept while
 	 * the text stays the same: a render never undoes a code block's scroll or
@@ -314,7 +326,7 @@ export class FoxTicketDetail extends HTMLElement {
 		text: string,
 		lead = "",
 	): HTMLElement {
-		return this.#field(`md:${place}:${text}`, () => {
+		return this.#marked(`md:${place}:${text}`, () => {
 			const blocks = renderMarkdown(text);
 			if (lead) {
 				// A list or a code block starts below the lead, not beside it.
@@ -535,21 +547,7 @@ export class FoxTicketDetail extends HTMLElement {
 			this.#card(
 				"criteria",
 				`Acceptance criteria (${checked ? "review-checked" : "e2e"})`,
-				[
-					el(
-						"ul.criteria",
-						{},
-						...t.acceptance.map((c) =>
-							el(
-								`li.${checked ? (c.checked ? "passing" : "pending") : c.e2e}`,
-								{},
-								el("strong", {}, `${c.id} `),
-								...renderInline(c.text),
-								...(checked ? checkTags(c) : [e2eTag(c.e2e)]),
-							),
-						),
-					),
-				],
+				[this.#criteria(t, checked)],
 			),
 			this.#card("tests", "Tests", [
 				tests("unit"),
@@ -670,6 +668,26 @@ export class FoxTicketDetail extends HTMLElement {
 		]);
 	}
 
+	#criteria(t: Ticket, checked: boolean): HTMLElement {
+		const list = this.#field("criteria", () => el("ul.criteria"));
+		reconcile(
+			list,
+			t.acceptance.map((c) => {
+				const row = this.#field(`criterion:${c.id}`, () => el("li"));
+				row.className = checked ? (c.checked ? "passing" : "pending") : c.e2e;
+				reconcile(row, [
+					el("strong", {}, `${c.id} `),
+					this.#marked(`ac:${c.id}:${c.text}`, () =>
+						el("span", {}, ...renderInline(c.text)),
+					),
+					...(checked ? checkTags(c) : [e2eTag(c.e2e)]),
+				]);
+				return row;
+			}),
+		);
+		return list;
+	}
+
 	/** Decisions, each with 推翻 (a note) unless already overruled. */
 	#decisions(t: Ticket): HTMLElement | false {
 		if (!t.decisions.length) return false;
@@ -711,6 +729,7 @@ export class FoxTicketDetail extends HTMLElement {
 				const item = this.#field(`followup:${v.f.id}`, () =>
 					el("fox-followup"),
 				);
+				item.keywords = this.keywords;
 				item.view = v;
 				return item;
 			}),

@@ -607,7 +607,7 @@ class InlineParser {
 		const href = safeHref(dest);
 		if (from !== open) {
 			// An image: never an <img>; a link to it, or its source as text.
-			const alt = plain(label);
+			const alt = plainText(label);
 			const nodes: Inline[] = href
 				? [
 						{
@@ -625,10 +625,14 @@ class InlineParser {
 	}
 }
 
-function plain(c: Inline[]): string {
+export function plainText(c: Inline[]): string {
 	return c
 		.map((n) =>
-			n.t === "text" || n.t === "code" ? n.v : n.t === "br" ? " " : plain(n.c),
+			n.t === "text" || n.t === "code"
+				? n.v
+				: n.t === "br"
+					? " "
+					: plainText(n.c),
 		)
 		.join("");
 }
@@ -735,6 +739,9 @@ function blockDom(b: Block): HTMLElement {
 	}
 }
 
+export const blockNodes = (blocks: Block[]): HTMLElement[] =>
+	blocks.map(blockDom);
+
 /**
  * The assistant text as DOM nodes. If the parser ever throws, the text is
  * shown as typed instead: a message never goes missing.
@@ -750,7 +757,7 @@ export function renderBlocks(text: string): {
 } {
 	try {
 		const blocks = parseMarkdown(text);
-		return { blocks, nodes: blocks.map(blockDom) };
+		return { blocks, nodes: blockNodes(blocks) };
 	} catch {
 		return { blocks: [], nodes: [el("p.md-raw", {}, text)] };
 	}

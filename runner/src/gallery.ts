@@ -55,8 +55,8 @@ function itemOf(v: unknown, characters: ReadonlySet<string>): GalleryItem {
 	const {
 		title,
 		path,
-		rest: { character, frame },
-	} = entryOf(v, ["character", "frame"]);
+		rest: { character, frame, keyword },
+	} = entryOf(v, ["character", "frame", "keyword"]);
 	const item: GalleryItem = { title, path };
 	if (character !== undefined) {
 		if (typeof character !== "string" || !characters.has(character))
@@ -66,6 +66,11 @@ function itemOf(v: unknown, characters: ReadonlySet<string>): GalleryItem {
 		item.character = character;
 	}
 	if (frame !== undefined) item.frame = frameOf(frame, path);
+	if (keyword !== undefined) {
+		if (typeof keyword !== "string" || !keyword.trim())
+			throw new Error("has a keyword that is not a name");
+		item.keyword = keyword.trim();
+	}
 	return item;
 }
 

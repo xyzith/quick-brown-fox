@@ -1,21 +1,20 @@
-import {
-	type CommandBodies,
-	type GalleryCharacter,
-	type GalleryDoc,
-	type GalleryItem,
-	ReadCutOff,
-	type RepoFile,
-	type RepoFilePart,
-	type RepoGallery,
+import type {
+	GalleryCharacter,
+	GalleryDoc,
+	GalleryItem,
+	RepoFile,
+	RepoGallery,
 } from "../../../shared/src/index.ts";
-import { imageSrc, type MovingImage } from "./animation.ts";
 import { copyCodeOnClick } from "./code-copy.ts";
 import type { BrowserConn } from "./conn.ts";
 import { el, showText } from "./dom.ts";
-import { renderMarkdown } from "./markdown.ts";
-import { READ_TIMEOUT_MS, runnerFor } from "./repos.ts";
+import type { KeywordStore } from "./keyword-store.ts";
+import { GLOSSARY } from "./keywords.ts";
+import { renderBlocks } from "./markdown.ts";
+import { itemView, still } from "./repo-picture.ts";
+import { RepoReader } from "./repo-reader.ts";
 import { type RepoSection, repoHref } from "./router.ts";
-import { cutSheet } from "./sheet.ts";
+import { termsOf } from "./term-list.ts";
 import type { ToastFeed } from "./toast-feed.ts";
 
 /** A file that is read into `into`, once its turn comes. */
@@ -64,13 +63,13 @@ const PAGE: Record<
 
 /**
  * <fox-gallery>: a repo's documents, characters or art, or one document or
- * character (FOX-354), read only. The host sets `toasts` and calls `show` for
+ * character (FOX-354), read only. The host sets `toasts` and `keywords` and calls `show` for
  * each route and `close` when none of them is shown.
  */
 export class FoxGallery extends HTMLElement {
 	toasts?: ToastFeed;
+	keywords?: KeywordStore;
 	#built = false;
-	#conn?: BrowserConn;
 	#repo = "";
 	/** The last list read; an item opened from it shows without reading it again. */
 	#gallery?: RepoGallery;
@@ -106,7 +105,6 @@ export class FoxGallery extends HTMLElement {
 	show(conn: BrowserConn, repo: string, section: RepoSection, item?: string) {
 		this.#stop();
 		if (!item || repo !== this.#repo) this.#gallery = undefined;
-		this.#conn = conn;
 		this.#repo = repo;
 		const { title, intro, all } = PAGE[section];
 		showText(this.#title, item ? "" : title);
@@ -114,7 +112,20 @@ export class FoxGallery extends HTMLElement {
 		this.#all.hidden = !item;
 		this.#all.textContent = all;
 		this.#all.href = repoHref(repo, section);
-		void this.#load(section, item, this.#shown.signal);
+		const { signal } = this.#shown;
+		const reader = new RepoReader(conn, repo, {
+			signal,
+			onwait: (waiting) =>
+				showText(
+					this.#status,
+					waiting
+						? "No runner that handles this repo is connected, so this page cannot be read now."
+						: this.#gallery
+							? ""
+							: "Loading…",
+				),
+		});
+		void this.#load(section, item, reader, signal);
 	}
 
 	/** Drops the reads under way and what they filled. */
@@ -133,20 +144,21 @@ export class FoxGallery extends HTMLElement {
 	async #load(
 		section: RepoSection,
 		item: string | undefined,
+		reader: RepoReader,
 		signal: AbortSignal,
 	) {
 		try {
-			this.#gallery ??= await this.#read<RepoGallery, "repo.gallery">(
-				"repo.gallery",
-				{ repo: this.#repo },
-				signal,
-			);
+			this.#gallery ??= await reader.gallery();
 			if (this.#failed) this.toasts?.error("");
 			this.#failed = false;
 			showText(this.#status, "");
-			if (item === undefined) this.#showList(section, this.#gallery, signal);
-			else if (section === "docs") this.#showDoc(item, this.#gallery, signal);
-			else this.#showCharacter(item, this.#gallery, signal);
+			const slots =
+				item === undefined
+					? this.#showList(section, this.#gallery)
+					: section === "docs"
+						? this.#showDoc(item, this.#gallery)
+						: this.#showCharacter(item, this.#gallery);
+			void this.#fill(slots, reader, signal);
 		} catch (e) {
 			if (signal.aborted) return;
 			showText(this.#status, "This page could not be read.");
@@ -155,7 +167,7 @@ export class FoxGallery extends HTMLElement {
 		}
 	}
 
-	#showList(section: RepoSection, gallery: RepoGallery, signal: AbortSignal) {
+	#showList(section: RepoSection, gallery: RepoGallery): Slot[] {
 		const { nodes, slots } = {
 			docs: () => this.#docs(gallery.docs),
 			characters: () => this.#cards(gallery.characters),
@@ -175,7 +187,7 @@ export class FoxGallery extends HTMLElement {
 				: []),
 			...(nodes.length ? nodes : [el("p.sub", {}, PAGE[section].empty)]),
 		);
-		void this.#fill(slots, signal);
+		return slots;
 	}
 
 	#docs(docs: GalleryDoc[]): View {
@@ -229,18 +241,14 @@ export class FoxGallery extends HTMLElement {
 		return { nodes: [el("ul.gallery-cards", {}, ...cards)], slots };
 	}
 
-	#showDoc(
-		path: string,
-		{ docs, characters }: RepoGallery,
-		signal: AbortSignal,
-	) {
+	#showDoc(path: string, { docs, characters }: RepoGallery): Slot[] {
 		const doc = docs.find((d) => d.path === path);
 		if (!doc)
 			return this.#notFound(
 				`Document not found: ${path} is neither under lore/ nor listed in art/gallery.json on the repo's main branch.`,
 			);
 		showText(this.#intro, `${doc.title} · ${path}`);
-		const text = textSlot(path);
+		const text = this.#text(path);
 		const slots = [text];
 		const picture = characters.find((c) => c.lore === path)?.picture;
 		if (picture)
@@ -250,14 +258,10 @@ export class FoxGallery extends HTMLElement {
 				view: (f) => [still(f, "Reference picture")],
 			});
 		this.#body.replaceChildren(...slots.map((s) => s.into).reverse());
-		void this.#fill(slots, signal);
+		return slots;
 	}
 
-	#showCharacter(
-		id: string,
-		{ characters, items }: RepoGallery,
-		signal: AbortSignal,
-	) {
+	#showCharacter(id: string, { characters, items }: RepoGallery): Slot[] {
 		const character = characters.find((c) => c.id === id);
 		if (!character)
 			return this.#notFound(
@@ -265,25 +269,45 @@ export class FoxGallery extends HTMLElement {
 			);
 		const { name, lore, setting, picture } = character;
 		showText(this.#title, name);
-		const texts = [lore, setting].filter((p) => p !== undefined).map(textSlot);
+		const texts = [lore, setting]
+			.filter((p) => p !== undefined)
+			.map((p) => this.#text(p));
 		const { nodes, slots } = figures([
 			...(picture ? [{ title: "Reference picture", path: picture }] : []),
 			...items.filter((i) => i.character === id),
 		]);
 		this.#body.replaceChildren(...nodes, ...texts.map((s) => s.into));
-		void this.#fill([...texts, ...slots], signal);
+		return [...texts, ...slots];
 	}
 
-	#notFound(why: string) {
+	#text(path: string): Slot {
+		return {
+			path,
+			into: el("div.md", {}, el("p.sub", {}, "Loading…")),
+			view: (f) => {
+				const { blocks, nodes } = renderBlocks("text" in f ? f.text : "");
+				const isTerms = (i: number) =>
+					path === GLOSSARY && !!blocks[i] && termsOf(blocks[i]).length > 0;
+				void this.keywords?.mark(
+					nodes.filter((_, i) => !isTerms(i)),
+					this.#repo,
+				);
+				return nodes;
+			},
+		};
+	}
+
+	#notFound(why: string): Slot[] {
 		this.#body.replaceChildren(el("p.bad", {}, why));
+		return [];
 	}
 
 	/** Reads one file at a time; one that fails says so in its place and holds up none of the others. */
-	async #fill(slots: Slot[], signal: AbortSignal) {
+	async #fill(slots: Slot[], reader: RepoReader, signal: AbortSignal) {
 		for (const { path, into, view } of slots) {
 			try {
 				into.replaceChildren(
-					...(await view(await this.#readFile(path, signal))),
+					...(await view(await reader.file(path, this.#gallery?.commit))),
 				);
 			} catch (e) {
 				if (signal.aborted) return;
@@ -293,71 +317,7 @@ export class FoxGallery extends HTMLElement {
 			}
 		}
 	}
-
-	/** In pieces: a sheet or a motion may be too big for one answer. */
-	async #readFile(path: string, signal: AbortSignal): Promise<RepoFile> {
-		let json = "";
-		for (let part = 0, pieces = 1; part < pieces; part++) {
-			const answer = await this.#read<RepoFilePart, "repo.read">(
-				"repo.read",
-				{ repo: this.#repo, path, commit: this.#gallery?.commit, part },
-				signal,
-			);
-			json += answer.piece;
-			pieces = answer.pieces;
-		}
-		return JSON.parse(json) as RepoFile;
-	}
-
-	/**
-	 * Asks the first runner that can answer; with none online, says so and
-	 * asks once one is. Throws once `signal` is aborted.
-	 */
-	async #read<T, K extends "repo.gallery" | "repo.read">(
-		type: K,
-		body: CommandBodies[K],
-		signal: AbortSignal,
-	): Promise<T> {
-		const conn = this.#conn as BrowserConn;
-		for (;;) {
-			signal.throwIfAborted();
-			const runner = runnerFor(conn, this.#repo);
-			if (!runner) {
-				showText(
-					this.#status,
-					"No runner that handles this repo is connected, so this page cannot be read now.",
-				);
-				await new Promise<void>((go) => {
-					const off = conn.onStatus(() => {
-						off();
-						go();
-					});
-				});
-				continue;
-			}
-			showText(this.#status, type === "repo.gallery" ? "Loading…" : "");
-			try {
-				const answer = await conn.read<T, K>(
-					type,
-					body,
-					runner,
-					READ_TIMEOUT_MS,
-				);
-				signal.throwIfAborted();
-				return answer;
-			} catch (e) {
-				// That runner went away: another one, or the wait for one.
-				if (!(e instanceof ReadCutOff)) throw e;
-			}
-		}
-	}
 }
-
-const textSlot = (path: string): Slot => ({
-	path,
-	into: el("div.md", {}, el("p.sub", {}, "Loading…")),
-	view: (f) => renderMarkdown("text" in f ? f.text : ""),
-});
 
 function figures(items: GalleryItem[]): View {
 	if (!items.length) return { nodes: [], slots: [] };
@@ -365,7 +325,7 @@ function figures(items: GalleryItem[]): View {
 		(item): Slot => ({
 			path: item.path,
 			into: el("div.gallery-view", {}, el("p.sub", {}, "Loading…")),
-			view: (f) => itemView(item, f),
+			view: async (f) => [await itemView(item, f, true)],
 		}),
 	);
 	const grid = el(
@@ -376,24 +336,6 @@ function figures(items: GalleryItem[]): View {
 		),
 	);
 	return { nodes: [grid], slots };
-}
-
-async function itemView(
-	{ title, frame }: GalleryItem,
-	file: RepoFile,
-): Promise<Node[]> {
-	if ("motion" in file) return [moving(file, title)];
-	if (frame && "image" in file)
-		return [moving(await cutSheet(imageSrc(file.image), frame), title)];
-	return [still(file, title)];
-}
-
-const moving = (image: MovingImage, alt: string) =>
-	Object.assign(el("fox-animation"), { image, alt, controls: true });
-
-function still(file: RepoFile, alt: string) {
-	if (!("image" in file)) throw new Error("not a picture");
-	return el("img", { src: imageSrc(file.image), alt });
 }
 
 customElements.define("fox-gallery", FoxGallery);

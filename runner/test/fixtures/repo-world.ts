@@ -73,8 +73,11 @@ export interface ListedRepo {
 	config?: unknown;
 }
 
+type HubOptions = Partial<Parameters<typeof startHub>[0]>;
+
 export interface RepoWorld {
 	dir: string;
+	hub?: HubOptions;
 	db: string;
 	http: string;
 	/** The bare canonical copy (git URL of the signed repos). */
@@ -125,6 +128,7 @@ async function bootHub(w: RepoWorld, port = 0) {
 			daily: w.daily,
 			scheduleMs: 100,
 			offlineGraceMs: 0,
+			...w.hub,
 		} as Parameters<typeof startHub>[0],
 		port,
 	);
@@ -175,6 +179,7 @@ export async function repoWorld(
 		seed?: (work: string) => Promise<void>;
 		clone?: string[];
 		importJson?: Repo[];
+		hub?: HubOptions;
 	} = {},
 ): Promise<RepoWorld> {
 	const dir = join(tmp, `w${++n}`);
@@ -225,6 +230,7 @@ export async function repoWorld(
 	}
 	const w = {
 		dir,
+		hub: o.hub,
 		db,
 		up,
 		repos,

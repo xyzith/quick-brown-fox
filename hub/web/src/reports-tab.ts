@@ -10,6 +10,7 @@ import { copyCodeOnClick } from "./code-copy.ts";
 import type { BrowserConn } from "./conn.ts";
 import { el, setText } from "./dom.ts";
 import { formText } from "./form.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import { renderBlocks } from "./markdown.ts";
 import { type Span, termSpan } from "./report-terms.ts";
 import {
@@ -18,6 +19,7 @@ import {
 	reportHref,
 	reportsListHref,
 } from "./router.ts";
+import { termsOf } from "./term-list.ts";
 import { emit } from "./ticket-util.ts";
 import { ToastFeed } from "./toast-feed.ts";
 
@@ -50,10 +52,11 @@ const row = (source: string, name: string) =>
  * <fox-reports>: the Reports tab. `#/reports` goes on to the newest report,
  * `#/reports/list` lists them under the fixed pages, `#/reports/<source>/<name>`
  * shows one, with Ask: a chat (`fox-open-session`) about its full text.
- * The page sets `conn` and calls `show(route)`.
+ * The page sets `conn` and `keywords` and calls `show(route)`.
  */
 export class FoxReports extends HTMLElement {
 	conn!: BrowserConn;
+	keywords!: KeywordStore;
 	readonly #api: Api = api("/admin/api/reports");
 	#built = false;
 	#route: ReportsRoute = { tab: "reports" };
@@ -191,6 +194,11 @@ export class FoxReports extends HTMLElement {
 		const { blocks, nodes } = renderBlocks(text);
 		this.#nodes = nodes;
 		this.#terms = termSpan(blocks);
+		const { from, to } = this.#terms ?? { from: 0, to: 0 };
+		void this.keywords.markReport(
+			nodes.toSpliced(from, to - from),
+			blocks.slice(from, to).flatMap(termsOf),
+		);
 		this.#place();
 		// A box hidden and shown again is scrolled as the last report left it.
 		this.#side.scrollTop = 0;

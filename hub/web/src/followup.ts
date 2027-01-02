@@ -9,6 +9,7 @@ import {
 	ticketRef,
 } from "../../../shared/src/index.ts";
 import { BusyKeys, el, reconcile, request } from "./dom.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { sessionHref, ticketHref } from "./router.ts";
 import "./tag.ts";
@@ -50,6 +51,7 @@ export const FOLLOWUP_STATUS: Record<FollowupStatus, string> = {
  */
 export class FoxFollowup extends HTMLElement {
 	across = false;
+	keywords?: KeywordStore;
 	#view?: FollowupView;
 	/** What is drawn now: a hint that changes nothing here draws nothing. */
 	#drawn = "";
@@ -200,6 +202,8 @@ export class FoxFollowup extends HTMLElement {
 			}
 			n = el("div.md.sub", {}, ...blocks);
 			this.#texts.set(key, n);
+			const repo = this.#view?.origin.repo;
+			if (repo) void this.keywords?.mark([n], repo);
 		}
 		return n;
 	}

@@ -28,8 +28,10 @@ async function writeAll(dir: string, files: RepoFiles) {
 export async function galleryWorld(
 	files: RepoFiles,
 	links: Record<string, string> = {},
+	hub?: RepoWorld["hub"],
 ): Promise<RepoWorld> {
 	const w = await repoWorld({
+		hub,
 		clone: [GALLERY_REPO.path],
 		seed: async (work) => {
 			await writeAll(work, files);

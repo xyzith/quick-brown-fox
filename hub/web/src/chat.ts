@@ -32,6 +32,7 @@ import type { FoxAttach } from "./attach.ts";
 import { fillToolResult, redate, renderItem, thumbs } from "./chat-items.ts";
 import { type CloseReview, closable, stateLabel } from "./close-review.ts";
 import { Composer } from "./composer.ts";
+import type { KeywordStore } from "./keyword-store.ts";
 import "./confirm.ts";
 import { copyCodeOnClick } from "./code-copy.ts";
 import type { FoxConfirm } from "./confirm.ts";
@@ -91,6 +92,8 @@ interface ChatPane {
 	items: HTMLElement;
 	/** Messages this page sent that claude has not echoed yet; last in `items`. */
 	outbox: HTMLElement;
+	/** The listed repo whose keywords are marked, once the list tells it. */
+	repo?: string;
 	/** 等你說話 / Claude 工作中… and the 中斷 button. */
 	status: HTMLElement;
 	statusText: HTMLElement;
@@ -140,6 +143,7 @@ const SILENT_RUNNER_MS = 30_000;
 export class FoxChat extends HTMLElement {
 	conn!: BrowserConn;
 	store!: Store;
+	keywords?: KeywordStore;
 	#repos: readonly Repo[] = [];
 	/** The hub's repo list (新對話 and the session filter). */
 	get repos() {
@@ -1034,7 +1038,12 @@ export class FoxChat extends HTMLElement {
 	}
 
 	#itemNode(c: ChatPane, item: ChatItem): HTMLElement {
-		if (item.kind !== "ask") return renderItem(item);
+		if (item.kind !== "ask") {
+			const node = renderItem(item);
+			if (item.kind === "assistant" && c.repo)
+				void this.keywords?.mark([node], c.repo);
+			return node;
+		}
 		const card = el("fox-ask-card");
 		card.live = this.#running();
 		card.item = item;
@@ -1052,6 +1061,14 @@ export class FoxChat extends HTMLElement {
 		const atBottom = isAtBottom(box);
 		const session = this.#session();
 		const live = session?.running === true;
+		const repo = this.#repos.find((r) => r.path === session?.repo)?.name;
+		if (repo && repo !== c.repo) {
+			c.repo = repo;
+			void this.keywords?.mark(
+				[...box.querySelectorAll(".msg.assistant")],
+				repo,
+			);
+		}
 		for (const item of t.items.slice(this.#rendered))
 			box.insertBefore(this.#itemNode(c, item), c.outbox);
 		this.#rendered = t.items.length;
