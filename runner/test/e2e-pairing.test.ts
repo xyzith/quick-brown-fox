@@ -45,6 +45,7 @@ import {
 	webDirs,
 } from "./fixtures/browser.ts";
 import { startHub, type TestHub } from "./fixtures/hub.ts";
+import { ticketRunning } from "./fixtures/ticket-running.ts";
 import { git, gitRepo, homeIn, sleep, waitFor } from "./fixtures/util.ts";
 
 /** The old per-runner CNs, still in the hub env (they must do nothing). */
@@ -238,10 +239,12 @@ async function toReady(id: number) {
 	);
 }
 const started = (id: number) =>
-	waitFor(() => {
-		const t = tickets.get(id);
-		return t?.status === "running" && t.sessions.at(-1);
-	}, `ticket ${id} running`);
+	ticketRunning(
+		id,
+		() => tickets.get(id),
+		Object.fromEntries([...live].map((r, i) => [`runner ${i + 1}`, logOf(r)])),
+		(t) => t.sessions.at(-1),
+	);
 function settle() {
 	for (const t of tickets.list())
 		if (["ready", "running", "blocked"].includes(t.status))

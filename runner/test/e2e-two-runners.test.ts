@@ -41,6 +41,7 @@ import { loadOrCreateRunnerKey } from "../src/store.ts";
 import { jwt, ownerHeaders } from "./fixtures/access.ts";
 import { buildWeb, closeBrowser, webDirs } from "./fixtures/browser.ts";
 import { connectDevice, startHub, type TestHub } from "./fixtures/hub.ts";
+import { ticketRunning } from "./fixtures/ticket-running.ts";
 import {
 	detailSub,
 	openTicket as openTicketIn,
@@ -193,17 +194,21 @@ async function toReady(id: number) {
  * resolves to it.
  */
 const started = (id: number, not?: string) =>
-	waitFor(async () => {
-		const t = tickets.get(id);
-		const sid = t?.sessions.at(-1);
-		if (t?.status !== "running" || !sid || sid === not) return undefined;
-		const p = t.ranOn === "rho" ? rhoPaths : novaPaths;
-		const out = await readFile(
-			join(p.stateDir, "sessions", sid, "out.jsonl"),
-			"utf8",
-		).catch(() => "");
-		return out && sid;
-	}, `ticket ${id} running`);
+	ticketRunning(
+		id,
+		() => tickets.get(id),
+		{ NOVA: novaLog, Rho: rhoLog },
+		async (t) => {
+			const sid = t.sessions.at(-1);
+			if (!sid || sid === not) return undefined;
+			const p = t.ranOn === "rho" ? rhoPaths : novaPaths;
+			const out = await readFile(
+				join(p.stateDir, "sessions", sid, "out.jsonl"),
+				"utf8",
+			).catch(() => "");
+			return out && sid;
+		},
+	);
 const blocked = (id: number) =>
 	waitFor(() => {
 		const t = tickets.get(id);
@@ -252,10 +257,7 @@ before(async () => {
 			rho: join(tmp, "rho", "work", k),
 		};
 	await gitRepo(dirs.fox.nova);
-	await gitRepo(dirs.fox.rho);
 	await gitRepo(dirs.other.nova);
-	// The Rho's other-repo clone: a git repo with no .fox scripts.
-	await gitRepo(dirs.other.rho);
 	await gitRepo(dirs.old.nova);
 	await gitRepo(dirs.nopi.nova); // listed, but no Rho clone (#46)
 	await gitRepo(dirs.up.nova); // the fox-sync remote both clones point at
@@ -265,8 +267,10 @@ before(async () => {
 	// point at themselves, the Rho's at NOVA's.
 	for (const k of ["fox", "other", "nopi"] as const)
 		git(dirs[k].nova, "remote", "add", "fox-sync", dirs[k].nova);
+	// Cloned, not made alike: two first commits are the same one only when made
+	// within the same second.
 	for (const k of ["fox", "other"] as const)
-		git(dirs[k].rho, "remote", "add", "fox-sync", dirs[k].nova);
+		syncClone(dirs[k].nova, dirs[k].rho);
 	// One entry per repo, the same place under each runner's home.
 	repos = (
 		[

@@ -50,6 +50,7 @@ import {
 	repoTeardown,
 	repoWorld,
 } from "./fixtures/repo-world.ts";
+import { ticketRunning } from "./fixtures/ticket-running.ts";
 import { git, waitFor } from "./fixtures/util.ts";
 
 const NAME = "fresh-app";
@@ -174,9 +175,11 @@ describe("another runner and the created repo (FOX-182)", () => {
 
 		await rrStop(w, "nova");
 		const id = await rrReady(w, "onboarding", r.name);
-		await waitFor(
-			() => rrTicket(w, id).status === "running",
-			`ticket ${id} running`,
+		await ticketRunning(
+			id,
+			() => rrTicket(w, id),
+			w.logs,
+			() => true,
 			30_000,
 		);
 		assert.equal(rrTicket(w, id).ranOn, "rho");

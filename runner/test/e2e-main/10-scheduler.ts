@@ -21,6 +21,7 @@ import { TicketStore } from "../../../hub/src/tickets.ts";
 import { RESUME_TEXT } from "../../src/quota.ts";
 import { ownerHeaders } from "../fixtures/access.ts";
 import type { MainCtx } from "../fixtures/e2e-main.ts";
+import { ticketRunning } from "../fixtures/ticket-running.ts";
 import {
 	button,
 	detailSub,
@@ -120,11 +121,15 @@ export function register(ctx: MainCtx) {
 			);
 		/** The ticket is running; resolves to its newest manager (not `not`). */
 		const started = (id: number, not?: string) =>
-			waitFor(() => {
-				const t = tickets.get(id);
-				const sid = t?.sessions.at(-1);
-				return t?.status === "running" && sid !== not && sid;
-			}, `ticket ${id} running`);
+			ticketRunning(
+				id,
+				() => tickets.get(id),
+				{ runner: ctx.runnerLog },
+				(t) => {
+					const sid = t.sessions.at(-1);
+					return sid !== not && sid;
+				},
+			);
 		const ready = (id: number) =>
 			waitFor(() => {
 				const t = tickets.get(id);

@@ -51,17 +51,21 @@ export function clockProof(at: number): () => boolean {
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Polls `f` every 20ms until it returns something truthy; throws after `ms`. */
+/**
+ * Polls `f` every 20ms until it returns something truthy; throws after `ms`,
+ * naming `what` (a function: worked out then).
+ */
 export async function waitFor<T>(
 	f: () => T | undefined | false | Promise<T | undefined | false>,
-	what: string,
+	what: string | (() => string),
 	ms = 20_000,
 ): Promise<T> {
 	const end = Date.now() + ms;
 	for (;;) {
 		const v = await f();
 		if (v) return v;
-		if (Date.now() > end) throw new Error(`timed out: ${what}`);
+		if (Date.now() > end)
+			throw new Error(`timed out: ${typeof what === "string" ? what : what()}`);
 		await sleep(20);
 	}
 }

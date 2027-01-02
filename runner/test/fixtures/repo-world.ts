@@ -41,6 +41,7 @@ import { jwt, ownerHeaders } from "./access.ts";
 import { buildWeb, openAdmin, pairInPage, webDirs } from "./browser.ts";
 import { finishWithEnv } from "./finish-world.ts";
 import { startHub } from "./hub.ts";
+import { ticketRunning } from "./ticket-running.ts";
 import { git, sleep, waitFor } from "./util.ts";
 
 const FAKE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
@@ -512,10 +513,12 @@ export async function repoSessionHandIn(
 	id: number,
 	file: string,
 ) {
-	const sid = (await waitFor(() => {
-		const t = repoTicket(w, id);
-		return t.status === "running" && t.sessions.at(-1);
-	}, `ticket ${id} running`)) as string;
+	const sid = await ticketRunning(
+		id,
+		() => repoTicket(w, id),
+		{ runner: w.logs },
+		(t) => t.sessions.at(-1),
+	);
 	const out = () =>
 		readFile(join(w.paths.stateDir, "sessions", sid, "out.jsonl"), "utf8")
 			.catch(() => "")
