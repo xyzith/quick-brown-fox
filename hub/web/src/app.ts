@@ -146,6 +146,9 @@ class FoxApp extends HTMLElement {
 			this.#conn.on((m, from) => {
 				if (this.#view === "ready") this.#chat.runnerMsg(m, from);
 			});
+			this.#conn.onMissedState(() => {
+				if (this.#view === "ready") void this.#chat.refresh();
+			});
 			this.#conn.onTicket((id) => {
 				this.#tickets.changed(id);
 				this.#chat.ticketsChanged();

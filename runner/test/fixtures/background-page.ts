@@ -113,9 +113,7 @@ export class BackgroundPage {
 			await sleep(gapMs);
 			this.#set(id, "review");
 			await sleep(gapMs);
-			await this.#w.runner?.broadcast("session.state", {
-				sessionId: this.session,
-			});
+			await this.#w.runner?.tellSession(this.session);
 			await sleep(gapMs);
 		}
 	}

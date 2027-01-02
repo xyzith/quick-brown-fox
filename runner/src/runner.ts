@@ -41,6 +41,7 @@ import {
 	type SessionCommandsRequest,
 	type SessionCreate,
 	type SessionHistoryRequest,
+	type SessionInfo,
 	type SessionInspectRequest,
 	type SessionInterrupt,
 	type SessionMark,
@@ -431,6 +432,7 @@ export class Runner {
 					this.closings.planned.delete(sessionId);
 					void this.weekly.exited(sessionId);
 					void this.broadcast("session.exit", { sessionId, code, signal });
+					void this.tellSession(sessionId);
 					this.#workingChanged();
 				},
 				goesOn: () => this.errorStops.publish(),
@@ -439,7 +441,7 @@ export class Runner {
 				notOpened: (sessionId, reason, again) =>
 					this.errorStops.notOpened(sessionId, reason, again),
 				state: (sessionId) => {
-					void this.broadcast("session.state", { sessionId });
+					void this.tellSession(sessionId);
 					this.#workingChanged();
 				},
 			},
@@ -714,7 +716,7 @@ export class Runner {
 	/**
 	 * Deletes the archived sessions past this runner's retention (FOX-108,
 	 * SessionManager.removeExpired), one cleanup at a time; logs what went
-	 * and hints open pages to reload their list.
+	 * and tells open pages.
 	 */
 	#cleanup(): Promise<void> {
 		const run = async () => {
@@ -728,8 +730,7 @@ export class Runner {
 						? `; removed worktrees ${gone.worktrees.join(", ")}`
 						: ""),
 			);
-			for (const sessionId of gone.sessions)
-				await this.broadcast("session.state", { sessionId });
+			for (const sessionId of gone.sessions) await this.tellSession(sessionId);
 		};
 		this.#cleaning = this.#cleaning
 			.then(run)
@@ -1089,7 +1090,7 @@ export class Runner {
 			case "session.mark": {
 				const { sessionId, marked } = body as SessionMark;
 				await this.sessions.setMarked(sessionId, marked);
-				await this.broadcast("session.state", { sessionId });
+				await this.tellSession(sessionId);
 				return { sessionId };
 			}
 			case "session.inspect":
@@ -1135,14 +1136,7 @@ export class Runner {
 			}
 			case "session.list": {
 				const sessions = await this.sessions.list();
-				// A listed repo as the list has it, the same on every runner.
-				for (const s of sessions) {
-					const r =
-						repoAtDir(s.repo, this.repos.list, this.repos.root) ??
-						repoOfLegacyPath(s.repo, this.repos.list);
-					if (r) s.repo = r.path;
-				}
-				return { sessions };
+				return { sessions: sessions.map((s) => this.#listed(s)) };
 			}
 			case "session.commands": {
 				const { sessionId } = body as SessionCommandsRequest;
@@ -1231,6 +1225,40 @@ export class Runner {
 
 	async broadcast<T extends RunnerType>(type: T, body: RunnerBodies[T]) {
 		this.hub.send({ t: "send", env: await this.#sign(type, body) });
+	}
+
+	/** A listed repo as the list has it, the same on every runner. */
+	#listed(s: SessionInfo): SessionInfo {
+		const r =
+			repoAtDir(s.repo, this.repos.list, this.repos.root) ??
+			repoOfLegacyPath(s.repo, this.repos.list);
+		return r ? { ...s, repo: r.path } : s;
+	}
+
+	#telling: Promise<void> = Promise.resolve();
+	readonly #toTell = new Map<string, Promise<void>>();
+
+	/**
+	 * Sends every page what the session list says about `sessionId` now. One at
+	 * a time, so an older state never arrives after a newer one.
+	 */
+	tellSession(sessionId: string): Promise<void> {
+		const queued = this.#toTell.get(sessionId);
+		if (queued) return queued;
+		this.#telling = this.#telling
+			.then(async () => {
+				this.#toTell.delete(sessionId);
+				const s = await this.sessions.info(sessionId);
+				await this.broadcast("session.state", {
+					sessionId,
+					session: s ? this.#listed(s) : null,
+				});
+			})
+			.catch((e: Error) =>
+				this.log(`session ${sessionId}: state not sent: ${e.message}`),
+			);
+		this.#toTell.set(sessionId, this.#telling);
+		return this.#telling;
 	}
 
 	async #ack(

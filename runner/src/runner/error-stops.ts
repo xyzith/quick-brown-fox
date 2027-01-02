@@ -101,7 +101,7 @@ export class ErrorStops {
 	}
 
 	async #show(sessionId: string) {
-		void this.#r.broadcast("session.state", { sessionId });
+		void this.#r.tellSession(sessionId);
 		// The hub takes a stop only once it has the ticket running.
 		await this.#r.starts.startIdle;
 		this.publish();

@@ -37,8 +37,10 @@ const now = () => performance.timeOrigin + performance.now();
 
 // ---- links ----
 
+type LinkedWorld = Pick<RepoWorld, "http" | "close">;
+
 /** Runs `end` before the world closes, so nothing waits on a dead link. */
-function beforeClose(w: RepoWorld, end: () => unknown) {
+function beforeClose(w: LinkedWorld, end: () => unknown) {
 	const { close } = w;
 	w.close = async () => {
 		await end();
@@ -115,8 +117,9 @@ export class MuteLink {
 	mute = false;
 	/** Reads of the list the runner never saw. */
 	kept = 0;
+	listReads = 0;
 
-	static async start(w: RepoWorld) {
+	static async start(w: LinkedWorld) {
 		const link = new MuteLink();
 		const server = new WebSocketServer({ port: 0, host: HOST });
 		await new Promise((r) => server.once("listening", r));
@@ -132,7 +135,9 @@ export class MuteLink {
 			});
 			hub.on("message", (m: RawData) => {
 				const f = JSON.parse(String(m)) as { env?: { type?: string } };
-				if (link.mute && f.env?.type === "session.list") link.kept++;
+				const list = f.env?.type === "session.list";
+				if (list) link.listReads++;
+				if (link.mute && list) link.kept++;
 				else runner.send(String(m));
 			});
 			hub.on("error", () => {});

@@ -130,7 +130,7 @@ export class SessionClosings {
 				const at = new Date().toISOString();
 				for (const sid of sids)
 					await this.#r.sessions.setArchived(sid, at).then(
-						() => this.#r.broadcast("session.state", { sessionId: sid }),
+						() => this.#r.tellSession(sid),
 						(e: Error) =>
 							failed.push(`archive session ${sid} failed: ${e.message}`),
 					);
@@ -231,8 +231,7 @@ export class SessionClosings {
 					this.#r.sessions.setArchived(s.sessionId, at, s !== self),
 				),
 			);
-			for (const s of group)
-				void this.#r.broadcast("session.state", { sessionId: s.sessionId });
+			for (const s of group) void this.#r.tellSession(s.sessionId);
 		};
 		if (restore) {
 			// Back with it: only the workers archived with it, not those archived alone.

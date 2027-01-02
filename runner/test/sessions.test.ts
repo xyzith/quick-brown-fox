@@ -114,6 +114,13 @@ describe("SessionManager", () => {
 		});
 	});
 
+	test("info says about one session what the list says", async () => {
+		const listed = (await sm.list()).find((s) => s.sessionId === id);
+		assert.ok(listed);
+		assert.deepEqual(await sm.info(id), listed);
+		assert.equal(await sm.info(crypto.randomUUID()), undefined);
+	});
+
 	test("list shows the session with a title, newest first", async () => {
 		const other = await sm.create(tmp, `second ${"long ".repeat(30)}`);
 		await until(() => results(other) === 1);

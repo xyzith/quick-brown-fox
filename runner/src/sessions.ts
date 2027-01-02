@@ -737,6 +737,7 @@ export class SessionManager {
 		}
 		live.busy = true;
 		live.child.stdin?.write(userMessage(prompt, undefined, opts.images));
+		this.#on.state?.(id);
 		return id;
 	}
 
@@ -961,10 +962,12 @@ export class SessionManager {
 			meta.worktree,
 			await this.#squashes(meta.worktree),
 		);
-		if (r.removed && !meta.worktree.removed)
+		if (r.removed && !meta.worktree.removed) {
 			await this.#patchMeta(id, {
 				worktree: { ...meta.worktree, removed: true },
 			});
+			this.#on.state?.(id);
+		}
 		this.#log?.(
 			`close ${id}: worktree ${r.removed ? "removed" : `kept (${r.reason})`}`,
 		);
@@ -1048,6 +1051,7 @@ export class SessionManager {
 		await this.#patchMeta(id, {
 			worktree: { ...meta.worktree, removed: true },
 		});
+		this.#on.state?.(id);
 		this.#log?.(`discard ${id}: worktree and branch removed`);
 	}
 
@@ -1657,80 +1661,86 @@ export class SessionManager {
 		return out;
 	}
 
+	/** What `list()` says about one session; undefined when it is not on disk. */
+	async info(id: string): Promise<SessionInfo | undefined> {
+		// A result's doneAt may still be on its way to disk.
+		await this.#metaWrites.get(id)?.catch(() => {});
+		const meta = await this.#meta(id);
+		if (!meta) return;
+		const live = this.#live.get(id);
+		const st = await stat(join(this.#dir, id, "out.jsonl")).catch(
+			() => undefined,
+		);
+		const doneAt = live
+			? meta.doneAt
+			: ((st && (await this.#untailedDone(id, meta, st))) ?? meta.doneAt);
+		const asks = live ? [...live.pending.keys()] : [];
+		const askId = asks.at(-1);
+		const lastActivity = st?.mtime.toISOString() ?? meta.createdAt;
+		const running = Boolean(live) || this.#settingUp.has(id);
+		// A claude attached again shows it, before it writes anything.
+		const archived =
+			!running && !!meta.archivedAt && meta.archivedAt >= lastActivity;
+		// A question shows its own card instead.
+		const now = Date.now();
+		const activity =
+			live && !asks.length ? live.activity.activity(now) : undefined;
+		const last = live?.lastLine;
+		const backgroundTasks = live?.activity.backgroundTasks;
+		return {
+			sessionId: id,
+			cwd: meta.cwd,
+			repo: meta.concept
+				? ""
+				: (meta.worktree?.repo ?? repoOf(meta) ?? meta.cwd),
+			createdAt: meta.createdAt,
+			lastActivity,
+			...(archived && { archived }),
+			...(archived &&
+				(await this.#archivedAlone(meta)) && { archivedAlone: true }),
+			...(meta.marked && { marked: true }),
+			title: meta.title ?? "",
+			running,
+			...(this.#settingUp.has(id) && { setup: true }),
+			waiting: Boolean(live?.pending.size),
+			busy: Boolean(live?.busy),
+			...(doneAt && { doneAt }),
+			...(meta.stopped && !live?.busy && { stopped: meta.stopped }),
+			...(askId && { askId, asks }),
+			...(meta.manager && { manager: true }),
+			...(meta.planner && { planner: true }),
+			...(meta.parent && { parent: meta.parent }),
+			...(meta.ticket && !meta.parent && { ticket: meta.ticket }),
+			...(isPlain(meta) && {
+				ticketAccess: meta.ticketDrafts ? "granted" : "available",
+			}),
+			...(activity && {
+				activity: {
+					...activity,
+					...(last && {
+						quiet: { seq: last.seq, ms: Math.max(0, now - last.at) },
+					}),
+				},
+			}),
+			...(backgroundTasks && { backgroundTasks }),
+			...(meta.worktree && {
+				worktree: {
+					branch: meta.worktree.branch,
+					base: meta.worktree.base,
+					path: meta.worktree.path,
+					removed: Boolean(meta.worktree.removed),
+				},
+			}),
+		};
+	}
+
 	/** Every session on disk, newest first. */
 	async list(): Promise<SessionInfo[]> {
 		const ids = await readdir(this.#dir).catch(() => [] as string[]);
 		const out: SessionInfo[] = [];
 		for (const id of ids.filter(isSessionId)) {
-			// A result's doneAt may still be on its way to disk.
-			await this.#metaWrites.get(id)?.catch(() => {});
-			const meta = await this.#meta(id);
-			if (!meta) continue;
-			const live = this.#live.get(id);
-			const st = await stat(join(this.#dir, id, "out.jsonl")).catch(
-				() => undefined,
-			);
-			const doneAt = live
-				? meta.doneAt
-				: ((st && (await this.#untailedDone(id, meta, st))) ?? meta.doneAt);
-			const asks = live ? [...live.pending.keys()] : [];
-			const askId = asks.at(-1);
-			const lastActivity = st?.mtime.toISOString() ?? meta.createdAt;
-			const running = Boolean(live) || this.#settingUp.has(id);
-			// A claude attached again shows it, before it writes anything.
-			const archived =
-				!running && !!meta.archivedAt && meta.archivedAt >= lastActivity;
-			// A question shows its own card instead.
-			const now = Date.now();
-			const activity =
-				live && !asks.length ? live.activity.activity(now) : undefined;
-			const last = live?.lastLine;
-			const backgroundTasks = live?.activity.backgroundTasks;
-			out.push({
-				sessionId: id,
-				cwd: meta.cwd,
-				repo: meta.concept
-					? ""
-					: (meta.worktree?.repo ?? repoOf(meta) ?? meta.cwd),
-				createdAt: meta.createdAt,
-				lastActivity,
-				...(archived && { archived }),
-				...(archived &&
-					(await this.#archivedAlone(meta)) && { archivedAlone: true }),
-				...(meta.marked && { marked: true }),
-				title: meta.title ?? "",
-				running,
-				...(this.#settingUp.has(id) && { setup: true }),
-				waiting: Boolean(live?.pending.size),
-				busy: Boolean(live?.busy),
-				...(doneAt && { doneAt }),
-				...(meta.stopped && !live?.busy && { stopped: meta.stopped }),
-				...(askId && { askId, asks }),
-				...(meta.manager && { manager: true }),
-				...(meta.planner && { planner: true }),
-				...(meta.parent && { parent: meta.parent }),
-				...(meta.ticket && !meta.parent && { ticket: meta.ticket }),
-				...(isPlain(meta) && {
-					ticketAccess: meta.ticketDrafts ? "granted" : "available",
-				}),
-				...(activity && {
-					activity: {
-						...activity,
-						...(last && {
-							quiet: { seq: last.seq, ms: Math.max(0, now - last.at) },
-						}),
-					},
-				}),
-				...(backgroundTasks && { backgroundTasks }),
-				...(meta.worktree && {
-					worktree: {
-						branch: meta.worktree.branch,
-						base: meta.worktree.base,
-						path: meta.worktree.path,
-						removed: Boolean(meta.worktree.removed),
-					},
-				}),
-			});
+			const s = await this.info(id);
+			if (s) out.push(s);
 		}
 		const listed = new Set(out.map((s) => s.sessionId));
 		for (const id of this.#tailChecked.keys())

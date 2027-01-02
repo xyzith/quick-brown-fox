@@ -43,6 +43,7 @@ import { lastRepo, refreshRepoSelect, type Store } from "./repos.ts";
 import { navigate, routeHash } from "./router.ts";
 import { fillAgentSelect, fillRunnerSelect } from "./runner-select.ts";
 import { runnerTag } from "./session-list.ts";
+import { withUpdates } from "./session-updates.ts";
 import { ToastFeed } from "./toast-feed.ts";
 import { READ_KEY, ReadMarks, sessionState, type Unread } from "./unread.ts";
 import { type ChatItem, Transcript } from "./view.ts";
@@ -169,8 +170,10 @@ export class FoxChat extends HTMLElement {
 	/** FOX-184: the hub's planning marks, by session id. */
 	#planning: Record<string, PlanningState> = {};
 	#planningApi = api("/admin/api/planning");
-	/** performance.now() when #sessions arrived (for the status line's seconds). */
-	#listAt = 0;
+	/** performance.now() when each of #sessions arrived (for the status line's seconds). */
+	#arrived = new WeakMap<SessionInfo, number>();
+	/** What the runners said since the list read in flight was asked for. */
+	#updates = new Map<string, SessionInfo | null>();
 	/** performance.now() when the open session's runner was last out of reach. */
 	#cutAt = 0;
 	/** The day the chat's times were written for. */
@@ -280,8 +283,7 @@ export class FoxChat extends HTMLElement {
 
 	/** Reload the session list, then fill the open transcript. */
 	refresh(): Promise<void> {
-		// The runner's hints come often (each send, result, started turn):
-		// one list request at a time, and one more if asked meanwhile.
+		// One list request at a time, and one more if asked meanwhile.
 		if (this.#refreshing) {
 			this.#refreshAgain = true;
 			return this.#refreshing;
@@ -336,7 +338,7 @@ export class FoxChat extends HTMLElement {
 					runner,
 					left > 0 ? Math.min(left, LIST_TIMEOUT_MS) : LIST_TIMEOUT_MS,
 				);
-				return r.sessions.map((s) => ({ ...s, runner }));
+				return r.sessions.map((s) => this.#received(s, runner));
 			}),
 		);
 		const sessions: SessionInfo[] = [];
@@ -374,6 +376,24 @@ export class FoxChat extends HTMLElement {
 		return { sessions, error: errors.join("; "), answered, complete };
 	}
 
+	#received(s: SessionInfo, runner: RunnerId): SessionInfo {
+		const mine = { ...s, runner };
+		this.#arrived.set(mine, performance.now());
+		return mine;
+	}
+
+	/** A runner says what its list has for one session now; null = deleted. */
+	#update(id: string, session: SessionInfo | null, from: RunnerId) {
+		if (this.conn.runnerOf(id) !== from) return;
+		const now = session && this.#received(session, from);
+		if (this.#refreshing) this.#updates.set(id, now);
+		// It did not answer the last list read, but it is there.
+		else if (this.#silentSince.has(from)) void this.refresh();
+		this.#sessions = withUpdates(this.#sessions, [[id, now]]);
+		if (id === this.#selected) this.#show();
+		else this.#unreadChanged();
+	}
+
 	/** The hub's {t:"tickets"} hint (FOX-184): a draft may have changed. */
 	ticketsChanged() {
 		void this.#reloadPlanning();
@@ -398,19 +418,23 @@ export class FoxChat extends HTMLElement {
 	async #loadList() {
 		void this.#reloadPlanning();
 		const asked = Date.now();
+		this.#updates.clear();
 		try {
 			const r = await this.#fetchList();
-			this.#sessions = r.sessions;
-			this.#listAt = performance.now();
+			this.#sessions = withUpdates(r.sessions, this.#updates);
 			this.#toasts.failure(r.error);
 			this.#reads ??= new ReadMarks(this.store);
-			this.#reads.sync(r.sessions, r);
+			this.#reads.sync(this.#sessions, r);
 			// No session.exit comes when the runner restarts under claude.
 			const s = this.#session();
 			if (s?.running === false) this.#lostOutgoing(s.sessionId, asked);
 		} catch (e) {
 			this.#toasts.failure((e as Error).message);
 		}
+		this.#show();
+	}
+
+	#show() {
 		this.#markSeen();
 		this.#render();
 		this.#announce();
@@ -555,12 +579,9 @@ export class FoxChat extends HTMLElement {
 			}
 			case "session.exit":
 				this.#lostOutgoing(m.body.sessionId);
-				void this.refresh();
 				return;
-			// The runner's hint that a session's tag or unread state changed.
 			case "session.state":
-			case "session.created":
-				void this.refresh();
+				this.#update(m.body.sessionId, m.body.session, from);
 				return;
 		}
 	}
@@ -700,6 +721,7 @@ export class FoxChat extends HTMLElement {
 	}
 
 	#renderList() {
+		if (!this.#built) return;
 		this.#sessionList.runnerName = (id) => this.conn.nameOf(id);
 		this.#sessionList.planning = this.#planning;
 		this.#sessionList.update(this.#sessions, this.#selected, this.#unread);
@@ -1046,10 +1068,10 @@ export class FoxChat extends HTMLElement {
 		// The transcript says whether a turn runs (a result hides it at once);
 		// the runner's list says what it does and since when.
 		const doing = inTurn && !waiting ? session?.activity : undefined;
-		// Lines written while the runner was out of reach are unknown until the
-		// next list.
-		const current = this.#listAt > this.#cutAt;
-		c.activity.show(doing, this.#listAt, current ? t.nextSeq - 1 : undefined);
+		// Lines written while the runner was out of reach are unknown until it
+		// says what the session does now.
+		const at = (session && this.#arrived.get(session)) ?? 0;
+		c.activity.show(doing, at, at > this.#cutAt ? t.nextSeq - 1 : undefined);
 		c.statusText.hidden = Boolean(doing);
 		const plan = this.#planning[c.sessionId];
 		showText(c.background, backgroundLabel(session?.backgroundTasks));

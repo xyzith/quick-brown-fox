@@ -906,9 +906,9 @@ describe("DeviceConn with two runners (FOX-44)", () => {
 		assert.equal((await auto).ok, true);
 
 		// The Rho names a session first; a later claim by NOVA changes nothing.
-		await from(rho, "session.state", { sessionId: "N2" });
+		await from(rho, "session.state", { sessionId: "N2", session: null });
 		assert.equal(d.runnerOf("N2"), "rho");
-		await from(nova, "session.state", { sessionId: "N2" });
+		await from(nova, "session.state", { sessionId: "N2", session: null });
 		assert.equal(d.runnerOf("N2"), "rho");
 
 		// The hub's cmd.error fails it at once.
@@ -1246,4 +1246,79 @@ test("repo.gallery needs a repo; repo.read takes a commit and a part", () => {
 			false,
 			JSON.stringify(bad),
 		);
+});
+
+test("DeviceConn: a session.state that comes too late is not taken, only told as missed", async () => {
+	const { DeviceConn } = await import("../src/device.ts");
+	const { signEnvelope } = await import("../src/envelope.ts");
+	const nova = await generateSigningKey();
+	const d = new DeviceConn(await generateSigningKey(), [
+		{ id: "nova", pub: nova.pub },
+	]);
+	await d.receive(JSON.stringify(frame({ id: "nova", runnerPub: nova.pub })));
+	let taken = 0;
+	let missed = 0;
+	d.on(() => taken++);
+	d.onMissedState(() => missed++);
+	const receive = async (type: string, ts: number) =>
+		d.receive(
+			JSON.stringify({
+				t: "evt",
+				env: await signEnvelope(
+					nova,
+					type,
+					{ sessionId: "s", session: null },
+					{ ts },
+				),
+			}),
+		);
+	await receive("session.state", Date.now());
+	assert.deepEqual([taken, missed], [1, 0]);
+	await receive("session.state", Date.now() - 120_000);
+	assert.deepEqual([taken, missed], [1, 1]);
+	await receive("session.exit", Date.now() - 120_000);
+	assert.deepEqual([taken, missed], [1, 1]);
+});
+
+test("DeviceConn hands messages on in the order they came, however long each check takes", async (t) => {
+	const { DeviceConn } = await import("../src/device.ts");
+	const { signEnvelope } = await import("../src/envelope.ts");
+	const nova = await generateSigningKey();
+	const d = new DeviceConn(await generateSigningKey(), [
+		{ id: "nova", pub: nova.pub },
+	]);
+	await d.receive(JSON.stringify(frame({ id: "nova", runnerPub: nova.pub })));
+	const order: string[] = [];
+	d.on((m) => order.push(m.id));
+	const raw = async (id: string) =>
+		JSON.stringify({
+			t: "evt",
+			env: await signEnvelope(
+				nova,
+				"session.state",
+				{ sessionId: "s", session: null },
+				{ id },
+			),
+		});
+	const [first, second] = [await raw("first"), await raw("second")];
+	const verify = crypto.subtle.verify.bind(crypto.subtle);
+	let slow = true;
+	t.mock.method(
+		crypto.subtle,
+		"verify",
+		async (...a: Parameters<SubtleCrypto["verify"]>) => {
+			if (slow) {
+				slow = false;
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			return verify(...a);
+		},
+	);
+	const both = [d.receive(first), d.receive(second)];
+	// The hub's own frames do not wait: one left over would undo a disconnect.
+	void d.receive(JSON.stringify({ ...frame(), runners: [] }));
+	assert.deepEqual(d.runners, []);
+	await d.receive(JSON.stringify(frame({ id: "nova", runnerPub: nova.pub })));
+	await Promise.all(both);
+	assert.deepEqual(order, ["first", "second"]);
 });

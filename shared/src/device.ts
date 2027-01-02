@@ -105,6 +105,7 @@ export class DeviceConn {
 	readonly #keys = new Map<string, { kid: string; verifier: Verifier }>();
 	/** Settles once every pinned key's kid is known. */
 	#ready: Promise<void> = Promise.resolve();
+	#received: Promise<void> = Promise.resolve();
 	#send?: (data: string) => void;
 	/** See HubToBrowserFrame runner.pick. */
 	#pick?: RunnerId;
@@ -120,6 +121,7 @@ export class DeviceConn {
 	readonly #ticketListeners = new Set<(id: number) => void>();
 	readonly #runnersListeners = new Set<() => void>();
 	readonly #reposListeners = new Set<() => void>();
+	readonly #missedListeners = new Set<() => void>();
 	readonly #devicesListeners = new Set<() => void>();
 	readonly #conceptsListeners = new Set<() => void>();
 	/** Pending commands by envelope id: who may answer, and the settle. */
@@ -387,7 +389,15 @@ export class DeviceConn {
 			for (const l of this.#conceptsListeners) l();
 			return;
 		}
-		const env = f.env as RunnerMsg;
+		// Signature checks can finish out of order, and a later state must win.
+		const done = this.#received.then(() =>
+			this.#fromRunner(f.env as RunnerMsg),
+		);
+		this.#received = done.catch(() => {});
+		return done;
+	}
+
+	async #fromRunner(env: RunnerMsg) {
 		await this.#ready;
 		let from: RunnerId | undefined;
 		let ok = false;
@@ -406,7 +416,11 @@ export class DeviceConn {
 			const k = r?.runnerPub && this.#keys.get(r.runnerPub);
 			if (r && k) {
 				from = r.id;
-				ok = (await k.verifier.verify(env)).ok;
+				const v = await k.verifier.verify(env);
+				ok = v.ok;
+				// Held back while the page was suspended: too old to take its word.
+				if (!v.ok && v.reason === "stale" && env.type === "session.state")
+					for (const l of this.#missedListeners) l();
 			}
 		}
 		if (!ok || from === undefined) {
@@ -442,6 +456,12 @@ export class DeviceConn {
 	onRunners(l: () => void): () => void {
 		this.#runnersListeners.add(l);
 		return () => this.#runnersListeners.delete(l);
+	}
+
+	/** A session changed, but the message came too late to be trusted (a hint to read the list). */
+	onMissedState(l: () => void): () => void {
+		this.#missedListeners.add(l);
+		return () => this.#missedListeners.delete(l);
 	}
 
 	/** The hub's repo list changed (FOX-128; a hint to reload it). */

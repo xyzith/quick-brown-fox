@@ -613,8 +613,8 @@ export interface RunnerBodies {
 		code: number | null;
 		signal: string | null;
 	};
-	/** Hint: what session.list says about this session changed (busy, waiting, doneAt, setup). */
-	"session.state": { sessionId: string };
+	/** What session.list says about this session now that it changed; null once it is deleted. */
+	"session.state": { sessionId: string; session: SessionInfo | null };
 }
 export type RunnerType = keyof RunnerBodies;
 
