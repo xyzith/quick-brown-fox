@@ -26,7 +26,7 @@ export async function checkMerged(
 	sandbox: Sandbox,
 	top: string,
 	commit: string,
-	o: { name: string; stateDir: string; timeoutMs?: number },
+	o: { name: string; stateDir: string; timeoutMs?: number; drainMs?: number },
 ): Promise<string | undefined> {
 	const dir = join(o.stateDir, "accept-check");
 	await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -44,6 +44,7 @@ export async function checkMerged(
 				...(await sandbox.script(path, [CHECK], scriptEnv(), tmp)),
 				log: `${path}.log`,
 				timeoutMs: o.timeoutMs ?? CHECK_TIMEOUT_MS,
+				drainMs: o.drainMs,
 			}),
 		);
 		if (code === 0) return undefined;

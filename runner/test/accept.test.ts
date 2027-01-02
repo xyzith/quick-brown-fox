@@ -160,7 +160,14 @@ describe("accept: delivery and merge", () => {
 
 	test("the checkout's commit hooks do not run on the squash commit", async () => {
 		const { dir, head } = repo();
-		mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+		const hooks = join(dir, ".git", "hooks");
+		const ran = join(root, `hook-ran${n++}`);
+		mkdirSync(hooks, { recursive: true });
+		// A global core.hooksPath would hide these hooks from git.
+		git(dir, "config", "core.hooksPath", hooks);
+		writeFileSync(join(hooks, "post-merge"), `#!/bin/sh\ntouch ${ran}\n`, {
+			mode: 0o755,
+		});
 		writeFileSync(
 			join(dir, ".git", "hooks", "pre-commit"),
 			"#!/bin/sh\nexit 1\n",
@@ -173,6 +180,7 @@ describe("accept: delivery and merge", () => {
 		chmodSync(join(dir, ".git", "hooks", "prepare-commit-msg"), 0o755);
 		const r = await mergeTicket(input(dir, head));
 		assert.ok(r.ok && !r.already, !r.ok ? r.reason : "");
+		assert.equal(existsSync(ran), false, "the post-merge hook ran");
 		assert.equal(git(dir, "status", "--porcelain"), "");
 		assert.equal(git(dir, "log", "-1", "--format=%s"), "feat: thing");
 	});
@@ -406,6 +414,9 @@ describe("accept with a fox-sync remote (the canonical copy)", () => {
 });
 
 describe("accept: deploy script (FOX-128: the text from the repo settings)", () => {
+	/** For a script that leaves nothing running: its log is whole, however late. */
+	const drainMs = 60_000;
+
 	test("runs with bash in the checkout's top level: exit code, output tail and log", async () => {
 		const { dir } = repo();
 		const logs = join(root, `logs${n++}`);
@@ -414,13 +425,22 @@ describe("accept: deploy script (FOX-128: the text from the repo settings)", () 
 			'echo "deploying $FOX_TICKET in $PWD"\n',
 			9,
 			logs,
+			undefined,
+			drainMs,
 		);
 		assert.ok(good.ok && good.code === 0);
 		assert.match(good.tail, /deploying 9 in /);
 		assert.equal(good.log, join(logs, "deploys", "ticket-9.log"));
 		assert.match(readFileSync(good.log, "utf8"), /deploying 9/);
 
-		const bad = await runDeploy(dir, "echo broke >&2\nexit 3\n", 9, logs);
+		const bad = await runDeploy(
+			dir,
+			"echo broke >&2\nexit 3\n",
+			9,
+			logs,
+			undefined,
+			drainMs,
+		);
 		assert.ok(!bad.ok && bad.code === 3);
 		assert.match(bad.tail, /broke/);
 	});
@@ -458,7 +478,6 @@ describe("accept: deploy script (FOX-128: the text from the repo settings)", () 
 
 	test("all the output is in the log, also what a helper passes on late or what came before a write to /dev/stderr", async () => {
 		const { dir } = repo();
-		const drainMs = 60_000;
 		const r = await runDeploy(
 			dir,
 			`exec > >(all=$(cat); sleep 0.1; echo "$all") 2>&1
@@ -494,13 +513,16 @@ exit 4
 		const { dir } = repo();
 		const r = await runDeploy(
 			dir,
-			`(while :; do echo noise; sleep 0.1; done) &
+			`logged() { until grep -q cause "$FOX_RUNNER_STATE/deploys/ticket-$FOX_TICKET.log"; do sleep 0.05; done; }
+(logged; while :; do echo noise; sleep 0.1; done) &
 echo $! > pid
 echo cause
+logged
 exit 5
 `,
 			9,
 			join(root, `logs${n++}`),
+			60_000,
 		);
 		process.kill(Number(readFileSync(join(dir, "pid"), "utf8")), "SIGKILL");
 		assert.equal(r.code, 5);
@@ -524,6 +546,7 @@ exit 5
 			9,
 			logs,
 			10_000,
+			drainMs,
 		);
 		assert.ok(r.ok);
 		assert.equal(readFileSync(r.log, "utf8"), "first\nlast\n");

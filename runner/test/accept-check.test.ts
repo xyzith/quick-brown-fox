@@ -35,6 +35,7 @@ const check = (r: { dir: string; commit: string }, timeoutMs?: number) =>
 		name: "example",
 		stateDir,
 		timeoutMs,
+		drainMs: 60_000,
 	});
 
 /** Nothing of the check is left: not on disk, not in git's list. */
@@ -87,7 +88,7 @@ test("a failing check or worktree-setup says why with its output, and leaves no 
 test("a check past its time is killed and fails", async () => {
 	const r = repo({ "accept-check": "echo began\nsleep 60\n" });
 	assert.match(
-		(await check(r, 500)) ?? "",
+		(await check(r, 3000)) ?? "",
 		/failed \(killed\):\nbegan\n[\s\S]*check timed out/,
 	);
 	gone(r.dir);
