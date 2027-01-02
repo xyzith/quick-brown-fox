@@ -1104,6 +1104,27 @@ export class SessionManager {
 		return Boolean(pid && claudeAlive(pid, id));
 	}
 
+	/** A claude left alive from before a restart: no runner reads it. */
+	#leftover(meta: Meta): boolean {
+		const { id, pid } = meta;
+		if (this.#live.has(id) || this.#settingUp.has(id)) return false;
+		return Boolean(pid && claudeAlive(pid, id));
+	}
+
+	async isLeftover(id: string): Promise<boolean> {
+		const meta = await this.#meta(id);
+		return meta !== undefined && this.#leftover(meta);
+	}
+
+	/** The sessions with a claude from before a restart → whether it is in a turn. */
+	async leftovers(): Promise<Map<string, boolean>> {
+		const out = new Map<string, boolean>();
+		const ids = await readdir(this.#dir).catch(() => [] as string[]);
+		for (const id of ids.filter(isSessionId))
+			if (await this.isLeftover(id)) out.set(id, await this.#endsMidTurn(id));
+		return out;
+	}
+
 	/** Atomic: a list() reading meta.json meanwhile never sees half of it. */
 	async #writeMeta(meta: Meta) {
 		await writePrivate(
@@ -1677,7 +1698,9 @@ export class SessionManager {
 		const asks = live ? [...live.pending.keys()] : [];
 		const askId = asks.at(-1);
 		const lastActivity = st?.mtime.toISOString() ?? meta.createdAt;
-		const running = Boolean(live) || this.#settingUp.has(id);
+		const leftover = this.#leftover(meta);
+		const running = Boolean(live) || this.#settingUp.has(id) || leftover;
+		const busy = live?.busy || leftover;
 		// A claude attached again shows it, before it writes anything.
 		const archived =
 			!running && !!meta.archivedAt && meta.archivedAt >= lastActivity;
@@ -1703,9 +1726,9 @@ export class SessionManager {
 			running,
 			...(this.#settingUp.has(id) && { setup: true }),
 			waiting: Boolean(live?.pending.size),
-			busy: Boolean(live?.busy),
+			busy,
 			...(doneAt && { doneAt }),
-			...(meta.stopped && !live?.busy && { stopped: meta.stopped }),
+			...(meta.stopped && !busy && { stopped: meta.stopped }),
 			...(askId && { askId, asks }),
 			...(meta.manager && { manager: true }),
 			...(meta.planner && { planner: true }),
@@ -1782,7 +1805,8 @@ export class SessionManager {
 	): Promise<SessionHistory> {
 		// What claude waits on, as of now: later changes reach the page live.
 		const live = before === "end" ? this.#live.get(id) : undefined;
-		const busy = live?.busy === true;
+		const busy =
+			live?.busy === true || (before === "end" && (await this.isLeftover(id)));
 		const waiting = [...(live?.pending.values() ?? [])];
 		// The newest lines, about a page of them, so a long file is not kept.
 		const kept: { seq: number; line: string; size: number; held: boolean }[] =
@@ -1897,7 +1921,7 @@ export class SessionManager {
 			const item: InspectItem = {
 				sessionId: s.sessionId,
 				title: s.title,
-				state: this.state(s.sessionId),
+				state: meta && this.#leftover(meta) ? "busy" : this.state(s.sessionId),
 				...(s.manager && { manager: true }),
 				...(s.planner && { planner: true }),
 				...(s.parent && { parent: s.parent }),
@@ -2203,9 +2227,17 @@ export class SessionManager {
 	 * setup), so there is no turn to go on with.
 	 */
 	async #endsMidTurn(id: string): Promise<boolean> {
+		return (await this.lastTurn(id))?.open === true;
+	}
+
+	/** `open`: no `result` came; `error`: why its last `result` failed. */
+	async lastTurn(
+		id: string,
+	): Promise<{ open: boolean; error?: string } | undefined> {
 		const file = join(this.#dir, id, "out.jsonl");
-		if (!existsSync(file)) return false;
+		if (!existsSync(file)) return undefined;
 		let open = true;
+		let error: string | undefined;
 		const rl = createInterface({
 			input: createReadStream(file),
 			crlfDelay: Number.POSITIVE_INFINITY,
@@ -2213,11 +2245,13 @@ export class SessionManager {
 		for await (const line of rl) {
 			try {
 				const e = JSON.parse(line);
-				if (e?.type === "result") open = false;
-				else if (startsCommand(e) || startsTurn(e)) open = true;
+				if (e?.type === "result") {
+					open = false;
+					error = resultError(e);
+				} else if (startsCommand(e) || startsTurn(e)) open = true;
 			} catch {}
 		}
-		return open;
+		return { open, error: open ? undefined : error };
 	}
 
 	/**

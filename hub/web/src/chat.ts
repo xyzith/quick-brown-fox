@@ -221,6 +221,8 @@ export class FoxChat extends HTMLElement {
 	 * taken back (the runner does not know which page sent what).
 	 */
 	#outgoing = new Map<string, Outgoing>();
+	/** The open session's claude ended: once the chat is caught up, what it never read comes back. */
+	#ended?: { id: string; at: number };
 	#refreshing?: Promise<void>;
 	#refreshAgain = false;
 	/** performance.now() since when each runner has not answered the list. */
@@ -386,6 +388,8 @@ export class FoxChat extends HTMLElement {
 	#update(id: string, session: SessionInfo | null, from: RunnerId) {
 		if (this.conn.runnerOf(id) !== from) return;
 		const now = session && this.#received(session, from);
+		if (id === this.#selected && this.#running() && now?.running === false)
+			this.#ended = { id, at: Date.now() };
 		if (this.#refreshing) this.#updates.set(id, now);
 		// It did not answer the last list read, but it is there.
 		else if (this.#silentSince.has(from)) void this.refresh();
@@ -626,6 +630,11 @@ export class FoxChat extends HTMLElement {
 				else for (const e of h.events) t.add(e.seq, e.event);
 				this.#renderChat();
 				if (opening || !h.more) break;
+			}
+			const ended = this.#ended;
+			if (ended && !this.#again) {
+				this.#ended = undefined;
+				if (ended.id === id) this.#lostOutgoing(id, ended.at);
 			}
 		} catch (e) {
 			this.#readFailed(e);

@@ -80,6 +80,7 @@ import { HUB_WAIT_MS, HubAway, RESTARTING } from "./runner/common.ts";
 import { Control } from "./runner/control.ts";
 import { Deploys } from "./runner/deploys.ts";
 import { ErrorStops } from "./runner/error-stops.ts";
+import { Leftovers } from "./runner/leftovers.ts";
 import { QuotaWatch } from "./runner/quota-watch.ts";
 import { Repos } from "./runner/repos.ts";
 import { SessionClosings } from "./runner/session-closings.ts";
@@ -239,6 +240,7 @@ export class Runner {
 	readonly agents = new AgentLogins(this);
 	readonly quotaWatch = new QuotaWatch(this);
 	readonly errorStops = new ErrorStops(this);
+	readonly leftovers = new Leftovers(this);
 	readonly repos = new Repos(this);
 	readonly starts = new TicketStarts(this);
 	readonly accepts = new Accepts(this);
@@ -467,6 +469,8 @@ export class Runner {
 			);
 			this.#restartTimer.unref();
 		}
+		// Before the cut-off ones: a claude that ends in between is in both, not in neither.
+		await this.leftovers.open();
 		for (const [id, agent] of await this.sessions.cutOffTicketSessions())
 			this.quotaWatch.cutOff.set(id, { agent });
 		await this.shutdown.open();
@@ -658,6 +662,7 @@ export class Runner {
 		clearInterval(this.#quotaTimer);
 		clearInterval(this.#cleanupTimer);
 		clearInterval(this.#testWakeTimer);
+		this.leftovers.stop();
 		for (const a of this.agents.list) {
 			a.probe?.stop();
 			a.watch?.close();

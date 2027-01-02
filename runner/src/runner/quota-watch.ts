@@ -21,6 +21,13 @@ import { SpendMeter, SpendRates, SpentTotal } from "../spend.ts";
 import { HubAway } from "./common.ts";
 import type { Stops } from "./stops.ts";
 
+interface CutOff {
+	agent?: string;
+	asked?: Stops;
+	/** Why a claude from before this start ended, shown if it stays so. */
+	left?: string;
+}
+
 /** Quota gates, what sessions spend, and resuming the turns a limit or a restart cut off. */
 export class QuotaWatch {
 	readonly #r: Runner;
@@ -43,7 +50,7 @@ export class QuotaWatch {
 	 * whose turn died before this start (FOX-185), and those a shutdown
 	 * stopped or cut off (FOX-262) or an update stopped (FOX-416), `asked`.
 	 */
-	readonly cutOff = new Map<string, { agent?: string; asked?: Stops }>();
+	readonly cutOff = new Map<string, CutOff>();
 	/** Rate-limit bookkeeping runs one event at a time, in output order. */
 	#quotaChain: Promise<unknown> = Promise.resolve();
 
@@ -260,6 +267,7 @@ export class QuotaWatch {
 				if (await this.#r.sessions.setupCutOff(id)) continue;
 				if (!c.asked) {
 					this.cutOff.delete(id);
+					if (c.left) this.#r.errorStops.notContinued(id, c.left);
 					continue;
 				}
 			}
@@ -275,6 +283,7 @@ export class QuotaWatch {
 			} catch (e) {
 				if (e instanceof HubAway) return;
 				this.#r.log(`resume ${id} after a restart: ${(e as Error).message}`);
+				if (c.left) this.#r.errorStops.notContinued(id, c.left);
 			}
 			this.cutOff.delete(id);
 			await this.#r.shutdown.wentOn(id);
@@ -285,13 +294,16 @@ export class QuotaWatch {
 	/** False: not decided yet, look again. */
 	async #resumeOneCutOff(
 		sessionId: string,
-		{ agent, asked }: { agent?: string; asked?: Stops },
+		{ agent, asked, left }: CutOff,
 	): Promise<boolean> {
 		const m = await this.#r.sessions.authorizedTicketSession(sessionId);
 		if (!m || !this.#r.used.has(m.authorization)) return true;
 		// Stopped by an error: it stays so once its one time is used (FOX-357).
 		const stop = await this.#r.sessions.stopOf(sessionId);
-		if (stop && !(await this.#r.sessions.mayContinue(sessionId))) return true;
+		if (stop && !(await this.#r.sessions.mayContinue(sessionId))) {
+			if (left) this.#r.errorStops.notContinued(sessionId, left);
+			return true;
+		}
 		// Its test job's end wakes it (testJobs.#wakeTestWait).
 		if (this.#r.testJobs.testWaits.ids.includes(sessionId)) return true;
 		const { ticket } = (await this.#r.ticketCall(

@@ -125,6 +125,8 @@ if (cmd === "pair") {
 		: logged;
 	console.log(formatReport(buildReport(points, usage)));
 } else if (cmd === "serve") {
+	// What the kernel and earlyoom call this process.
+	process.title = "fox-runner";
 	try {
 		process.loadEnvFile(`${paths.configDir}/env`);
 	} catch {}

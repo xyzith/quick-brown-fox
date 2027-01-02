@@ -435,7 +435,7 @@ describe("SessionManager", () => {
 		}
 	});
 
-	test("resume is refused while the old claude process still runs", async () => {
+	test("a claude left from a runner that died: its session is busy, and resume is refused", async () => {
 		const sid = crypto.randomUUID();
 		// Stands in for a claude left over from a runner that died: its argv has the id.
 		const old = spawn(process.execPath, [
@@ -448,6 +448,9 @@ describe("SessionManager", () => {
 			await fakeSession(sid, old.pid, '{"type":"system"}\n');
 			const { sm: sm4 } = manager();
 			await assert.rejects(sm4.send(sid, "hi"), /still running/);
+			const listed = (await sm4.list()).find((s) => s.sessionId === sid);
+			assert.deepEqual([listed?.running, listed?.busy], [true, true]);
+			assert.equal((await sm4.inspect(sid))[0].state, "busy");
 		} finally {
 			old.kill();
 		}

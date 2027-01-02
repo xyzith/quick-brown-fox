@@ -58,6 +58,16 @@ export class ErrorStops {
 		).unref();
 	}
 
+	/**
+	 * A ticket session whose claude outlived a runner restart and then ended
+	 * badly does not go on by itself. Not awaited, as above.
+	 */
+	notContinued(sessionId: string, reason: string) {
+		void this.#notContinued(sessionId, reason).catch((e: Error) =>
+			this.#r.log(`session ${sessionId}: not marked stopped: ${e.message}`),
+		);
+	}
+
 	/** Every stopped ticket session of this runner, told to the hub; again on each connect. */
 	publish() {
 		this.#published = this.#published
@@ -97,6 +107,23 @@ export class ErrorStops {
 			))
 		)
 			return;
+		await this.#show(sessionId);
+	}
+
+	async #notContinued(sessionId: string, reason: string) {
+		const { sessions } = this.#r;
+		// A cancelled ticket's claude is killed too; a hub that is away cannot say.
+		const here = await this.#runningTicket(sessionId).then(
+			(ticket) => ticket !== undefined,
+			() => true,
+		);
+		if (!here || sessions.state(sessionId) !== "exited") return;
+		if (
+			!(await sessions.stopOf(sessionId)) &&
+			!(await sessions.markStopped(sessionId, reason, true))
+		)
+			return;
+		this.#r.log(`session ${sessionId}: stopped, not continued: ${reason}`);
 		await this.#show(sessionId);
 	}
 
