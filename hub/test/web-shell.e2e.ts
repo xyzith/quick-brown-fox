@@ -26,7 +26,8 @@ test("hub/web/src/app.ts is at most 300 lines [FOX-29 AC5]", async () => {
 	assert.ok(lines <= 300, `app.ts has ${lines} lines`);
 	// The chat is not built there any more.
 	assert.doesNotMatch(app, /new Composer|Transcript|session\.send/);
-	assert.match(app, /el\("fox-chat"\)/);
+	assert.match(app, /tabPanes\(\)/);
+	assert.match(await src("panes.ts"), /el\("fox-chat"\)/);
 });
 
 test("fox-chat and fox-ask-card are custom elements, one per file, defined at the end (#29)", async () => {
@@ -54,7 +55,7 @@ test("the 工單 tab is fox-tickets, fox-ticket-list, fox-ticket-detail, fox-tic
 		assert.match(s, new RegExp(`"${tag}": `), `${f}: HTMLElementTagNameMap`);
 		assert.doesNotMatch(s, /innerHTML|outerHTML|insertAdjacentHTML/, f);
 	}
-	assert.match(await src("app.ts"), /el\("fox-tickets"\)/);
+	assert.match(await src("panes.ts"), /el\("fox-tickets"\)/);
 	// No more 「編輯中不重抓」: every hint reloads.
 	assert.doesNotMatch(await src("tickets.ts"), /m === "edit" && [^\n]*return/);
 });

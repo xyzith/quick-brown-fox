@@ -1286,6 +1286,7 @@ describe("manager sessions", () => {
 		cwd: string;
 		argv: string[];
 		foxEnv: Record<string, string>;
+		claudeEnv?: Record<string, string>;
 	};
 	const inits = (evs: { id: string; event: unknown }[], id: string) =>
 		evs
@@ -1356,6 +1357,81 @@ describe("manager sessions", () => {
 		} finally {
 			await second.sm.closeAll();
 		}
+	});
+
+	test("a report chat has only web lookup and the ask-owner tool, new and resumed", async () => {
+		const only = ({ argv, cwd, foxEnv, claudeEnv }: Init) => {
+			const after = (flag: string) => argv[argv.indexOf(flag) + 1];
+			assert.equal(after("--tools"), "WebSearch,WebFetch,AskUserQuestion");
+			assert.equal(after("--setting-sources"), "user");
+			assert.deepEqual(JSON.parse(after("--settings")), {
+				disableAllHooks: true,
+				permissions: { deny: ["Read"] },
+			});
+			assert.equal(claudeEnv?.CLAUDE_CODE_DISABLE_ATTACHMENTS, "1");
+			assert.ok(argv.includes("--strict-mcp-config"));
+			assert.ok(argv.includes("--disable-slash-commands"));
+			const denied = argv.slice(argv.indexOf("--disallowedTools") + 1);
+			assert.ok(
+				denied
+					.slice(
+						0,
+						denied.findIndex((a) => a.startsWith("--")),
+					)
+					.includes("mcp__*"),
+			);
+			for (const flag of ["--add-dir", "--plugin-dir", "--mcp-config"])
+				assert.ok(!argv.includes(flag), flag);
+			assert.deepEqual(foxEnv, {});
+			assert.notEqual(cwd, tmp);
+			return cwd;
+		};
+		const first = manager(100_000);
+		const id = await first.sm.create("/dev/null", "about it", {
+			report: true,
+		});
+		try {
+			await until(() => resultsOf(first.live, id) === 1);
+			const cwd = only(inits(first.live, id)[0]);
+			assert.deepEqual(await readdir(cwd), []);
+			assert.equal((await first.sm.info(id))?.repo, "");
+			assert.equal(await first.sm.takesCommands(id), false);
+			await assert.rejects(
+				first.sm.allowTickets(id, "draft"),
+				/only a plain session/,
+			);
+			await assert.rejects(
+				first.sm.create(tmp, "x", { report: true, planner: true }),
+				/a report chat has no other role/,
+			);
+		} finally {
+			await first.sm.closeAll();
+		}
+		const second = manager(100_000);
+		try {
+			await second.sm.send(id, "again");
+			await until(() => inits(second.live, id).length === 1);
+			const [init] = inits(second.live, id);
+			assert.ok(init.argv.includes("--resume"));
+			only(init);
+		} finally {
+			await second.sm.closeAll();
+		}
+	});
+
+	test("a report chat is refused on a Grok agent, and nothing is made", async () => {
+		const state = join(tmp, "grok-report");
+		const m = new SessionManager(
+			state,
+			{ bin: process.execPath, prefixArgs: [FAKE], kind: "grok" },
+			{ event: () => {}, exit: () => {} },
+			{ sandbox: emptyHomeSandbox() },
+		);
+		await assert.rejects(
+			m.create("/dev/null", "about it", { report: true }),
+			/Grok agent .* only/,
+		);
+		assert.equal(existsSync(state), false);
 	});
 
 	test("the art plugin is one claude can load: its name, and each skill named after its folder (FOX-327)", async () => {

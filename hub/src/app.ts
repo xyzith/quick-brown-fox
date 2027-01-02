@@ -54,6 +54,7 @@ import { DailyError, DailyStore, DailyTimer } from "./daily.ts";
 import { DeviceListError, DeviceListStore } from "./devices.ts";
 import { FAVICON, manifest, THEME_COLOR } from "./manifest.ts";
 import { type Peer, Relay } from "./relay.ts";
+import { listReports, readReport } from "./reports.ts";
 import { listRepos, RepoError, type RepoSource, RepoStore } from "./repos.ts";
 import { RunnerError, RunnerStore } from "./runners.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -111,6 +112,8 @@ export interface AppDeps {
 	plannerUsage?: PlannerUsageStore;
 	/** The owner's concepts (FOX-138; default: empty, in memory). */
 	concepts?: ConceptStore;
+	/** The folder whose subfolders hold the reports (see reports.ts). Default: none, no reports. */
+	reportsDir?: string;
 	/** How often the daily test's and the weekly check's timers look at the clock. Default 30s. */
 	dailyMs?: number;
 	/** The hub clock for scheduling (tests move it). Default Date.now. */
@@ -211,6 +214,7 @@ export function createApp({
 	devices = new DeviceListStore(":memory:"),
 	plannerUsage = new PlannerUsageStore(":memory:"),
 	concepts = new ConceptStore(":memory:"),
+	reportsDir,
 	dailyMs,
 	now,
 	offlineGraceMs: graceMs,
@@ -1021,6 +1025,14 @@ export function createApp({
 	);
 	admin.route("/api/weekly", weeklyApi(weeklyTimer, runners));
 	admin.route("/api/concepts", conceptApi(concepts, relay, tickets));
+	admin.get("/api/reports", async (c) => c.json(await listReports(reportsDir)));
+	admin.get("/api/reports/:source/:name", async (c) => {
+		const { source, name } = c.req.param();
+		const text = await readReport(reportsDir, source, name);
+		return text === undefined
+			? c.json({ error: "No such report" }, 404)
+			: c.json({ text });
+	});
 	admin.get("/api/usage", (c) =>
 		c.json({
 			planners: plannerUsage.list(),

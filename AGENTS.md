@@ -102,6 +102,7 @@ Rules（動到 `paths:` 裡的檔案時自動載入）：
 - `.claude/rules/tickets.md`：planner、工單、runner 順序、開工授權、scheduler、驗收、merge check、fox-sync。
   - 它只是索引（FOX-113），內容按主題拆在 `.claude/rules/tickets-planner.md`、`.claude/rules/tickets-flow.md`、`.claude/rules/tickets-scheduler.md`、`.claude/rules/tickets-accept.md`、`.claude/rules/tickets-daily.md`。
 - `.claude/rules/concepts.md`：Concepts 分頁（還沒要開工的概念）：儲存、API、討論 session 的限制。
+- `.claude/rules/reports.md`：Reports 分頁（外面的程式放在 hub 主機上的日報）：資料夾、API、Ask 對話的限制。
 - `.claude/rules/web.md`：前端規則、modern-web-guidance 指南的用法、hash 路由、Web UI 元件。
 - `.claude/rules/web-chat.md`：對話框與 slash command、中斷／撤回、session 列表、markdown、diff、圖片、未讀、狀態列。
 - `.claude/rules/tests.md`：e2e 測試的組成與瀏覽器測試 fixture。

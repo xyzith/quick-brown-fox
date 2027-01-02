@@ -87,6 +87,20 @@ test("a concept's route is its number; anything else is the list (FOX-138)", () 
 	assert.equal(routeHash({ tab: "concepts" }), "#/concepts");
 });
 
+test("a report's route names its source and file; the tab's button leads to the newest", () => {
+	const r = { tab: "reports", source: "a b/c", name: "2031-01-02" } as const;
+	assert.equal(routeHash(r), "#/reports/a%20b%2Fc/2031-01-02");
+	assert.deepEqual(parseRoute(routeHash(r)), r);
+	const list = parseRoute("#/reports/list");
+	assert.deepEqual(list, { tab: "reports", list: true });
+	assert.equal(routeHash(list), "#/reports/list");
+	const named = { tab: "reports", source: "list", name: "x" } as const;
+	assert.deepEqual(parseRoute(routeHash(named)), named);
+	assert.deepEqual(parseRoute("#/reports/nope"), { tab: "reports" });
+	assert.equal(tabHash(r), "#/reports");
+	assert.equal(tabHash(list), "#/reports");
+});
+
 test("the follow-ups are a page of the Tickets tab, whose button opens the list (FOX-362)", () => {
 	const r = parseRoute("#/tickets/followups");
 	assert.deepEqual(r, { tab: "tickets", followups: true });

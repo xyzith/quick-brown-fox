@@ -94,6 +94,11 @@ export interface SessionCreate {
 	 */
 	triage?: boolean;
 	/**
+	 * A question about a report (shared/src/reports.ts), in an empty folder
+	 * (`cwd` is not used) with only web lookup and AskUserQuestion. No other role.
+	 */
+	report?: boolean;
+	/**
 	 * FOX-138: a discussion of this concept, or of an idea that has none yet.
 	 * It runs in no repo (`cwd` is not used), cannot edit files, and can
 	 * record only that one concept (`fox-runner concept`). Not with
@@ -631,7 +636,8 @@ export interface RunnerBodies {
 }
 export type RunnerType = keyof RunnerBodies;
 
-const MAX_TEXT = 100_000;
+/** Longest text of one message to a session. */
+export const MAX_TEXT = 100_000;
 
 /** A command's images: shape only; what they hold is imageProblem's. */
 function imagesOf(
@@ -758,12 +764,27 @@ const parsers: {
 				return "a triage session is no other kind of session and has no worktree or ticket";
 			body.triage = true;
 		}
+		if (o.report !== undefined && typeof o.report !== "boolean")
+			return "report must be a boolean";
+		if (o.report) {
+			if (
+				o.manager ||
+				o.planner ||
+				o.deployScript ||
+				o.triage ||
+				o.worktree !== undefined ||
+				o.ticket !== undefined
+			)
+				return "a report chat is no other kind of session and has no worktree or ticket";
+			body.report = true;
+		}
 		if (o.concept !== undefined) {
 			if (
 				o.manager ||
 				o.planner ||
 				o.deployScript ||
 				o.triage ||
+				o.report ||
 				o.worktree !== undefined ||
 				o.ticket !== undefined
 			)

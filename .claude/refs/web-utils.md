@@ -118,7 +118,7 @@
 
 - 檔案：`hub/web/src/router.ts`
 - 簽名：`tabHash(r: Route): string`
-- 用途：離開某頁後，再按它的分頁按鈕會回到的 hash；概念與 Follow-ups 回到該分頁的清單（FOX-362）。
+- 用途：離開某頁後，再按它的分頁按鈕會回到的 hash；概念與 Follow-ups 回到該分頁的清單（FOX-362），日報回到 `#/reports`（最新一份）。
 
 ### `followupsHref`
 
@@ -149,6 +149,12 @@
 - 檔案：`hub/web/src/router.ts`
 - 簽名：`conceptHref(id: number): string`
 - 用途：某個概念的連結 hash（`#/concepts/<id>`）。
+
+### `reportHref`、`reportsListHref`
+
+- 檔案：`hub/web/src/router.ts`
+- 簽名：`reportHref(source: string, name: string): string`、`reportsListHref: string`
+- 用途：一份日報或固定頁的網址（FOX-419），以及日報清單的網址（`#/reports` 會轉到最新一份，清單要用這個）。
 
 ### `navigate`
 
@@ -310,7 +316,7 @@
 
 - 檔案：`hub/web/src/back-button.ts`
 - 簽名：`backButton(onclick: () => void): HTMLButtonElement`
-- 用途：回到分頁清單的返回按鈕（FOX-273）：只有左箭頭，「List」在 `aria-label` 與 `title`；只在手機顯示，Repos 分頁則一直顯示（app.css 的 `.back`）。
+- 用途：回到分頁清單的返回按鈕（FOX-273）：只有左箭頭，「List」在 `aria-label` 與 `title`；只在手機顯示，Repos 與 Reports 分頁則一直顯示（app.css 的 `.back`）。
 
 ### `themeButton`
 

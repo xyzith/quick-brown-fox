@@ -80,6 +80,7 @@ export async function startHub(migrations: readonly HubMigration[]) {
 		devices,
 		plannerUsage,
 		concepts,
+		reportsDir: join(homedir(), ".local/state/fox/reports"),
 		repos,
 		hubCommit: () => commit,
 		log: (m) => console.log(m),

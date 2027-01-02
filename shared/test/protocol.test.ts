@@ -151,6 +151,30 @@ describe("parseCommandBody", () => {
 			assert.equal(p({ triage: true, ...other }).ok, false);
 	});
 
+	test("session.create for a question about a report", () => {
+		const p = (extra: object) =>
+			parseCommandBody("session.create", {
+				cwd: ".",
+				prompt: "hi",
+				...extra,
+			});
+		assert.deepEqual(p({ report: true }), {
+			ok: true,
+			body: { cwd: ".", prompt: "hi", report: true },
+		});
+		assert.equal(p({ report: "yes" }).ok, false);
+		for (const other of [
+			{ manager: true },
+			{ planner: true },
+			{ deployScript: true },
+			{ triage: true },
+			{ worktree: {} },
+			{ ticket: 3 },
+			{ concept: {} },
+		])
+			assert.equal(p({ report: true, ...other }).ok, false);
+	});
+
 	test("session.create as a planner", () => {
 		const p = (o: Record<string, unknown>) =>
 			parseCommandBody("session.create", { cwd: "/x", prompt: "hi", ...o });

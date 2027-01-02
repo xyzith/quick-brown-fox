@@ -12,6 +12,7 @@ const TABS: Record<Tab, [label: string, icon: string]> = {
 	usage: ["Usage", "chart-column"],
 	repos: ["Repos", "folder-git-2"],
 	concepts: ["Concepts", "lightbulb"],
+	reports: ["Reports", "newspaper"],
 };
 
 export const TAB_NAMES = Object.keys(TABS) as Tab[];

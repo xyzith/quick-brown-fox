@@ -25,6 +25,7 @@ export * from "./pair.ts";
 export * from "./protocol.ts";
 export * from "./reassign.ts";
 export * from "./repo-config.ts";
+export * from "./reports.ts";
 export * from "./repos.ts";
 export * from "./reservation.ts";
 export * from "./runner-auth.ts";

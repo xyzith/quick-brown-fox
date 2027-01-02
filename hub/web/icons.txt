@@ -16,6 +16,7 @@ lucide:grip-vertical
 lucide:image-plus
 lucide:lightbulb
 lucide:message-square
+lucide:newspaper
 lucide:palette
 lucide:pause
 lucide:play

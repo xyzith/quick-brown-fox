@@ -349,7 +349,7 @@ const init = () => out({
 	),
 	claudeEnv: Object.fromEntries(
 		Object.entries(process.env).filter(([k]) =>
-			/^(CLAUDE_CODE_DISABLE_BACKGROUND_TASKS|BASH_(DEFAULT|MAX)_TIMEOUT_MS|CLAUDE_CODE_AUTO_COMPACT_WINDOW)$/.test(k),
+			/^(CLAUDE_CODE_DISABLE_BACKGROUND_TASKS|BASH_(DEFAULT|MAX)_TIMEOUT_MS|CLAUDE_CODE_AUTO_COMPACT_WINDOW|CLAUDE_CODE_DISABLE_ATTACHMENTS)$/.test(k),
 		),
 	),
 	pid: process.pid,

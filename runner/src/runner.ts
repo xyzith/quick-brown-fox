@@ -1110,6 +1110,7 @@ export class Runner {
 					planConcept,
 					deployScript,
 					triage,
+					report,
 					concept,
 					ticket,
 					images,
@@ -1121,13 +1122,14 @@ export class Runner {
 				// FOX-177: the agent named, else the first; for a ticket see starts.#ticketAgent.
 				const agent = ticket ? undefined : this.agents.agentOrThrow(named).id;
 				// In no repo (FOX-138): nothing to look up, clone or read.
-				if (concept) {
+				if (concept || report) {
 					const sessionId = await this.sessions.create(
 						cwd,
 						outgoingText(prompt),
-						{ title, concept, images, agent },
+						{ title, concept, report, images, agent },
 					);
-					this.log(`session ${sessionId} (concept ${concept.id ?? "idea"})`);
+					const role = concept ? `concept ${concept.id ?? "idea"}` : "report";
+					this.log(`session ${sessionId} (${role})`);
 					return { sessionId };
 				}
 				// The page's cwd is relative to this runner's home (FOX-59).
@@ -1226,7 +1228,11 @@ export class Runner {
 				if (!cwd) throw new Error(`no such session: ${sessionId}`);
 				// Grok has no list of commands to ask for.
 				const agent = this.agents.get(await this.sessions.agentIn(sessionId));
-				if (agent?.kind === "grok") return { commands: [] };
+				if (
+					agent?.kind === "grok" ||
+					!(await this.sessions.takesCommands(sessionId))
+				)
+					return { commands: [] };
 				return { commands: await this.#slash.list(cwd) };
 			}
 			case "runner.autostart": {

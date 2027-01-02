@@ -65,6 +65,7 @@ import {
 	plainRules,
 	plannerPrompt,
 	RUNNER_BIN,
+	reportRules,
 	triageRules,
 	weeklyRules,
 	workerTicketPrompt,
@@ -204,6 +205,8 @@ interface Meta {
 	 * repo `repo`, whose clone here it reads from a scratch dir.
 	 */
 	triage?: { repo: string; repoDir: string };
+	/** Opened with Ask on a report: an empty folder and REPORT_ARGS, resumed too. */
+	report?: true;
 	/**
 	 * Opened in the Concepts tab (FOX-138): the one concept it may record and
 	 * the version it last read; no id until it has recorded its first.
@@ -277,6 +280,7 @@ function isPlain(m: Meta): boolean {
 		m.planner ||
 		m.deployScript ||
 		m.triage ||
+		m.report ||
 		m.concept ||
 		m.parent ||
 		m.ticket
@@ -459,6 +463,23 @@ export const PERMISSION_ARGS = [
 	"Monitor",
 ];
 
+/** Follows PERMISSION_ARGS: the first entry ends its denied tools. `user` settings load the
+ * owner's global instructions; the rest shuts out the MCP, hooks and skills they bring. */
+const REPORT_ARGS = [
+	"mcp__*",
+	"--tools",
+	"WebSearch,WebFetch,AskUserQuestion",
+	"--strict-mcp-config",
+	"--setting-sources",
+	"user",
+	"--disable-slash-commands",
+	"--settings",
+	JSON.stringify({ disableAllHooks: true, permissions: { deny: ["Read"] } }),
+];
+
+/** claude puts a file named as `@path` in a message into the chat, whatever `--tools` says. */
+const REPORT_ENV = { CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
+
 /** A stdin user line; `uuid` names it in claude's command_lifecycle lines and replay. */
 export function userMessage(
 	text: string,
@@ -571,6 +592,8 @@ export class SessionManager {
 			deployScript?: string;
 			/** Triage the followups of this listed repo, cloned at `cwd` (see triageRules). */
 			triage?: string;
+			/** Answer about a report (see reportRules): `cwd` is not used. */
+			report?: boolean;
 			/** Discuss a concept (see conceptRules): `cwd` is not used. */
 			concept?: ConceptRef;
 			/** The manager creating this worker. */
@@ -602,7 +625,7 @@ export class SessionManager {
 		prompt: string,
 		opts: NonNullable<Parameters<SessionManager["create"]>[2]>,
 	): Promise<string> {
-		if (!opts.concept) {
+		if (!opts.concept && !opts.report) {
 			const st = await stat(cwd).catch(() => undefined);
 			if (!st?.isDirectory()) throw new Error(`not a directory: ${cwd}`);
 		}
@@ -645,10 +668,27 @@ export class SessionManager {
 				opts.ticket)
 		)
 			throw new Error("a concept discussion has no other role");
+		if (opts.report) {
+			if (
+				opts.manager ||
+				opts.planner ||
+				opts.deployScript ||
+				opts.triage ||
+				opts.concept ||
+				opts.worktree ||
+				opts.parent ||
+				opts.ticket
+			)
+				throw new Error("a report chat has no other role");
+			if (this.#claudeFor(opts.agent).kind === "grok")
+				throw new Error(
+					"A Grok agent cannot answer about a report: its CLI cannot limit a chat to web lookup only. Use a Claude agent.",
+				);
+		}
 
 		const id = crypto.randomUUID();
 		// These run in a scratch dir of their own; all but a concept
-		// discussion read a project from there.
+		// discussion and a report chat read a project from there.
 		const manager = opts.manager && { repoDir: cwd };
 		const planner = opts.planner && {
 			repoDir: cwd,
@@ -662,7 +702,14 @@ export class SessionManager {
 		const triage = opts.triage
 			? { repo: opts.triage, repoDir: cwd }
 			: undefined;
-		if (manager || planner || deployScript || triage || opts.concept) {
+		if (
+			manager ||
+			planner ||
+			deployScript ||
+			triage ||
+			opts.concept ||
+			opts.report
+		) {
 			const scratch = manager ? this.#managers : this.#planners;
 			cwd = join(scratch, id);
 			await ensurePrivateDir(scratch);
@@ -702,6 +749,7 @@ export class SessionManager {
 			...(deployScript && { deployScript }),
 			...(triage && { triage }),
 			...(opts.concept && { concept: opts.concept }),
+			...(opts.report && { report: true as const }),
 			...(opts.parent && { parent: opts.parent }),
 			...(agent && { agent }),
 			...(opts.ticket && { ticket: opts.ticket }),
@@ -986,7 +1034,7 @@ export class SessionManager {
 		if (!meta) throw new Error(`no such session: ${id}`);
 		if (!isPlain(meta))
 			throw new Error(
-				"only a plain session can be allowed to draft tickets, not a planner, manager, worker, ticket, concept or deploy script session",
+				"only a plain session can be allowed to draft tickets, not a planner, manager, worker, ticket, concept, report or deploy script session",
 			);
 		if (meta.ticketDrafts)
 			throw new Error(`session ${id} may draft tickets already`);
@@ -1383,7 +1431,11 @@ export class SessionManager {
 		);
 		this.#agents.set(id, meta.agent);
 		const claude = this.#claudeFor(meta.agent);
-		const env = { ...childEnv(claude), ...FOREGROUND_ENV };
+		const env = {
+			...childEnv(claude),
+			...FOREGROUND_ENV,
+			...(meta.report && REPORT_ENV),
+		};
 		const extra: string[] = [];
 		const mgr = meta.manager;
 		if (
@@ -1430,6 +1482,7 @@ export class SessionManager {
 			extra.push("--add-dir", repoDir);
 			rules = triageRules(repo, repoDir);
 		} else if (meta.concept) rules = conceptRules();
+		else if (meta.report) rules = reportRules();
 		else if (meta.ticketDrafts)
 			rules = drafterPrompt(meta.worktree?.repo ?? cwd);
 		else if (meta.ticket && meta.parent)
@@ -1464,9 +1517,8 @@ export class SessionManager {
 			plain = plainRules(existsSync(allowed));
 		}
 		// Every session, new or resumed (FOX-50, FOX-327).
+		if (!meta.report) extra.push("--plugin-dir", ART_PLUGIN);
 		extra.push(
-			"--plugin-dir",
-			ART_PLUGIN,
 			"--append-system-prompt",
 			[LANGUAGE_RULE, plain, rules].filter(Boolean).join("\n\n"),
 		);
@@ -1481,6 +1533,7 @@ export class SessionManager {
 			"--replay-user-messages",
 			...PERMISSION_ARGS,
 			...(projectDir(meta) || meta.concept ? EDIT_TOOLS : []),
+			...(meta.report ? REPORT_ARGS : []),
 			...modelArgs(claude.kind ?? "claude", useOf(meta)),
 			...extra,
 			mode === "new" ? "--session-id" : "--resume",
@@ -1715,9 +1768,10 @@ export class SessionManager {
 		return {
 			sessionId: id,
 			cwd: meta.cwd,
-			repo: meta.concept
-				? ""
-				: (meta.worktree?.repo ?? repoOf(meta) ?? meta.cwd),
+			repo:
+				meta.concept || meta.report
+					? ""
+					: (meta.worktree?.repo ?? repoOf(meta) ?? meta.cwd),
 			createdAt: meta.createdAt,
 			lastActivity,
 			...(archived && { archived }),
@@ -2065,6 +2119,11 @@ export class SessionManager {
 		const meta = isSessionId(id) ? await this.#meta(id) : undefined;
 		if (!meta || !isSandboxed(meta)) return meta?.cwd;
 		return meta.worktree?.repo ?? projectDir(meta);
+	}
+
+	/** Whether session `id`'s claude runs slash commands (REPORT_ARGS turns them off). */
+	async takesCommands(id: string): Promise<boolean> {
+		return !(await this.#meta(id))?.report;
 	}
 
 	/** Working directory of a session. */

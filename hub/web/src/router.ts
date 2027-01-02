@@ -4,7 +4,8 @@
  * `#/tickets`, `#/tickets/FOX-<id>`, `#/tickets/followups` (FOX-362), `#/runners`, `#/daily` (FOX-70), `#/usage` (FOX-98),
  * `#/repos`, `#/repos/<name>` (FOX-128) and its `/docs`, `/docs/<path>`,
  * `/characters`, `/characters/<id>`, `/art`, `#/concepts`, `#/concepts/<id>`
- * (FOX-138). `<fox-app>` parses
+ * (FOX-138), `#/reports` (goes on to the newest report), `#/reports/list`,
+ * `#/reports/<source>/<name>`. `<fox-app>` parses
  * `location.hash` and hands the result to the tab; clicks write it back
  * (links are plain `<a href="#/…">`). No hash, or one we do not know, is the
  * 對話 tab. The hub never sees any of it.
@@ -27,6 +28,14 @@ export interface RepoRoute {
 	item?: string;
 }
 
+export interface ReportsRoute {
+	tab: "reports";
+	list?: true;
+	/** The open report: its source, and its date or page name. */
+	source?: string;
+	name?: string;
+}
+
 export type Route =
 	| { tab: "chat"; session?: string; compose?: true }
 	| { tab: "tickets"; ticket?: number; followups?: true }
@@ -34,7 +43,8 @@ export type Route =
 	| { tab: "daily" }
 	| { tab: "usage" }
 	| RepoRoute
-	| { tab: "concepts"; concept?: number };
+	| { tab: "concepts"; concept?: number }
+	| ReportsRoute;
 
 export function parseRoute(hash: string): Route {
 	const parts = hash.replace(/^#\/?/, "").split("/");
@@ -53,6 +63,10 @@ export function parseRoute(hash: string): Route {
 	if (tab === "repos") return repoRoute(arg, rest);
 	if (tab === "concepts")
 		return /^\d+$/.test(arg ?? "") ? { tab, concept: Number(arg) } : { tab };
+	if (tab === "reports") {
+		if (arg && rest[0]) return { tab, source: arg, name: rest[0] };
+		return arg === "list" ? { tab, list: true } : { tab };
+	}
 	if (tab === "runners" || tab === "daily" || tab === "usage") return { tab };
 	if (arg === "new") return { tab: "chat", compose: true };
 	return arg ? { tab: "chat", session: arg } : { tab: "chat" };
@@ -76,6 +90,12 @@ export function routeHash(r: Route): string {
 		].join("/");
 	if (r.tab === "concepts")
 		return r.concept === undefined ? "#/concepts" : `#/concepts/${r.concept}`;
+	if (r.tab === "reports") {
+		if (r.list) return "#/reports/list";
+		return r.source === undefined || r.name === undefined
+			? "#/reports"
+			: `#/reports/${encodeURIComponent(r.source)}/${encodeURIComponent(r.name)}`;
+	}
 	if (r.tab === "tickets" && r.followups) return "#/tickets/followups";
 	if (r.tab === "tickets")
 		return r.ticket === undefined
@@ -89,10 +109,12 @@ export function routeHash(r: Route): string {
 
 /**
  * Where a tab's button goes once `r` was open: back to it, but Concepts, and
- * Tickets after the follow-ups, always to their list.
+ * Tickets after the follow-ups, always to their list, and Reports to the newest.
  */
 export const tabHash = (r: Route): string =>
-	r.tab === "concepts" || (r.tab === "tickets" && r.followups)
+	r.tab === "concepts" ||
+	r.tab === "reports" ||
+	(r.tab === "tickets" && r.followups)
 		? routeHash({ tab: r.tab })
 		: routeHash(r);
 
@@ -120,6 +142,10 @@ export const repoHref = (repo: string, section?: RepoSection, item?: string) =>
 	routeHash({ tab: "repos", repo, section, item });
 export const conceptHref = (id: number) =>
 	routeHash({ tab: "concepts", concept: id });
+
+export const reportsListHref = routeHash({ tab: "reports", list: true });
+export const reportHref = (source: string, name: string) =>
+	routeHash({ tab: "reports", source, name });
 
 /**
  * Go to `hash`: a new history entry, and `hashchange` tells `<fox-app>`.

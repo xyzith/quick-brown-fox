@@ -214,7 +214,8 @@ function fenced(c: ConceptContent, mark: string): string[] {
 	];
 }
 
-const freshMark = () => crypto.randomUUID().slice(0, 8);
+/** What fences a text in a prompt: new each time, so the text cannot contain it. */
+export const freshMark = () => crypto.randomUUID().slice(0, 8);
 
 /**
  * First message of a discussion about `c`. How the session records changes is

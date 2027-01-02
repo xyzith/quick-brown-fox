@@ -8,14 +8,11 @@ import {
 	pairAndSave,
 	savePins,
 } from "./keystore.ts";
-import "./chat.ts";
-import "./concepts-tab.ts";
-import "./daily.ts";
 import { logoButton } from "./logo-button.ts";
 import "./login-expired.ts";
 import "./mascot.ts";
 import "./pair.ts";
-import "./repos-tab.ts";
+import { tabPanes } from "./panes.ts";
 import "./runner-status.ts";
 import { fetchRepos, LS, reloadRepos } from "./repos.ts";
 import {
@@ -26,11 +23,8 @@ import {
 	tabHash,
 } from "./router.ts";
 import type { FoxRunners } from "./runners.ts";
-import "./runners.ts";
 import { TAB_NAMES, type Tab, tabButton } from "./tab-button.ts";
 import { themeButton } from "./theme-button.ts";
-import "./tickets.ts";
-import "./usage.ts";
 
 document.head.append(stylesheet("listbox.css")); // the page's <fox-listbox>es (FOX-92)
 
@@ -61,22 +55,14 @@ class FoxApp extends HTMLElement {
 	#route: Route = readRoute();
 	/** Each tab's last hash, so a tab button goes back to where it was. */
 	#last = new Map<Tab, string>();
-	#runners = el("fox-runners");
 	#pair = el("fox-pair");
-	#chat = el("fox-chat");
 	#tabs = el("nav.tabs");
-	#tickets = el("fox-tickets");
 	#main = el("main");
 	#mascot = el("fox-mascot");
-	#panes = {
-		chat: this.#chat,
-		tickets: this.#tickets,
-		runners: this.#runners,
-		daily: el("fox-daily"),
-		usage: el("fox-usage"),
-		repos: el("fox-repos"),
-		concepts: el("fox-concepts"),
-	};
+	#panes = tabPanes();
+	#chat = this.#panes.chat;
+	#tickets = this.#panes.tickets;
+	#runners = this.#panes.runners;
 
 	constructor() {
 		super();
@@ -124,6 +110,7 @@ class FoxApp extends HTMLElement {
 				onPins: (p) => void savePins(p),
 			});
 			this.#chat.conn = this.#panes.concepts.conn = this.#conn;
+			this.#panes.reports.conn = this.#conn;
 			Object.assign(this.#panes.daily, { key, conn: this.#conn });
 			Object.assign(this.#panes.repos, { key, conn: this.#conn });
 			this.#tickets.conn = this.#runners.conn = this.#conn;
@@ -215,6 +202,7 @@ class FoxApp extends HTMLElement {
 			} else if (r.tab === "tickets") this.#tickets.show(r.ticket, r.followups);
 			else if (r.tab === "repos") this.#panes.repos.show(r);
 			else if (r.tab === "concepts") this.#panes.concepts.show(r.concept);
+			else if (r.tab === "reports") this.#panes.reports.show(r);
 			else void this.#panes[r.tab].load();
 		}
 		this.#renderReady();

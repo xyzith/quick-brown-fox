@@ -233,6 +233,13 @@ FOX-60 依 `.claude/rules/web.md`「前端規則」的 Shadow／light 判準盤�
 - 用途：Concepts 分頁（FOX-138，`#/concepts`、`#/concepts/<id>`）：概念列表（標題、更新時間，最近更新的在前；已封存的在下方收合的 Archived (N)，FOX-203）與 New concept 表單（寫下想法，開一個和 AI 的討論，由它記下概念，FOX-215）；單一概念頁用 markdown 顯示內容，有 Edit（記住打開時的 `rev`，存到已被更新的版本會被拒，打的字留著）、Discuss、Archive／Unarchive、Delete（`fox-confirm`）、Open chat，收合的 Earlier versions（每次儲存前的標題與全文，打開才載入，FOX-235），選 repo、可填這次要做什麼（What to do this time）後 Start planning（不封存），目標清單（`fox-concept-goals`）、參考文件（`fox-concept-refs`，FOX-272）與連到它的工單（編號、標題、狀態，FOX-215）。規則見 `.claude/rules/concepts.md`。
 - 介面：property `conn: BrowserConn`（開 session；收到 `{t:"concepts"}` hint、或概念頁開著時收到工單 hint 就重新載入）、`repos`；event `fox-open-session`（detail 是 session id）；method `show(id?, followups?)`（路由）、`load()`。
 
+### `fox-reports`
+
+- 檔案：`hub/web/src/reports-tab.ts`
+- DOM：light
+- 用途：Reports 分頁（FOX-419，`#/reports`、`#/reports/list`、`#/reports/<來源>/<名稱>`）：清單（固定頁在最上面，日報新的在前）、單一份日報或固定頁（markdown），捲動時一直在上方的 Ask：打開問題框，送出後帶著整份內容開一個新對話；太長時說明原因並留著問題。規則見 `.claude/rules/reports.md`。
+- 介面：property `conn: BrowserConn`（開 session）；event `fox-open-session`（detail 是 session id）；method `show(route)`（路由，每次都重新讀資料夾）、`load()`。
+
 ### `fox-concept-goals`
 
 - 檔案：`hub/web/src/concept-goals.ts`
