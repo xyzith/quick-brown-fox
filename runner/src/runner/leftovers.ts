@@ -29,6 +29,10 @@ export class Leftovers {
 		this.#timer.unref();
 	}
 
+	get size(): number {
+		return this.#left.size;
+	}
+
 	stop() {
 		clearInterval(this.#timer);
 	}
@@ -39,6 +43,7 @@ export class Leftovers {
 				if (await this.#r.sessions.isLeftover(id)) continue;
 				// Two looks may overlap: only one takes it.
 				if (!this.#left.delete(id)) continue;
+				this.#r.workingChanged();
 				if (inTurn) await this.#goOn(id);
 				void this.#r.tellSession(id);
 			} catch (e) {

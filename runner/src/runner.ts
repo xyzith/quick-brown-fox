@@ -279,7 +279,7 @@ export class Runner {
 	#cleaning: Promise<void> = Promise.resolve();
 	stopped = false;
 	#envTimer?: NodeJS.Timeout;
-	/** Sessions working now (SessionManager.working), as last reported. */
+	/** Sessions working now (#workingNow), as last reported. */
 	working = 0;
 	/** This key's pairing code at the hub (runnerKeyCode). */
 	#code = "";
@@ -439,7 +439,7 @@ export class Runner {
 					void this.weekly.exited(sessionId);
 					void this.broadcast("session.exit", { sessionId, code, signal });
 					void this.tellSession(sessionId);
-					this.#workingChanged();
+					this.workingChanged();
 				},
 				goesOn: () => this.errorStops.publish(),
 				notSent: (sessionId, text, reason) =>
@@ -448,7 +448,7 @@ export class Runner {
 					this.errorStops.notOpened(sessionId, reason, again),
 				state: (sessionId) => {
 					void this.tellSession(sessionId);
-					this.#workingChanged();
+					this.workingChanged();
 				},
 			},
 			{
@@ -471,6 +471,7 @@ export class Runner {
 		}
 		// Before the cut-off ones: a claude that ends in between is in both, not in neither.
 		await this.leftovers.open();
+		this.workingChanged();
 		for (const [id, agent] of await this.sessions.cutOffTicketSessions())
 			this.quotaWatch.cutOff.set(id, { agent });
 		await this.shutdown.open();
@@ -562,6 +563,11 @@ export class Runner {
 		this.#followFailed = undefined;
 	}
 
+	/** With the claudes from before a restart; an update does not wait for those. */
+	#workingNow(): number {
+		return this.sessions.working() + this.leftovers.size;
+	}
+
 	/** `sessions` at work, and the other work a stop of this runner would cut off. */
 	#busyWork(sessions: number): number {
 		return (
@@ -615,7 +621,7 @@ export class Runner {
 		const file = join(this.o.paths.stateDir, RESTART_FILE);
 		// Without onRestart nobody would start the new code: never stop.
 		if (this.restarting || !this.o.onRestart) return;
-		this.#workingChanged();
+		this.workingChanged();
 		const wanted = existsSync(file);
 		const target = this.#followDue();
 		if (!wanted && !target) return;
@@ -770,7 +776,7 @@ export class Runner {
 			}),
 			...(this.o.dailyCloud && { dailyCloud: true as const }),
 			...(this.shutdown.preparing && {
-				shutdown: { busy: this.#busyWork(this.sessions.working()) },
+				shutdown: { busy: this.#busyWork(this.#workingNow()) },
 			}),
 			...(update && { update }),
 			claude: this.agents.claudeOf(first),
@@ -819,8 +825,8 @@ export class Runner {
 	 * Report a change in how many sessions work (the card's login asks first,
 	 * FOX-105), or in what the update waits for.
 	 */
-	#workingChanged() {
-		const n = this.sessions.working();
+	workingChanged() {
+		const n = this.#workingNow();
 		if (n === this.working && this.#updateStatus()?.busy === this.#updateSent)
 			return;
 		this.working = n;
