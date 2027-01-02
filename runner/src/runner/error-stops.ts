@@ -152,7 +152,7 @@ export class ErrorStops {
 		const ticket = await this.#runningTicket(sessionId);
 		// Stopped: the next start sets it up again (QuotaWatch.#resumeOneCutOff).
 		if (ticket === undefined || this.#r.stopped) return;
-		if (this.#r.restarting || this.#r.shutdown.preparing)
+		if (this.#r.restarting || this.#r.holding)
 			return this.notOpened(sessionId, reason, again);
 		try {
 			if (!(await again())) return;
@@ -224,7 +224,7 @@ export class ErrorStops {
 			if (ticket.status !== "running" || ticket.ranOn !== this.#r.id)
 				return false;
 			if ((await sessions.ticketSession(m.ticket)) !== sessionId) return false;
-			if (this.#r.stopped || this.#r.restarting || this.#r.shutdown.preparing)
+			if (this.#r.stopped || this.#r.restarting || this.#r.holding)
 				return false;
 			// The owner's own message came first.
 			if (!(await due())) return true;

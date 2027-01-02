@@ -7,6 +7,7 @@ export type RunnerCommand = <
 		| "runner.login"
 		| "runner.autostart"
 		| "runner.shutdown"
+		| "runner.update"
 		| "runner.retention"
 		| "agent.add"
 		| "agent.label"

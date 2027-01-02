@@ -31,6 +31,7 @@ import {
 	type RunnerInstall,
 	type RunnerLogin,
 	type RunnerType,
+	type RunnerUpdate,
 	repoAtDir,
 	repoOfLegacyPath,
 	runnerKeyCode,
@@ -86,6 +87,7 @@ import { Shutdown } from "./runner/shutdown.ts";
 import { TestJobs } from "./runner/test-jobs.ts";
 import { TicketCli } from "./runner/ticket-cli.ts";
 import { TicketStarts } from "./runner/ticket-starts.ts";
+import { Update } from "./runner/update.ts";
 import { UsageReports } from "./runner/usage-reports.ts";
 import { WeeklyChecks } from "./runner/weekly-checks.ts";
 import { WorkerOps } from "./runner/worker-ops.ts";
@@ -217,6 +219,7 @@ const NEW_WORK: ReadonlySet<string> = new Set([
 	"session.allowTickets",
 	"ticket.accept",
 	"repo.init",
+	"runner.update",
 ]);
 
 /** In the state dir: "restart when idle" (a deploy touches it). */
@@ -244,6 +247,7 @@ export class Runner {
 	readonly reports = new UsageReports(this);
 	readonly closings = new SessionClosings(this);
 	readonly shutdown = new Shutdown(this);
+	readonly update = new Update(this);
 	readonly control = new Control(this);
 	readonly ticketCli = new TicketCli(this);
 	readonly workers = new WorkerOps(this);
@@ -466,6 +470,7 @@ export class Runner {
 		for (const [id, agent] of await this.sessions.cutOffTicketSessions())
 			this.quotaWatch.cutOff.set(id, { agent });
 		await this.shutdown.open();
+		await this.update.open();
 		await this.control.listenControl(notBefore);
 		this.hub = new HubClient({
 			url: this.o.hubUrl,
@@ -528,17 +533,70 @@ export class Runner {
 	#hubCommit?: string;
 	/** The runner id the hub paired this runner as (it sets ranOn by it). */
 	#runnerId?: RunnerId;
-	/** A hub commit following failed for, and when: tried again after FOLLOW_RETRY_MS. */
-	#followFailed?: { target: string; at: number };
+	/** A hub commit following failed for, when and why: tried again after FOLLOW_RETRY_MS. */
+	#followFailed?: { target: string; at: number; reason: string };
+	/** `busy` of the update in the last status; undefined: no update then. */
+	#updateSent?: number;
+
+	/** The hub's commit, while it is not this process's and it can follow it. */
+	get behind(): string | undefined {
+		const target = this.#hubCommit;
+		const follows = this.o.app && this.o.onRestart && this.#appCommit;
+		return follows && target !== this.#appCommit ? target : undefined;
+	}
 
 	/** The hub runs other code than this process and following it is due. */
 	#followDue(): string | undefined {
-		const target = this.#hubCommit;
-		if (!this.o.app || !target || !this.#appCommit) return;
-		if (target === this.#appCommit) return;
+		const target = this.behind;
 		const f = this.#followFailed;
-		if (f?.target === target && Date.now() - f.at < FOLLOW_RETRY_MS) return;
+		if (f && f.target === target && Date.now() - f.at < FOLLOW_RETRY_MS) return;
 		return target;
+	}
+
+	/** Forgets a failed follow: due at the next idle moment, not in FOLLOW_RETRY_MS. */
+	followNow() {
+		this.#followFailed = undefined;
+	}
+
+	/** `sessions` at work, and the other work a stop of this runner would cut off. */
+	#busyWork(sessions: number): number {
+		return (
+			sessions +
+			(this.starts.starting ? 1 : 0) +
+			this.accepts.accepting.size +
+			this.testJobs.dailyQueued.size +
+			this.testJobs.running.size +
+			this.deploys.running
+		);
+	}
+
+	/** Everything a restart waits for. */
+	#restartBusy(): number {
+		return this.#busyWork(this.sessions.unfinished()) + this.accepts.checking;
+	}
+
+	/** The update for the card (FOX-416); undefined: at the hub's version. */
+	#updateStatus(): RunnerUpdate | undefined {
+		const target = this.behind;
+		if (!target) return;
+		const f = this.#followFailed;
+		return {
+			busy: this.#restartBusy(),
+			...(this.update.pausing && { pausing: true as const }),
+			...(f?.target === target && { failed: f.reason }),
+		};
+	}
+
+	/** Asked to stop work, for a shutdown or an update: nothing is resumed or begun by itself. */
+	get holding(): boolean {
+		return this.shutdown.preparing || this.update.pausing;
+	}
+
+	/** The pause for an update is over without one: everything goes on here. */
+	async #endUpdate() {
+		await this.update.end();
+		this.sendStatus();
+		if (this.quotaWatch.cutOff.size) this.quotaWatch.look();
 	}
 
 	/**
@@ -553,27 +611,28 @@ export class Runner {
 		const file = join(this.o.paths.stateDir, RESTART_FILE);
 		// Without onRestart nobody would start the new code: never stop.
 		if (this.restarting || !this.o.onRestart) return;
+		this.#workingChanged();
 		const wanted = existsSync(file);
 		const target = this.#followDue();
 		if (!wanted && !target) return;
-		const busy = () =>
-			this.shutdown.busyWork() > 0 ||
-			this.accepts.checking > 0 ||
-			this.sessions.anyBusy();
+		const busy = () => this.#restartBusy() > 0;
 		if (busy()) return;
 		this.restarting = true;
 		// The hub runs newer code (FOX-68): this checkout goes there first,
 		// only between turns, as the restart itself.
 		if (target && this.o.app) {
 			const r = await followHub(this.o.app.dir, target);
-			if (r.ok) this.log(`following the hub: ${r.note}`);
-			else {
-				this.#followFailed = { target, at: Date.now() };
+			if (r.ok) {
+				this.followNow();
+				this.log(`following the hub: ${r.note}`);
+			} else {
+				this.#followFailed = { target, at: Date.now(), reason: r.reason };
 				this.log(`not following the hub's ${target.slice(0, 8)}: ${r.reason}`);
 			}
 			// A turn may have begun meanwhile: next round (the move is done).
 			if ((!r.ok && !wanted) || busy()) {
 				this.restarting = false;
+				if (!r.ok) await this.#endUpdate();
 				return;
 			}
 		}
@@ -674,6 +733,8 @@ export class Runner {
 	sendStatus() {
 		this.quotaWatch.markSent();
 		this.agents.markSent();
+		const update = this.#updateStatus();
+		this.#updateSent = update?.busy;
 		const first = this.agents.get();
 		// Pressed order is queue order: an earlier one of its repo is before it.
 		const accepts = [...this.accepts.accepting];
@@ -704,8 +765,9 @@ export class Runner {
 			}),
 			...(this.o.dailyCloud && { dailyCloud: true as const }),
 			...(this.shutdown.preparing && {
-				shutdown: { busy: this.shutdown.busyWork() },
+				shutdown: { busy: this.#busyWork(this.sessions.working()) },
 			}),
+			...(update && { update }),
 			claude: this.agents.claudeOf(first),
 			install: this.install,
 			...(this.#updater?.version && { claudeVersion: this.#updater.version }),
@@ -743,10 +805,19 @@ export class Runner {
 		if (this.hub && !this.stopped) this.sendStatus();
 	}
 
-	/** Report a change in how many sessions work (the card's login asks first, FOX-105). */
+	/** What a shutdown or an update waits for changed; no status is sent for it otherwise. */
+	busyChanged() {
+		if (this.shutdown.preparing || this.behind) this.statusChanged();
+	}
+
+	/**
+	 * Report a change in how many sessions work (the card's login asks first,
+	 * FOX-105), or in what the update waits for.
+	 */
 	#workingChanged() {
 		const n = this.sessions.working();
-		if (n === this.working) return;
+		if (n === this.working && this.#updateStatus()?.busy === this.#updateSent)
+			return;
 		this.working = n;
 		this.statusChanged();
 	}
@@ -864,13 +935,16 @@ export class Runner {
 		);
 		this.#runnerId = id;
 		this.#hubCommit = hubCommit;
+		// The hub went back to this runner's version: nothing to pause for.
+		if (this.update.pausing && !this.behind) void this.#endUpdate();
+		// Before maybeRestart, which then has no change to send again.
+		this.sendStatus();
 		if (this.#followDue()) {
 			this.log(
 				`hub runs ${hubCommit?.slice(0, 8)}, this runner ${this.#appCommit?.slice(0, 8)}: following once idle`,
 			);
 			void this.maybeRestart();
 		}
-		this.sendStatus();
 		// FOX-122: the hub ends the jobs it sent an earlier process of this
 		// runner (or this one, lost on the way) that are not running here.
 		this.ticketCall(undefined, "runner", "test.running", {
@@ -1148,6 +1222,7 @@ export class Runner {
 				const { on } = body as AutoStartSet;
 				if (on) {
 					await this.shutdown.end();
+					await this.update.end(true);
 					this.#migrationPaused = false;
 				} else await this.settings.set({ autoStart: false });
 				this.log(`auto-start ${on ? "on" : "paused"}`);
@@ -1157,6 +1232,9 @@ export class Runner {
 			}
 			case "runner.shutdown":
 				await this.shutdown.prepare();
+				return {};
+			case "runner.update":
+				await this.update.pause();
 				return {};
 			case "runner.retention": {
 				const { days } = body as RetentionSet;

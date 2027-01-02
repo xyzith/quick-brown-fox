@@ -64,6 +64,10 @@ export const ERROR_TEXT =
 export const SHUTDOWN_TEXT = `This machine is shutting down soon. Finish only the step you are in the middle of, then stop: start no new step and no new subagent. Before you stop, record with "$FOX_RUNNER_BIN" ticket progress how far you got, what the next step is and the results your subagents have reported so far. Then end your turn; leave the ticket as it is (no blocker, no status change). You will get a message when it is time to go on.`;
 /** To the same sessions, and those the shutdown cut off, once the machine is back or the shutdown is called off. */
 export const GO_ON_TEXT = `The shutdown is over (or was called off): go on with your ticket. Commands and subagents that were running may have stopped without finishing. First read your last progress note ("$FOX_RUNNER_BIN" ticket show with your ticket's number) and check the current state (git status, the files), then continue from the next step.`;
+/** To a ticket session mid-turn when the owner pauses it so the runner can update (FOX-416). */
+export const UPDATE_TEXT = `The runner needs to update itself and is waiting for the running tickets to pause. Finish only the step you are in the middle of, then stop: start no new step and no new subagent. Before you stop, record with "$FOX_RUNNER_BIN" ticket progress how far you got, what the next step is and the results your subagents have reported so far. Then end your turn; leave the ticket as it is (no blocker, no status change). You will get a message when it is time to go on.`;
+/** To the same sessions once the runner has updated, or the update was refused or called off. */
+export const UPDATED_TEXT = `The pause for the runner's update is over: go on with your ticket. First read your last progress note ("$FOX_RUNNER_BIN" ticket show with your ticket's number) and check the current state (git status, the files), then continue from the next step.`;
 
 const num = (v: unknown) =>
 	typeof v === "number" && Number.isFinite(v) ? v : undefined;

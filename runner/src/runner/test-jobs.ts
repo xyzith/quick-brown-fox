@@ -74,7 +74,7 @@ export class TestJobs {
 			return this.#r.log(`daily test of ${repo}: ${NO_CLOUD}`);
 		if (this.#r.restarting || this.dailyQueued.has(repo)) return;
 		this.dailyQueued.add(repo);
-		this.#r.shutdown.busyChanged();
+		this.#r.busyChanged();
 		const job = async () => {
 			// The hub picks the cloud's runner without knowing its clones.
 			const clone = cloud && (await this.#r.repos.cloneProblem(repo));
@@ -107,7 +107,7 @@ export class TestJobs {
 			)
 			.finally(() => {
 				this.dailyQueued.delete(repo);
-				this.#r.shutdown.busyChanged();
+				this.#r.busyChanged();
 				void this.#r.maybeRestart();
 			});
 	}
@@ -163,7 +163,7 @@ export class TestJobs {
 	 */
 	async testJob(f: TestJobFrame) {
 		this.running.add(f.job);
-		this.#r.shutdown.busyChanged();
+		this.#r.busyChanged();
 		let answer: Record<string, unknown>;
 		try {
 			const problem = await this.#testJobProblem(f);
@@ -221,7 +221,7 @@ export class TestJobs {
 			);
 		} finally {
 			this.running.delete(f.job);
-			this.#r.shutdown.busyChanged();
+			this.#r.busyChanged();
 			void this.#r.maybeRestart();
 		}
 	}
@@ -267,6 +267,7 @@ export class TestJobs {
 			return "this runner is restarting";
 		if (this.#r.shutdown.preparing)
 			return "this runner's machine is about to shut down";
+		if (this.#r.update.pausing) return "this runner is about to update";
 		if (!repoByName(f.repo, this.#r.repos.list))
 			return `${f.repo} is not on this runner's repo list`;
 		return this.#r.repos.cloneProblem(f.repo);
@@ -413,7 +414,7 @@ export class TestJobs {
 	 */
 	async wakeTestWaits() {
 		if (this.#wakingTests || this.#r.stopped || !this.#r.hub.connected) return;
-		if (this.#r.shutdown.preparing) return;
+		if (this.#r.holding) return;
 		this.#wakingTests = true;
 		try {
 			for (const id of this.testWaits.ids) await this.#wakeTestWait(id);

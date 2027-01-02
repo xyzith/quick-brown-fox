@@ -602,6 +602,7 @@ export class FoxRunners extends HTMLElement {
 			online,
 			...(online && r?.autoStart !== undefined && { autoStart: r.autoStart }),
 			...(online && r?.shutdown && { shutdown: r.shutdown }),
+			...(online && r?.update && { update: r.update }),
 			agents: r?.agents ?? [],
 			...(online && r?.install && { install: r.install }),
 			...(r?.claudeVersion && { claudeVersion: r.claudeVersion }),

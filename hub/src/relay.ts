@@ -38,6 +38,7 @@ import {
 	type RunnerSettings,
 	type RunnerShutdown,
 	type RunnerState,
+	type RunnerUpdate,
 	type RunnerView,
 	repoOfCwd,
 	repoOffText,
@@ -124,6 +125,8 @@ interface Conn {
 	dailyCloud?: true;
 	/** It prepares for a shutdown of its machine (status frame, FOX-262). */
 	shutdown?: RunnerShutdown;
+	/** It runs an older version than this hub (status frame, FOX-416). */
+	update?: RunnerUpdate;
 	/** Its claude login and work (status frame, FOX-105). */
 	claude?: RunnerClaude;
 	/** Its claude config dir and repo root (status frame, FOX-107). */
@@ -150,6 +153,7 @@ function schedulingKey(c: Conn): string {
 	return JSON.stringify([
 		c.autoStart,
 		Boolean(c.shutdown), // not its count
+		Boolean(c.update?.pausing),
 		gate(c.quota),
 		c.env,
 		c.claude?.account,
@@ -347,6 +351,7 @@ export class Relay {
 				c.acceptQueued = f.acceptQueued;
 				c.dailyCloud = f.dailyCloud;
 				c.shutdown = f.shutdown;
+				c.update = f.update;
 				c.claude = f.claude;
 				c.install = f.install;
 				c.claudeVersion = f.claudeVersion;
@@ -374,6 +379,7 @@ export class Relay {
 			c.acceptQueued = f.acceptQueued;
 			c.dailyCloud = f.dailyCloud;
 			c.shutdown = f.shutdown;
+			c.update = f.update;
 			c.claude = f.claude;
 			c.install = f.install;
 			c.claudeVersion = f.claudeVersion;
@@ -1009,7 +1015,7 @@ export class Relay {
 	/** Online and not about to be shut down (FOX-262). */
 	#staysUp(id: RunnerId): boolean {
 		const c = this.#live.get(id);
-		return c !== undefined && !c.shutdown;
+		return c !== undefined && !c.shutdown && !c.update?.pausing;
 	}
 
 	/** It may get test jobs: it stays up and can sandbox them (FOX-316). */
@@ -1310,6 +1316,7 @@ export class Relay {
 				...(c?.accepting && { accepting: c.accepting }),
 				...(c?.acceptQueued && { acceptQueued: c.acceptQueued }),
 				...(c?.shutdown && { shutdown: c.shutdown }),
+				...(c?.update && { update: c.update }),
 				...(this.sendsToCloud(r.id) && { dailyCloud: true as const }),
 				...(claude && { claude }),
 				...(c?.install && { install: c.install }),

@@ -822,23 +822,23 @@ describe("questions (can_use_tool)", () => {
 		}
 	});
 
-	test("anyBusy: a turn claude starts by itself (no message) counts, and so do its background tasks", async () => {
+	test("unfinished: a turn claude starts by itself (no message) counts, and so do its background tasks", async () => {
 		const { sm: q, live: evs } = manager();
 		try {
 			await q.create(tmp, "SELF 300");
 			await until(() => resultText(evs as unknown as Ev[]).length === 1);
-			assert.equal(q.anyBusy(), false, "between turns");
+			assert.equal(q.unfinished(), 0, "between turns");
 			// The self-started turn: init, 300ms, result.
-			await until(() => q.anyBusy());
+			await until(() => q.unfinished() > 0);
 			assert.equal(resultText(evs as unknown as Ev[]).length, 1);
 			await until(() => resultText(evs as unknown as Ev[]).length === 2);
-			assert.equal(q.anyBusy(), false);
+			assert.equal(q.unfinished(), 0);
 
 			await q.create(tmp, "BG 300");
 			await until(() => resultText(evs as unknown as Ev[]).length === 3);
-			assert.equal(q.anyBusy(), true, "a background task still runs");
+			assert.equal(q.unfinished(), 1, "a background task still runs");
 			await until(() => resultText(evs as unknown as Ev[]).length === 4);
-			assert.equal(q.anyBusy(), false);
+			assert.equal(q.unfinished(), 0);
 		} finally {
 			await q.closeAll();
 		}
@@ -877,13 +877,13 @@ describe("questions (can_use_tool)", () => {
 		}
 	});
 
-	test("anyBusy: true while a turn is in flight, false once it ended", async () => {
+	test("unfinished: counts a turn in flight until it ended", async () => {
 		const { sm: q, live: evs } = manager();
 		try {
 			await q.create(tmp, "SLEEP 400");
-			assert.equal(q.anyBusy(), true);
+			assert.equal(q.unfinished(), 1);
 			await until(() => resultText(evs as unknown as Ev[]).length === 1);
-			assert.equal(q.anyBusy(), false);
+			assert.equal(q.unfinished(), 0);
 		} finally {
 			await q.closeAll();
 		}

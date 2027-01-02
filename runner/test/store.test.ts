@@ -118,4 +118,25 @@ describe("runner state", () => {
 		);
 		assert.deepEqual((await SettingsStore.open(d)).value, plain);
 	});
+
+	test("a pause for an update is kept across restarts until cleared, with the auto-start from before; a malformed one is dropped (FOX-416)", async () => {
+		const d = await dir();
+		const s = await SettingsStore.open(d);
+		const update = { autoStart: true, sessions: ["s1"] };
+		await s.set({ autoStart: false, update, goOnUpdated: ["s2"] });
+		assert.deepEqual((await SettingsStore.open(d)).value, {
+			autoStart: false,
+			retentionDays: 30,
+			update,
+			goOnUpdated: ["s2"],
+		});
+		await s.set({ autoStart: true, update: undefined, goOnUpdated: undefined });
+		const plain = { autoStart: true, retentionDays: 30 };
+		assert.deepEqual((await SettingsStore.open(d)).value, plain);
+		await writeFile(
+			join(d, "settings.json"),
+			JSON.stringify({ update: { sessions: ["s1"] }, goOnUpdated: [1] }),
+		);
+		assert.deepEqual((await SettingsStore.open(d)).value, plain);
+	});
 });

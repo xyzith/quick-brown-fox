@@ -155,7 +155,7 @@ export class Deploys {
 		if (this.#r.restarting || this.#r.stopped) return;
 		this.#jobs.set(f.job, undefined);
 		this.running++;
-		this.#r.shutdown.busyChanged();
+		this.#r.busyChanged();
 		const name = `deploy ${f.job} (${ticketRef(f.ticket)}, ${f.repo})`;
 		try {
 			void this.#answer(f).catch(() => {});
@@ -175,7 +175,7 @@ export class Deploys {
 			this.#r.log(`${name}: outcome not sent: ${(e as Error).message}`);
 		} finally {
 			this.running--;
-			this.#r.shutdown.busyChanged();
+			this.#r.busyChanged();
 			void this.#r.maybeRestart();
 		}
 	}

@@ -593,6 +593,12 @@ export interface CommandBodies {
 	 * sessions mid-turn are asked to stop. `runner.autostart {on: true}` ends it.
 	 */
 	"runner.shutdown": Record<string, never>;
+	/**
+	 * Pause for the update to the hub's version (FOX-416): no new work, and
+	 * ticket sessions stop at their step; once idle it updates, restarts and
+	 * goes on by itself. `runner.autostart {on: true}` before that ends it.
+	 */
+	"runner.update": Record<string, never>;
 	"runner.login": RunnerLogin;
 	"runner.retention": RetentionSet;
 	"repo.init": RepoInit;
@@ -897,6 +903,7 @@ const parsers: {
 			? { on: o.on }
 			: "runner.autostart needs on (boolean)",
 	"runner.shutdown": () => ({}),
+	"runner.update": () => ({}),
 	"runner.retention": (o) =>
 		isRetentionDays(o.days)
 			? { days: o.days }

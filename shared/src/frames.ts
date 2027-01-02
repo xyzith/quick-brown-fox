@@ -134,6 +134,8 @@ export type RunnerStatusFrame = {
 	dailyCloud?: true;
 	/** Set while it prepares for its machine's shutdown (FOX-262). */
 	shutdown?: RunnerShutdown;
+	/** Set while it runs an older version than the hub (FOX-416). */
+	update?: RunnerUpdate;
 	/** Its claude login and work (FOX-105, the Runner tab's card). */
 	claude?: RunnerClaude;
 	/** Its claude config dir and repo root (FOX-107, shown only). */
@@ -162,6 +164,30 @@ function shutdownOf(v: unknown): RunnerShutdown | undefined {
 	return Number.isSafeInteger(busy) && (busy as number) >= 0
 		? { busy: busy as number }
 		: undefined;
+}
+
+/**
+ * A runner that has not followed the hub's version yet (FOX-416): `busy` =
+ * everything it waits for before it updates, 0 = it updates now; `pausing` =
+ * the owner had it pause for the update; `failed` = why the last try was
+ * refused (never together with `pausing`).
+ */
+export interface RunnerUpdate {
+	busy: number;
+	pausing?: true;
+	failed?: string;
+}
+
+const MAX_UPDATE_REASON = 500;
+
+function updateOf(v: unknown): RunnerUpdate | undefined {
+	const busy = shutdownOf(v);
+	if (!busy) return;
+	const { pausing, failed } = v as RunnerUpdate;
+	if (pausing === true) return { ...busy, pausing };
+	return typeof failed === "string" && failed
+		? { ...busy, failed: failed.slice(0, MAX_UPDATE_REASON) }
+		: busy;
 }
 
 /** One agent as its runner reports it (FOX-177). */
@@ -438,6 +464,8 @@ export interface RunnerView {
 	acceptQueued?: number[];
 	/** Set while it prepares for its machine's shutdown, online only (FOX-262). */
 	shutdown?: RunnerShutdown;
+	/** Set while it runs an older version than the hub, online only (FOX-416). */
+	update?: RunnerUpdate;
 	/** The hub can send tests to its Claude cloud task now: online, no shutdown ahead (FOX-322). */
 	dailyCloud?: true;
 	/** Its claude (FOX-105); offline: the last known login. */
@@ -507,6 +535,7 @@ function viewOf(v: unknown): RunnerView | undefined {
 	const accepting = acceptingOf(p.accepting);
 	const acceptQueued = acceptingOf(p.acceptQueued);
 	const shutdown = shutdownOf(p.shutdown);
+	const update = updateOf(p.update);
 	const claude = claudeOf(p.claude);
 	const install = installOf(p.install);
 	const repoOff = repoOffOf(p.repoOff);
@@ -523,6 +552,7 @@ function viewOf(v: unknown): RunnerView | undefined {
 		...(accepting && { accepting }),
 		...(acceptQueued && { acceptQueued }),
 		...(shutdown && { shutdown }),
+		...(update && { update }),
 		...(claude && { claude }),
 		...(install && { install }),
 		...claudeVersionOf(p.claudeVersion),
@@ -992,6 +1022,7 @@ export function parseRunnerFrame(raw: string): RunnerFrame | undefined {
 		const accepting = acceptingOf(f.accepting);
 		const acceptQueued = acceptingOf(f.acceptQueued);
 		const shutdown = shutdownOf(f.shutdown);
+		const update = updateOf(f.update);
 		const claude = claudeOf(f.claude);
 		const install = installOf(f.install);
 		const agents = agentsOf(f.agents);
@@ -1005,6 +1036,7 @@ export function parseRunnerFrame(raw: string): RunnerFrame | undefined {
 			...(acceptQueued && { acceptQueued }),
 			...(f.dailyCloud === true && { dailyCloud: true as const }),
 			...(shutdown && { shutdown }),
+			...(update && { update }),
 			...(claude && { claude }),
 			...(install && { install }),
 			...claudeVersionOf(f.claudeVersion),

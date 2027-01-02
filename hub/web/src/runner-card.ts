@@ -10,6 +10,7 @@ import {
 	type RunnerInstall,
 	type RunnerSettings,
 	type RunnerShutdown,
+	type RunnerUpdate,
 } from "../../../shared/src/index.ts";
 import type { AgentCardView } from "./agent-card.ts";
 import "./agent-card.ts";
@@ -40,6 +41,8 @@ export interface RunnerCardView {
 	autoStart?: boolean;
 	/** While it prepares for a shutdown of its machine (FOX-262). */
 	shutdown?: RunnerShutdown;
+	/** While it is behind the hub's version (FOX-416). */
+	update?: RunnerUpdate;
 	/** Its agents (FOX-177), in the order they were added. */
 	agents: AgentView[];
 	/** Its claude config dir and repo root while online (FOX-107). */
@@ -61,6 +64,13 @@ export interface RunnerCardView {
 /** How far a runner is with preparing for a shutdown (FOX-262). */
 const shutdownText = ({ busy }: RunnerShutdown) =>
 	busy ? `preparing to shut down · ${busy} busy` : "safe to shut down";
+
+/** What holds a runner's update (FOX-416); nothing any more: it is under way. */
+const updateText = ({ busy, pausing, failed }: RunnerUpdate) => {
+	if (failed !== undefined) return `Update failed: ${failed}`;
+	if (!busy) return "Updating";
+	return `${pausing ? "Pausing to update" : "Update waiting"} · ${busy} busy`;
+};
 
 /** A setting that is a whole number from `min` to `max`. */
 const numberBox = (name: string, min: number, max: number) =>
@@ -92,8 +102,9 @@ export interface RunnerRenameDetail {
  * one per pairing record, any number). The card itself (FOX-165) shows only
  * a row with a grip to drag it by (`<fox-runners>` does the reordering), its
  * name, online, its claude CLI's version (FOX-223) and 「Details」; a row with
- * the auto-start state, its switch and 「Prepare to shut down」 (FOX-262); its
- * agents (FOX-177: one `<fox-agent-card>` each, with its login and quota;
+ * the auto-start state, its switch and 「Prepare to shut down」 (FOX-262); while it
+ * is behind the hub's version, a row that says what its update waits for or
+ * why it failed, with 「Pause and update」 (FOX-416); its agents (FOX-177: one `<fox-agent-card>` each, with its login and quota;
  * 「No agents yet」 when it has none); and 「Add agent」. The details dialog
  * (a modal `<dialog>`) holds the rest: 「Rename」, pairing code, install, the
  * settings, 「Pair with this browser」 and Revoke; it is updated in place
@@ -175,6 +186,14 @@ export class FoxRunnerCard extends HTMLElement {
 	readonly #claudeVersion = el("span.runner-claude-version.sub");
 	readonly #autoToggle = el("button.small");
 	readonly #prepare = el("button.small", {}, "Prepare to shut down");
+	readonly #updateState = el("span.update-state");
+	readonly #pauseUpdate = el("button.small", {}, "Pause and update");
+	readonly #updateRow = el(
+		"div.runner-update",
+		{},
+		this.#updateState,
+		this.#pauseUpdate,
+	);
 	readonly #renameButton = el("button.small", {}, "Rename");
 	readonly #renameBox = el("input", {
 		name: "name",
@@ -295,6 +314,14 @@ export class FoxRunnerCard extends HTMLElement {
 				runCommand(this, () => this.command?.("runner.shutdown", {})),
 			);
 		};
+		this.#pauseUpdate.onclick = () => {
+			if (!this.command) return;
+			void this.#out.run(
+				"update",
+				this.#pauseUpdate,
+				runCommand(this, () => this.command?.("runner.update", {})),
+			);
+		};
 		const details = el("button.small", {}, "Details");
 		details.onclick = () => this.#dialog.showModal();
 		const close = el("button.icon", { "aria-label": "Close" }, icon("x"));
@@ -338,6 +365,7 @@ export class FoxRunnerCard extends HTMLElement {
 				this.#autoToggle,
 				this.#prepare,
 			),
+			this.#updateRow,
 			this.#agents,
 			el("div.runner-actions", {}, this.#kind, this.#addAgent),
 			this.#dialog,
@@ -496,7 +524,21 @@ export class FoxRunnerCard extends HTMLElement {
 		);
 		this.#autoToggle.hidden = on === undefined;
 		this.#prepare.hidden = on === undefined || Boolean(v.shutdown);
-		for (const b of [this.#autoToggle, this.#prepare, this.#addAgent])
+		const { update } = v;
+		this.#updateRow.hidden = !update;
+		if (update) {
+			setText(this.#updateState, updateText(update));
+			// Idle: it updates by itself, unless that just failed.
+			this.#pauseUpdate.hidden =
+				Boolean(v.shutdown || update.pausing) ||
+				(!update.busy && update.failed === undefined);
+		}
+		for (const b of [
+			this.#autoToggle,
+			this.#prepare,
+			this.#pauseUpdate,
+			this.#addAgent,
+		])
 			if (b.ariaBusy !== "true") b.disabled = !v.online || !v.commands;
 		this.#renderRecords(main);
 	}

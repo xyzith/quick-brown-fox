@@ -8,7 +8,6 @@ import {
 import type { Agent } from "../agents.ts";
 import {
 	ERROR_TEXT,
-	GO_ON_TEXT,
 	type PendingResume,
 	parseRateLimit,
 	RESTART_TEXT,
@@ -20,6 +19,7 @@ import type { Runner } from "../runner.ts";
 import { isRefusal } from "../sessions.ts";
 import { SpendMeter, SpendRates, SpentTotal } from "../spend.ts";
 import { HubAway } from "./common.ts";
+import type { Stops } from "./stops.ts";
 
 /** Quota gates, what sessions spend, and resuming the turns a limit or a restart cut off. */
 export class QuotaWatch {
@@ -41,9 +41,9 @@ export class QuotaWatch {
 	/**
 	 * Ticket sessions to go on with, until looked at → their agent: those
 	 * whose turn died before this start (FOX-185), and those a shutdown
-	 * stopped or cut off (FOX-262, `shutdown`).
+	 * stopped or cut off (FOX-262) or an update stopped (FOX-416), `asked`.
 	 */
-	readonly cutOff = new Map<string, { agent?: string; shutdown?: true }>();
+	readonly cutOff = new Map<string, { agent?: string; asked?: Stops }>();
 	/** Rate-limit bookkeeping runs one event at a time, in output order. */
 	#quotaChain: Promise<unknown> = Promise.resolve();
 
@@ -228,10 +228,8 @@ export class QuotaWatch {
 	}
 
 	async #onQuotaTimer() {
-		// Preparing for a shutdown: they wait for the next boot (FOX-262).
-		for (const a of this.#r.shutdown.preparing
-			? []
-			: [...this.#r.agents.list]) {
+		// Preparing for a shutdown or an update: they wait for its end.
+		for (const a of this.#r.holding ? [] : [...this.#r.agents.list]) {
 			for (const r of await a.quota.takeDue())
 				await this.#resume(r, `quota reset at ${hhmm(r.at)}`);
 			// Only once its thresholds are known: from the hub, by account.
@@ -252,15 +250,15 @@ export class QuotaWatch {
 	 * runs here. Each is looked at once; with auto-start paused, none is.
 	 * One cut off in its worktree setup (FOX-389) takes no message from the
 	 * owner, so it waits for auto-start and for the quota gate instead.
-	 * FOX-262: also with those a shutdown stopped, paused or not; while
-	 * preparing for one, all wait.
+	 * FOX-262, FOX-416: also with those a shutdown or an update stopped,
+	 * paused or not; while preparing for one, all wait.
 	 */
 	async #resumeCutOff() {
-		if (this.#r.shutdown.preparing) return;
+		if (this.#r.holding) return;
 		for (const [id, c] of [...this.cutOff]) {
 			if (!this.#r.autoStart) {
 				if (await this.#r.sessions.setupCutOff(id)) continue;
-				if (!c.shutdown) {
+				if (!c.asked) {
 					this.cutOff.delete(id);
 					continue;
 				}
@@ -280,13 +278,14 @@ export class QuotaWatch {
 			}
 			this.cutOff.delete(id);
 			await this.#r.shutdown.wentOn(id);
+			await this.#r.update.wentOn(id);
 		}
 	}
 
 	/** False: not decided yet, look again. */
 	async #resumeOneCutOff(
 		sessionId: string,
-		{ agent, shutdown }: { agent?: string; shutdown?: true },
+		{ agent, asked }: { agent?: string; asked?: Stops },
 	): Promise<boolean> {
 		const m = await this.#r.sessions.authorizedTicketSession(sessionId);
 		if (!m || !this.#r.used.has(m.authorization)) return true;
@@ -305,8 +304,7 @@ export class QuotaWatch {
 		// A ticket start (it may be this session's) or a restart began meanwhile.
 		if (this.#r.starts.starting || this.#r.restarting) return false;
 		// One asked to stop may still be idle, or in the turn it will stop.
-		if (!shutdown && this.#r.sessions.state(sessionId) !== "exited")
-			return true;
+		if (!asked && this.#r.sessions.state(sessionId) !== "exited") return true;
 		// That start made its ticket a new session.
 		if ((await this.#r.sessions.ticketSession(m.ticket)) !== sessionId)
 			return true;
@@ -329,8 +327,8 @@ export class QuotaWatch {
 		}
 		const unsent = await this.#r.sessions.unsentOf(sessionId);
 		const once = Boolean(stop || unsent);
-		const why = shutdown
-			? "stopped for a shutdown"
+		const why = asked
+			? `stopped for ${asked.stoppedFor}`
 			: stop || unsent
 				? "stopped by an error before a restart"
 				: "cut off by a restart";
@@ -350,7 +348,7 @@ export class QuotaWatch {
 			return true;
 		}
 		const text =
-			unsent ?? (shutdown ? GO_ON_TEXT : stop ? ERROR_TEXT : RESTART_TEXT);
+			unsent ?? asked?.goOnText ?? (stop ? ERROR_TEXT : RESTART_TEXT);
 		// Nothing used up: the next start finds it again.
 		if (this.#r.stopped) return false;
 		try {
@@ -367,8 +365,8 @@ export class QuotaWatch {
 		void this.#r.runnerNote(
 			m.ticket,
 			sessionId,
-			shutdown
-				? `the shutdown is over (or was called off); sent this session a message to continue by itself${stop ? `, once: an error had stopped it (${stop.reason})` : ""}.`
+			asked
+				? `${asked.over} is over (or was called off); sent this session a message to continue by itself${stop ? `, once: an error had stopped it (${stop.reason})` : ""}.`
 				: unsent
 					? "claude could not be started to continue this session before the runner restarted; sent it that message now."
 					: stop

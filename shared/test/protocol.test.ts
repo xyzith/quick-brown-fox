@@ -1067,6 +1067,36 @@ test("runner.shutdown takes no fields; status and runner frames carry how much i
 	assert.deepEqual(parseHubToBrowserFrame(JSON.stringify(views)), views);
 });
 
+test("runner.update takes no fields; status and runner frames carry what the update waits for, or why it failed (FOX-416)", () => {
+	assert.deepEqual(parseCommandBody("runner.update", { x: 1 }), {
+		ok: true,
+		body: {},
+	});
+	const plain = { t: "status", autoStart: false };
+	const update = (v: unknown) => {
+		const f = parseRunnerFrame(JSON.stringify({ ...plain, update: v }));
+		return (f as { update?: unknown } | undefined)?.update;
+	};
+	for (const good of [
+		{ busy: 0 },
+		{ busy: 2, pausing: true },
+		{ busy: 1, failed: "uncommitted changes" },
+	])
+		assert.deepEqual(update(good), good);
+	assert.deepEqual(update({ busy: 1, pausing: "yes", failed: 3 }), { busy: 1 });
+	assert.deepEqual(update({ busy: 1, pausing: true, failed: "old" }), {
+		busy: 1,
+		pausing: true,
+	});
+	for (const bad of [true, {}, { busy: -1 }, { failed: "x" }])
+		assert.equal(update(bad), undefined);
+	const views = frame(
+		{ id: "nova", update: { busy: 2, pausing: true } },
+		{ id: "rho" },
+	);
+	assert.deepEqual(parseHubToBrowserFrame(JSON.stringify(views)), views);
+});
+
 describe("test.job frame (FOX-122)", () => {
 	test("hub → runner: checked; files only as strings; anything else dropped", () => {
 		const f = {

@@ -43,7 +43,7 @@ function stops(o: { worker?: true; continued?: true; preparing?: true } = {}) {
 		used: { has: () => true },
 		testJobs: { testWaits: { ids: [] } },
 		starts: { startIdle: Promise.resolve() },
-		shutdown: { preparing: o.preparing === true },
+		holding: o.preparing === true,
 		whenHub: (f: () => unknown) => f(),
 		show: async () => ({ ticket: { status: "running", ranOn: "r" } }),
 		log: () => {},
@@ -95,7 +95,7 @@ function unopened(o: {
 	show?: { status: string; ranOn: string }[];
 	current?: string;
 	opens?: boolean;
-	shutdown?: { preparing: boolean };
+	hold?: { on: boolean };
 }) {
 	const did: string[] = [];
 	const shows = [...(o.show ?? [])];
@@ -112,7 +112,9 @@ function unopened(o: {
 		},
 		used: { has: () => true },
 		starts: { startIdle: Promise.resolve() },
-		shutdown: o.shutdown ?? { preparing: false },
+		get holding() {
+			return o.hold?.on === true;
+		},
 		whenHub: (f: () => unknown) => f(),
 		show: async () => ({
 			ticket: shows.shift() ?? { status: "running", ranOn: "r" },
@@ -168,11 +170,11 @@ test("a ticket cancelled or moved away by the second try gets no claude and no b
 });
 
 test("while preparing to shut down the second try waits (FOX-396)", async () => {
-	const shutdown = { preparing: true };
-	const did = unopened({ shutdown, opens: true });
+	const hold = { on: true };
+	const did = unopened({ hold, opens: true });
 	await sleep(100);
 	assert.deepEqual(did, []);
-	shutdown.preparing = false;
+	hold.on = false;
 	await sleep(150);
 	assert.deepEqual(did, ["open", "note"]);
 });

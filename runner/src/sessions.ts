@@ -2651,14 +2651,14 @@ export class SessionManager {
 	}
 
 	/**
-	 * Some session is mid-turn, waiting on a question, setting up, or still
+	 * Sessions a restart must wait for: those `working()`, and those still
 	 * running background tasks (each will start a turn when it finishes).
 	 */
-	anyBusy(): boolean {
-		if (this.#settingUp.size) return true;
+	unfinished(): number {
+		let n = this.#settingUp.size;
 		for (const s of this.#live.values())
-			if (s.busy || s.pending.size || s.activity.anyTasks) return true;
-		return false;
+			if (s.busy || s.pending.size || s.activity.anyTasks) n++;
+		return n;
 	}
 
 	/**

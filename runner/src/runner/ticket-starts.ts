@@ -85,8 +85,10 @@ export class TicketStarts {
 			this.#r.log(
 				`auto-started ticket ${ticketRef(ticket)}: session ${sessionId}`,
 			);
-			// The owner pressed Prepare to shut down while this one started.
+			// The owner pressed Prepare to shut down, or Pause and update, while
+			// this one started.
 			await this.#r.shutdown.askToStop([sessionId]);
+			await this.#r.update.askToStop([sessionId]);
 		} catch (e) {
 			this.#r.log(
 				`auto-start ticket ${ticketRef(ticket)}: ${(e as Error).message}`,
@@ -117,7 +119,7 @@ export class TicketStarts {
 		if (this.#r.restarting) throw new Error(RESTARTING);
 		if (this.starting) throw new Error(ANOTHER_STARTING);
 		this.starting = true;
-		this.#r.shutdown.busyChanged();
+		this.#r.busyChanged();
 		let done = () => {};
 		this.startIdle = new Promise((r) => {
 			done = r;
@@ -365,7 +367,7 @@ export class TicketStarts {
 			if (checked && !started)
 				void this.#tellHub(id, "runner", "start.release");
 			this.starting = false;
-			this.#r.shutdown.busyChanged();
+			this.#r.busyChanged();
 			done();
 			const next = this.#autoAgain;
 			this.#autoAgain = undefined;

@@ -381,6 +381,34 @@ describe("Relay", () => {
 		assert.equal(changes, 2);
 		assert.equal(relay.takesTests("nova"), true);
 	});
+
+	test("a runner behind the hub's version: browsers get what it waits for; only pausing for the update keeps test jobs away (FOX-416)", async () => {
+		const b = new FakePeer();
+		relay.browserConnected(b);
+		const r = await online(novaKey);
+		let changes = 0;
+		relay.onRunnerChange = () => changes++;
+		const status = (update?: object) =>
+			relay.runnerMessage(
+				r,
+				JSON.stringify({ t: "status", autoStart: false, update }),
+			);
+		await status();
+		const before = changes;
+		await status({ busy: 1 });
+		assert.equal(relay.takesTests("nova"), true, "waiting changes nothing");
+		const nova = { runnerPub: novaKey.pub, autoStart: false };
+		assert.deepEqual(
+			b.frames().at(-1),
+			runnerFrame([view("nova", { ...nova, update: { busy: 1 } })], "nova"),
+		);
+		assert.equal(changes, before);
+		await status({ busy: 1, pausing: true });
+		assert.equal(relay.takesTests("nova"), false);
+		assert.equal(changes, before + 1);
+		await status();
+		assert.equal(relay.takesTests("nova"), true);
+	});
 });
 
 describe("Relay: runner handshake and pairing", () => {

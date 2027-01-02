@@ -305,6 +305,13 @@ export interface Settings {
 	shutdown?: { bootId: string; sessions: string[] };
 	/** Sessions that preparation stopped, still to be told to go on. */
 	goOn?: string[];
+	/**
+	 * Pausing for the runner's update (FOX-416). `autoStart` = as it was before;
+	 * `sessions` = the ticket sessions asked to stop.
+	 */
+	update?: { autoStart: boolean; sessions: string[] };
+	/** Sessions that pause stopped, still to be told to go on. */
+	goOnUpdated?: string[];
 }
 
 const strings = (v: unknown) =>
@@ -332,6 +339,11 @@ export class SettingsStore {
 			st.#s.shutdown = { bootId: saved.shutdown.bootId, sessions };
 		const goOn = strings(saved?.goOn);
 		if (goOn) st.#s.goOn = goOn;
+		const paused = strings(saved?.update?.sessions);
+		if (typeof saved?.update?.autoStart === "boolean" && paused)
+			st.#s.update = { autoStart: saved.update.autoStart, sessions: paused };
+		const goOnUpdated = strings(saved?.goOnUpdated);
+		if (goOnUpdated) st.#s.goOnUpdated = goOnUpdated;
 		return st;
 	}
 

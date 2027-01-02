@@ -601,7 +601,8 @@ fox-devices [hidden] { display: none; }
 .device-row > button { margin-left: auto; }
 .join-code { font-size: 24px; }
 dialog.runner-dialog .runner-head > button.icon { margin-left: auto; }
-.runner-card .runner-head, .runner-card .runner-claude, .runner-card .runner-autostart, .runner-card .runner-actions, .repo-card .repo-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.runner-card .runner-head, .runner-card .runner-claude, .runner-card .runner-autostart, .runner-card .runner-update, .runner-card .runner-actions, .repo-card .repo-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.runner-card .update-state { overflow-wrap: anywhere; }
 .runner-card .login-slot:empty { display: none; }
 .runner-card .login-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--accent); border-radius: 8px; }
 .runner-card .login-flow { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--accent); border-radius: 8px; }
